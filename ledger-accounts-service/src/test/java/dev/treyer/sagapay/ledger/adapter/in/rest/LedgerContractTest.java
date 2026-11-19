@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.ledger.adapter.in.rest;
 
+import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesUseCase;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
@@ -75,4 +76,33 @@ class LedgerContractTest {
         assertThat(notFound.get("description")).isEqualTo("no account has this handle (code RECIPIENT_NOT_FOUND)");
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("The names read declares its 200, 400 and 401")
+    void theNamesReadDeclaresItsAnswers() throws IOException {
+        Map<String, Object> responses =
+                (Map<String, Object>) getOperation("/v1/users/names").get("responses");
+
+        assertThat(responses.keySet()).containsExactly("200", "400", "401");
+        assertThat(contentTypes(response("/v1/users/names", "400"))).containsExactly("application/problem+json");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> parameterSchema(String path, String name) throws IOException {
+        List<Map<String, Object>> parameters =
+                (List<Map<String, Object>>) getOperation(path).get("parameters");
+        return parameters.stream()
+                .filter(parameter -> name.equals(parameter.get("name")))
+                .map(parameter -> (Map<String, Object>) parameter.get("schema"))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    @Test
+    @DisplayName("The names read bounds its ids as the use case does")
+    void theNamesReadBoundsItsIdsAsTheUseCase() throws IOException {
+        assertThat(parameterSchema("/v1/users/names", "ids"))
+                .containsEntry("minItems", 1)
+                .containsEntry("maxItems", LookupAccountNamesUseCase.LOOKUP_ACCOUNT_NAMES_MAX_IDS);
+    }
 }

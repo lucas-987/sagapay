@@ -136,10 +136,17 @@ Open `http://localhost:8088`. The frontend serves the built SPA and forwards sam
 on port 8180 have host bindings, both on `127.0.0.1`. Set `SAGAPAY_BUILD_HTTPS_PROXY`
 if the frontend image build needs an HTTPS proxy.
 
-Use the same two Compose files and environment to stop the stack:
+To run the browser tests against this stack, use the [frontend checkout](https://github.com/lucas-987/sagapay-frontend)
+and its README: Playwright signs in as `julien`, `gina`, `hugo` and `ines` with the passwords of
+`infra/keycloak.env` and confirms a held transfer with `SAGAPAY_FRAUD_VERIFICATION_CODE`. The fraud
+check that holds a transfer fires once per sender and new recipient, so run them on a fresh
+database (stop the stack with `--volumes`, below).
+
+Use the same two Compose files and environment to stop the stack. `--volumes` also deletes its
+databases, so the next run starts empty:
 
 ```bash
-docker compose --env-file .env -f infra/docker-compose.yml -f infra/docker-compose.frontend.yml down
+docker compose --env-file .env -f infra/docker-compose.yml -f infra/docker-compose.frontend.yml down --volumes
 ```
 
 ## Signing in from a browser

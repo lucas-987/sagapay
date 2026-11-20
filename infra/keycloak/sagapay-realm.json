@@ -128,6 +128,9 @@
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:8088/##http://localhost:5173/"
       },
+      "optionalClientScopes": [
+        "profile"
+      ],
       "protocolMappers": [
         {
           "name": "sub",
@@ -162,6 +165,28 @@
     }
   ],
   "clientScopes": [
+    {
+      "name": "profile",
+      "description": "The customer's full name, for the frontend to display",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "full name",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-full-name-mapper",
+          "consentRequired": false,
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    },
     {
       "name": "ledger:write",
       "description": "Reserve, post and release money through the ledger's gRPC API",

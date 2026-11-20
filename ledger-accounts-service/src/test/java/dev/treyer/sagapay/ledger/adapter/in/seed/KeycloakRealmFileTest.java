@@ -81,6 +81,14 @@ class KeycloakRealmFileTest {
                 .orElseThrow();
     }
 
+    private static JsonNode clientScope(String name) {
+        return realm().get("clientScopes")
+                .valueStream()
+                .filter(scope -> scope.get("name").asString().equals(name))
+                .findFirst()
+                .orElseThrow();
+    }
+
     private static List<String> strings(JsonNode array) {
         return array == null
                 ? List.of()
@@ -144,10 +152,7 @@ class KeycloakRealmFileTest {
     @Test
     @DisplayName("The ledger:write scope names the ledger as audience and shows in the token's scope")
     void theLedgerWriteScopeNamesTheLedgerAsAudienceAndShowsInTheTokensScope() {
-        List<JsonNode> scopes = realm().get("clientScopes").valueStream().toList();
-        assertThat(scopes).hasSize(1);
-        JsonNode scope = scopes.get(0);
-        assertThat(scope.get("name").asString()).isEqualTo("ledger:write");
+        JsonNode scope = clientScope("ledger:write");
         assertThat(scope.get("protocol").asString()).isEqualTo("openid-connect");
         assertThat(scope.get("attributes").get("include.in.token.scope").asString())
                 .isEqualTo("true");
@@ -218,5 +223,21 @@ class KeycloakRealmFileTest {
                 .containsExactly("oidc-sub-mapper");
         assertThat(strings(client.get("defaultClientScopes"))).doesNotContain("ledger:write");
         assertThat(strings(client.get("optionalClientScopes"))).doesNotContain("ledger:write");
+    }
+
+    @Test
+    @DisplayName("The frontend client can request the profile scope, which puts the full name in the ID token")
+    void theFrontendClientCanRequestTheProfileScopeThatCarriesTheFullName() {
+        assertThat(strings(client("sagapay-frontend").get("optionalClientScopes")))
+                .containsExactly("profile");
+
+        JsonNode scope = clientScope("profile");
+        assertThat(scope.get("protocol").asString()).isEqualTo("openid-connect");
+        List<JsonNode> mappers = scope.get("protocolMappers").valueStream().toList();
+        assertThat(mappers).hasSize(1);
+        JsonNode mapper = mappers.get(0);
+        assertThat(mapper.get("protocolMapper").asString()).isEqualTo("oidc-full-name-mapper");
+        assertThat(mapper.get("config").get("id.token.claim").asString()).isEqualTo("true");
+        assertThat(mapper.get("config").get("access.token.claim").asString()).isEqualTo("false");
     }
 }

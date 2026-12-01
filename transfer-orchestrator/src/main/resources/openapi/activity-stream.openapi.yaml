@@ -96,8 +96,7 @@ components:
           format: date-time
           description: >-
             Instant by which the sender must confirm. Sent to the sender only and absent for the
-            recipient. Also absent for a transfer blocked before the field existed: the sender
-            reads it from the transfer's detail.
+            recipient.
     TransferFailedData:
       type: object
       required: [transferId, senderId, recipientId, amount, currency]

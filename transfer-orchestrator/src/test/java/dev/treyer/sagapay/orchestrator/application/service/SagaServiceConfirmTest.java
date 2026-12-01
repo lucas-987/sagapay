@@ -169,12 +169,13 @@ class SagaServiceConfirmTest {
     }
 
     @Test
-    void theSenderOfABlockedTransferWithoutAnOpenWindowStepReadsNoDeadline() {
+    void theSenderReadingABlockedTransferWithoutAnOpenWindowStepMeetsTheInconsistency() {
         when(transfers.findById(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
         when(sagaSteps.findByTransferId(TRANSFER_ID)).thenReturn(List.of());
 
-        assertThat(service.getTransfer(TRANSFER_ID, SENDER_ID).confirmationDeadline())
-                .isNull();
+        assertThatThrownBy(() -> service.getTransfer(TRANSFER_ID, SENDER_ID))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("blocked transfer " + TRANSFER_ID + " has no open confirmation window");
     }
 
     @Test

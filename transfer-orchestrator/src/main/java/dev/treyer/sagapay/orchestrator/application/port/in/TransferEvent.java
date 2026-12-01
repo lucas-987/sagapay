@@ -9,8 +9,8 @@ import java.util.UUID;
 
 /**
  * A transfer reached an outcome its parties are pushed. {@code reason} is only present on a
- * failure, {@code confirmationDeadline} on a block written since the field exists; {@link
- * #visibleTo} gives the event as one party may see it.
+ * failure, {@code confirmationDeadline} on a block; {@link #visibleTo} gives the event as one
+ * party may see it.
  */
 public record TransferEvent(
         UUID eventId,

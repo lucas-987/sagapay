@@ -42,6 +42,7 @@ import java.util.stream.Stream;
 
 import static dev.treyer.sagapay.orchestrator.adapter.in.rest.ActivityStreamSupport.data;
 import static dev.treyer.sagapay.orchestrator.adapter.in.rest.ActivityStreamSupport.dataWithCause;
+import static dev.treyer.sagapay.orchestrator.adapter.in.rest.ActivityStreamSupport.dataWithDeadline;
 import static dev.treyer.sagapay.orchestrator.adapter.in.rest.ActivityStreamSupport.publish;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -51,6 +52,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ActivityStreamTest {
 
+    private static final String DEADLINE = "2026-11-01T10:02:00.123456Z";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final HttpClient http = HttpClient.newHttpClient();
@@ -130,22 +132,6 @@ class ActivityStreamTest {
 
     @ParameterizedTest
     @EnumSource(Party.class)
-    @DisplayName("A blocked transfer recorded before the deadline existed is shown with no deadline")
-    void aLegacyBlockedTransferIsShownWithoutDeadline(Party party) throws Exception {
-        UUID sender = UUID.randomUUID();
-        UUID recipient = UUID.randomUUID();
-        UUID transfer = UUID.randomUUID();
-        UUID eventId = UUID.randomUUID();
-        try (ActivityStreamSupport.Stream stream = open(of(party, sender, recipient))) {
-            publish(kafka, eventId, "TransferBlocked.v1", transfer, sender, recipient, null);
-
-            assertThat(stream.take(1))
-                    .containsExactly(event(eventId, "transfer.blocked", data(transfer, sender, recipient)));
-        }
-    }
-
-    @ParameterizedTest
-    @EnumSource(Party.class)
     @Tag("M4-S19")
     @DisplayName("A blocked transfer is shown without its screening outcome")
     void aBlockedTransferCarriesItsDeadlineToTheSenderOnly(Party party) throws Exception {
@@ -154,16 +140,14 @@ class ActivityStreamTest {
         UUID transfer = UUID.randomUUID();
         UUID eventId = UUID.randomUUID();
         try (ActivityStreamSupport.Stream stream = open(of(party, sender, recipient))) {
-            ActivityStreamSupport.publishBlocked(
-                    kafka, eventId, transfer, sender, recipient, "2026-11-01T10:02:00.123456Z");
+            ActivityStreamSupport.publishBlocked(kafka, eventId, transfer, sender, recipient, DEADLINE);
 
             assertThat(stream.take(1))
                     .containsExactly(event(
                             eventId,
                             "transfer.blocked",
                             party == Party.SENDER
-                                    ? ActivityStreamSupport.dataWithDeadline(
-                                            transfer, sender, recipient, "2026-11-01T10:02:00.123456Z")
+                                    ? ActivityStreamSupport.dataWithDeadline(transfer, sender, recipient, DEADLINE)
                                     : data(transfer, sender, recipient)));
         }
     }
@@ -179,14 +163,17 @@ class ActivityStreamTest {
         UUID posted = UUID.randomUUID();
         try (ActivityStreamSupport.Stream senderStream = open(sender);
                 ActivityStreamSupport.Stream recipientStream = open(recipient)) {
-            publish(kafka, blocked, "TransferBlocked.v1", transfer, sender, recipient, null);
+            ActivityStreamSupport.publishBlocked(kafka, blocked, transfer, sender, recipient, DEADLINE);
             publish(kafka, posted, "TransferPosted.v1", transfer, sender, recipient, null);
 
-            List<Event> expected = List.of(
-                    event(blocked, "transfer.blocked", data(transfer, sender, recipient)),
-                    event(posted, "transfer.posted", data(transfer, sender, recipient)));
-            assertThat(senderStream.take(2)).isEqualTo(expected);
-            assertThat(recipientStream.take(2)).isEqualTo(expected);
+            Event postedEvent = event(posted, "transfer.posted", data(transfer, sender, recipient));
+            assertThat(senderStream.take(2))
+                    .containsExactly(
+                            event(blocked, "transfer.blocked", dataWithDeadline(transfer, sender, recipient, DEADLINE)),
+                            postedEvent);
+            assertThat(recipientStream.take(2))
+                    .containsExactly(
+                            event(blocked, "transfer.blocked", data(transfer, sender, recipient)), postedEvent);
         }
     }
 
@@ -283,12 +270,12 @@ class ActivityStreamTest {
         UUID blocked = UUID.randomUUID();
         UUID posted = UUID.randomUUID();
         try (ActivityStreamSupport.Stream stream = open(user)) {
-            publish(kafka, blocked, "TransferBlocked.v1", transfer, user, user, null);
+            ActivityStreamSupport.publishBlocked(kafka, blocked, transfer, user, user, DEADLINE);
             publish(kafka, posted, "TransferPosted.v1", transfer, user, user, null);
 
             assertThat(stream.take(2))
                     .containsExactly(
-                            event(blocked, "transfer.blocked", data(transfer, user, user)),
+                            event(blocked, "transfer.blocked", dataWithDeadline(transfer, user, user, DEADLINE)),
                             event(posted, "transfer.posted", data(transfer, user, user)));
         }
     }

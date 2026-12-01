@@ -124,6 +124,11 @@ class ActivityStreamListenerTest {
                 Arguments.argumentSet(
                         "no currency", event(id, "TransferPosted.v1", data(t, s, r, "\"80.0000\"", null)), lacking),
                 Arguments.argumentSet(
+                        "no confirmation deadline on a blocked event",
+                        event(id, "TransferBlocked.v1", blockedData("")),
+                        lacking),
+                Arguments.argumentSet("no reason on a failed event", event(id, "TransferFailed.v1", ok), lacking),
+                Arguments.argumentSet(
                         "an amount that is not a number",
                         event(id, "TransferPosted.v1", data(t, s, r, "\"eighty\"", "\"EUR\"")),
                         "record has a value the stream cannot read"),
@@ -169,15 +174,6 @@ class ActivityStreamListenerTest {
     }
 
     @Test
-    @DisplayName("A blocked transfer event without a confirmation deadline is handed on without one, with no warning")
-    void aBlockedEventWithoutADeadlineIsHandedOnWithoutOne() {
-        listener.onTransferEvent(record(event(EVENT_ID.toString(), "TransferBlocked.v1", blockedData(""))));
-
-        assertThat(relayed).containsExactly(blocked(null));
-        assertThat(logs.list).isEmpty();
-    }
-
-    @Test
     @DisplayName("A blocked transfer event whose confirmation deadline is not an instant is skipped with a warning")
     void aBlockedEventWithAnUnreadableDeadlineIsSkipped() {
         listener.onTransferEvent(record(event(
@@ -210,25 +206,29 @@ class ActivityStreamListenerTest {
         assertThat(logs.list).isEmpty();
     }
 
-    @ParameterizedTest(name = "{0} is handed on as {1}")
+    @ParameterizedTest(name = "{0} is handed on as {2}")
     @MethodSource("streamedTypes")
     @DisplayName("Each type the stream reads is handed on as the status the transfer reached")
-    void eachStreamedTypeIsHandedOnAsItsOutcome(String type, TransferEvent.Outcome outcome) {
-        listener.onTransferEvent(record(event(
-                EVENT_ID.toString(), type, data(TRANSFER_ID.toString(), SENDER.toString(), RECIPIENT.toString()))));
+    void eachStreamedTypeIsHandedOnAsItsOutcome(String type, String data, TransferEvent.Outcome outcome) {
+        listener.onTransferEvent(record(event(EVENT_ID.toString(), type, data)));
 
-        assertThat(relayed).singleElement().satisfies(event -> {
-            assertThat(event.outcome()).isEqualTo(outcome);
-            assertThat(event.reason()).isNull();
-        });
+        assertThat(relayed)
+                .singleElement()
+                .satisfies(event -> assertThat(event.outcome()).isEqualTo(outcome));
         assertThat(logs.list).isEmpty();
     }
 
     static Stream<Arguments> streamedTypes() {
         return Stream.of(
-                Arguments.of("TransferPosted.v1", TransferEvent.Outcome.POSTED),
-                Arguments.of("TransferBlocked.v1", TransferEvent.Outcome.BLOCKED),
-                Arguments.of("TransferFailed.v1", TransferEvent.Outcome.FAILED));
+                Arguments.of(
+                        "TransferPosted.v1",
+                        data(TRANSFER_ID.toString(), SENDER.toString(), RECIPIENT.toString()),
+                        TransferEvent.Outcome.POSTED),
+                Arguments.of(
+                        "TransferBlocked.v1",
+                        blockedData(",\"confirmationDeadline\":\"2026-11-01T10:02:00Z\""),
+                        TransferEvent.Outcome.BLOCKED),
+                Arguments.of("TransferFailed.v1", failedData("INSUFFICIENT_FUNDS"), TransferEvent.Outcome.FAILED));
     }
 
     @ParameterizedTest(name = "{0} is ignored")

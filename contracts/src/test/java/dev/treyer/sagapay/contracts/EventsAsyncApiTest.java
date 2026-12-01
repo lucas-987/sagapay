@@ -68,11 +68,11 @@ class EventsAsyncApiTest {
     }
 
     @Test
-    void theConfirmationDeadlineIsAnOptionalInstant() {
+    void theConfirmationDeadlineIsARequiredInstant() {
         Map<String, Object> extension =
                 castMap(((List<?>) schema("TransferBlockedData").get("allOf")).get(1));
 
-        assertThat(extension.get("required")).isNull();
+        assertThat(extension.get("required")).isEqualTo(List.of("confirmationDeadline"));
         assertThat(map(map(extension, "properties"), "confirmationDeadline").get("type"))
                 .isEqualTo("string");
         assertThat(map(map(extension, "properties"), "confirmationDeadline").get("format"))

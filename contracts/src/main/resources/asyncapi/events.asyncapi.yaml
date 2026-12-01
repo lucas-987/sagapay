@@ -92,10 +92,7 @@ components:
     TransferBlocked:
       name: TransferBlocked
       title: TransferBlocked
-      summary: >-
-        The fraud screening held the transfer and it waits for the sender's confirmation.
-        Carries no fraud decision, score or reason. A record written before
-        `confirmationDeadline` existed lacks it.
+      summary: The fraud screening held the transfer and it waits for the sender's confirmation. Carries no fraud decision, score or reason.
       contentType: application/json
       payload:
         allOf:
@@ -164,6 +161,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/TransferEventData'
         - type: object
+          required: [confirmationDeadline]
           properties:
             confirmationDeadline:
               type: string

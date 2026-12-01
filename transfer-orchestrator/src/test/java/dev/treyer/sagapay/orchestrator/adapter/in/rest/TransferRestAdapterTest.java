@@ -6,6 +6,7 @@ import dev.treyer.sagapay.orchestrator.application.port.in.AdvanceSagaUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.ConfirmTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.GetTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.InitiateTransferUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.PostClearedTransferUseCase;
 import dev.treyer.sagapay.orchestrator.config.ResourceServerSecurityConfig;
@@ -484,6 +485,17 @@ class TransferRestAdapterTest {
 
         mockMvc.perform(get("/v1/transfers").with(token(CALLER_ID)).param("limit", String.valueOf(limit)))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void listTransfersAnswersTheUseCaseRefusalOfTheLimitAsMalformed() throws Exception {
+        when(listTransfersUseCase.listTransfers(any(), any(), any(), any(), eq(100)))
+                .thenThrow(new LimitOutOfBoundsException(100, 50));
+
+        mockMvc.perform(get("/v1/transfers").with(token(CALLER_ID)).param("limit", "100"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"))
+                .andExpect(jsonPath("$.detail").value("limit must be between 1 and 50, was 100"));
     }
 
     @Test

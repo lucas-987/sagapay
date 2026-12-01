@@ -6,6 +6,7 @@ import dev.treyer.sagapay.ledger.application.port.in.CheckAndReserveUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ExpireReservationsUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.GetBalanceUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.GetWalletUseCase;
+import dev.treyer.sagapay.ledger.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.ListPostingsUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.LookupAccountUseCase;
@@ -257,11 +258,10 @@ public class LedgerService
     @Override
     @Transactional(readOnly = true)
     public PostingPage listPostings(UUID accountId, Instant from, PostingCursor after, int limit) {
-        Account account = requireAccount(accountId);
-        if (limit <= 0) {
-            // The generated interface does not enforce the OpenAPI minimum of 1.
-            return new PostingPage(List.of(), account.getCurrency(), null);
+        if (limit < 1 || limit > LIST_POSTINGS_MAX_LIMIT) {
+            throw new LimitOutOfBoundsException(limit, LIST_POSTINGS_MAX_LIMIT);
         }
+        Account account = requireAccount(accountId);
         List<Posting> rows = postings.findPage(accountId, from, after, limit + 1);
         boolean hasMore = rows.size() > limit;
         List<Posting> items = hasMore ? rows.subList(0, limit) : rows;

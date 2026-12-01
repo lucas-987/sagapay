@@ -3,6 +3,7 @@ package dev.treyer.sagapay.ledger.adapter.in.rest;
 import dev.treyer.sagapay.common.error.AppErrorCode;
 import dev.treyer.sagapay.common.error.Problems;
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
+import dev.treyer.sagapay.ledger.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.ledger.domain.CurrencyMismatchException;
 import dev.treyer.sagapay.ledger.domain.IdempotencyConflictException;
 import dev.treyer.sagapay.ledger.domain.InvalidAmountException;
@@ -60,6 +61,11 @@ public class LedgerRestExceptionHandler {
     @ExceptionHandler(AccountIdsOutOfBoundsException.class)
     public ProblemDetail handleAccountIdsOutOfBounds(AccountIdsOutOfBoundsException e) {
         return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_ACCOUNT_IDS, e.getMessage());
+    }
+
+    @ExceptionHandler(LimitOutOfBoundsException.class)
+    public ProblemDetail handleLimitOutOfBounds(LimitOutOfBoundsException e) {
+        return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
     /** The bounds the contract declares on a parameter, applied by the generated interface. A count of

@@ -19,7 +19,6 @@ import dev.treyer.sagapay.ledger.domain.InvalidAmountException;
 import dev.treyer.sagapay.ledger.domain.NoMatchingReservationException;
 import dev.treyer.sagapay.ledger.domain.Posting;
 import dev.treyer.sagapay.ledger.domain.PostingLeg;
-import dev.treyer.sagapay.ledger.domain.PostingPage;
 import dev.treyer.sagapay.ledger.domain.Reservation;
 import dev.treyer.sagapay.ledger.domain.ReservationStatus;
 import dev.treyer.sagapay.ledger.domain.WalletSnapshot;
@@ -645,21 +644,6 @@ class LedgerServiceTest {
         assertThatThrownBy(() -> checkAndReserveUseCase.checkAndReserve(
                         UUID.randomUUID().toString(), account.getId(), RECIPIENT, Money.of("-10.00", "EUR")))
                 .isInstanceOf(InvalidAmountException.class);
-    }
-
-    @Test
-    void listPostingsWithZeroLimitReturnsEmptyPageInsteadOfCrashing() {
-        Account from = newAccount("EUR", "100.0000");
-        Account to = newAccount("EUR", "0.0000");
-        String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("10.00", "EUR");
-        checkAndReserveUseCase.checkAndReserve(transferId, from.getId(), to.getId(), amount);
-        postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
-
-        PostingPage page = listPostingsUseCase.listPostings(from.getId(), null, null, 0);
-
-        assertThat(page.items()).isEmpty();
-        assertThat(page.next()).isNull();
     }
 
     @Test

@@ -2,6 +2,7 @@ package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
 import dev.treyer.sagapay.common.error.AppErrorCode;
 import dev.treyer.sagapay.common.error.Problems;
+import dev.treyer.sagapay.orchestrator.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.domain.IdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
 import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
@@ -64,6 +65,11 @@ public class TransferRestExceptionHandler extends ResponseEntityExceptionHandler
 
     @ExceptionHandler(MalformedRequestException.class)
     public ProblemDetail handleMalformedRequest(MalformedRequestException e) {
+        return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
+    }
+
+    @ExceptionHandler(LimitOutOfBoundsException.class)
+    public ProblemDetail handleLimitOutOfBounds(LimitOutOfBoundsException e) {
         return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 

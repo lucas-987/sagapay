@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.ledger.adapter.in.rest;
 
+import dev.treyer.sagapay.ledger.application.port.in.ListPostingsUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesUseCase;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -104,5 +105,13 @@ class LedgerContractTest {
         assertThat(parameterSchema("/v1/users/names", "ids"))
                 .containsEntry("minItems", 1)
                 .containsEntry("maxItems", LookupAccountNamesUseCase.LOOKUP_ACCOUNT_NAMES_MAX_IDS);
+    }
+
+    @Test
+    @DisplayName("The postings read bounds its limit as the use case does")
+    void thePostingsReadBoundsItsLimitAsTheUseCase() throws IOException {
+        assertThat(parameterSchema("/v1/wallet/postings", "limit"))
+                .containsEntry("minimum", 1)
+                .containsEntry("maximum", ListPostingsUseCase.LIST_POSTINGS_MAX_LIMIT);
     }
 }

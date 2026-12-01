@@ -7,6 +7,7 @@ import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCa
 import dev.treyer.sagapay.orchestrator.application.port.in.ConfirmTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.GetTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.InitiateTransferUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.PostClearedTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.SweepOverdueTransfersUseCase;
@@ -385,6 +386,9 @@ public class SagaService
     @Override
     public Page listTransfers(
             UUID userId, Direction direction, TransferStatus status, TransferCursor after, int limit) {
+        if (limit < 1 || limit > LIST_TRANSFERS_MAX_LIMIT) {
+            throw new LimitOutOfBoundsException(limit, LIST_TRANSFERS_MAX_LIMIT);
+        }
         boolean includeSent = direction != Direction.RECEIVED;
         boolean includeReceived = direction != Direction.SENT;
         Instant afterCreatedAt = after == null ? null : after.createdAt();

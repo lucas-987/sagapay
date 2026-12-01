@@ -3,6 +3,7 @@ package dev.treyer.sagapay.ledger.adapter.in.rest;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.GetWalletUseCase;
+import dev.treyer.sagapay.ledger.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.ListPostingsUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.LookupAccountUseCase;
@@ -276,6 +277,30 @@ class LedgerRestAdapterTest {
                 .andExpect(content().contentType("application/problem+json"))
                 .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
         verifyNoInteractions(listPostingsUseCase);
+    }
+
+    @Test
+    void listPostingsAnswersALimitUnderTheContractBoundAsMalformed() throws Exception {
+        signedInAsNewAccount();
+
+        mockMvc.perform(get("/v1/wallet/postings").param("limit", "0"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+        verifyNoInteractions(listPostingsUseCase);
+    }
+
+    @Test
+    void listPostingsAnswersTheUseCaseRefusalOfTheLimitAsMalformed() throws Exception {
+        UUID accountId = signedInAsNewAccount();
+        when(listPostingsUseCase.listPostings(eq(accountId), isNull(), isNull(), eq(100)))
+                .thenThrow(new LimitOutOfBoundsException(100, 50));
+
+        mockMvc.perform(get("/v1/wallet/postings").param("limit", "100"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"))
+                .andExpect(jsonPath("$.detail").value("limit must be between 1 and 50, was 100"));
     }
 
     @Test

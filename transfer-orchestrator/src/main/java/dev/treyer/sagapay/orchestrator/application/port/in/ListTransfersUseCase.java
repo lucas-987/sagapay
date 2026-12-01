@@ -9,6 +9,9 @@ import java.util.UUID;
 
 public interface ListTransfersUseCase {
 
+    /** Bounds the rows of one page whichever adapter calls it; the REST contract declares the same bound. */
+    int LIST_TRANSFERS_MAX_LIMIT = 200;
+
     enum Direction {
         SENT,
         RECEIVED,
@@ -17,5 +20,9 @@ public interface ListTransfersUseCase {
 
     record Page(List<Transfer> items, TransferCursor next) {}
 
+    /**
+     * @throws LimitOutOfBoundsException when {@code limit} is not between 1 and
+     *     {@link #LIST_TRANSFERS_MAX_LIMIT}
+     */
     Page listTransfers(UUID userId, Direction direction, TransferStatus status, TransferCursor after, int limit);
 }

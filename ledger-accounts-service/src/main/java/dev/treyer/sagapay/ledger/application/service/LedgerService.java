@@ -95,11 +95,11 @@ public class LedgerService
                 .orElseThrow(() -> new IllegalArgumentException("unknown account " + fromAccountId));
         // Refused here rather than at the post: no hold is placed for a transfer that cannot
         // be posted, and the sender learns of it before the fraud check.
-        if (accounts.findById(toAccountId).isEmpty()) {
-            throw new IllegalArgumentException("unknown account " + toAccountId);
-        }
+        Account toAccount = accounts.findById(toAccountId)
+                .orElseThrow(() -> new IllegalArgumentException("unknown account " + toAccountId));
 
         requireSameCurrency(account, amount);
+        requireSameCurrency(toAccount, amount);
         BigDecimal requestedAmount = amount.amount();
         if (requestedAmount.signum() <= 0) {
             // A non-positive amount would pass the funds check and only fail on the

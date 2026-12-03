@@ -119,8 +119,10 @@ services:
     depends_on:
       postgres-orchestrator:
         condition: service_healthy
-      kafka:
-        condition: service_healthy
+      # The broker creates no topic on first use: the service starts once kafka-init has created
+      # the topics it reads and writes.
+      kafka-init:
+        condition: service_completed_successfully
     ports:
       - "8082:8082"
     environment:
@@ -188,8 +190,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      kafka:
-        condition: service_healthy
+      # The broker creates no topic on first use: the service starts once kafka-init has created
+      # the topics it reads and writes.
+      kafka-init:
+        condition: service_completed_successfully
     ports:
       - "8083:8083"
     environment:

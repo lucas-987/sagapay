@@ -15,13 +15,14 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * File lint of the compose files: who may reach the stack and what a Kafka client waits for. It
- * proves the declared shape, not that the stack starts.
+ * File lint of the compose files: who may reach the stack, what a Kafka client waits for and how
+ * Compose knows an application answers. It proves the declared shape, not that the stack starts.
  */
 class ComposeLocalStackTest {
 
@@ -88,5 +89,27 @@ class ComposeLocalStackTest {
                 .allSatisfy(client -> assertThat(
                                 (Map<String, Object>) services.get(client).get("depends_on"))
                         .containsEntry("kafka-init", Map.of("condition", "service_completed_successfully")));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void everyServiceBuiltHereIsHealthyOnceItsHealthEndpointAnswersOnItsOwnPort() throws IOException {
+        Map<String, Map<String, Object>> built = new TreeMap<>();
+        servicesOf("docker-compose.yml").forEach((name, service) -> {
+            if (service.containsKey("build")) {
+                built.put(name, service);
+            }
+        });
+
+        assertThat(built.keySet())
+                .containsExactly(
+                        "api-gateway", "fraud-detection-service", "ledger-accounts-service", "transfer-orchestrator");
+        assertThat(built.values()).allSatisfy(service -> {
+            String published = portsOf(service).findFirst().orElseThrow();
+            String containerPort = published.substring(published.lastIndexOf(':') + 1);
+            Map<String, Object> healthcheck = (Map<String, Object>) service.get("healthcheck");
+            assertThat(healthcheck.get("test").toString())
+                    .contains("http://localhost:" + containerPort + "/actuator/health");
+        });
     }
 }

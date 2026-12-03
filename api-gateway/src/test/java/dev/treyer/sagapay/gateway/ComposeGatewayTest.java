@@ -75,6 +75,15 @@ class ComposeGatewayTest {
     }
 
     @Test
+    void theGatewayStartsOnceKeycloakAndTheServicesItRoutesToAreHealthy() throws IOException {
+        Map<String, Object> healthy = Map.of("condition", "service_healthy");
+
+        assertThat(gateway().get("depends_on"))
+                .isEqualTo(Map.of(
+                        "keycloak", healthy, "transfer-orchestrator", healthy, "ledger-accounts-service", healthy));
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void theGatewayIsHealthyWhenItsOpenHealthEndpointAnswers() throws IOException {
         Map<String, Object> healthcheck = (Map<String, Object>) gateway().get("healthcheck");

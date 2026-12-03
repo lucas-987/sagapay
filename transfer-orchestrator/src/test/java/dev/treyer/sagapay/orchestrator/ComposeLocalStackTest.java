@@ -1,7 +1,12 @@
 package dev.treyer.sagapay.orchestrator;
 
 import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.Construct;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.nodes.Node;
+import org.yaml.snakeyaml.nodes.Tag;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -10,12 +15,13 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * File lint of the compose file: what a Kafka client waits for. It proves the declared shape, not
- * that the stack starts.
+ * File lint of the compose files: who may reach the stack and what a Kafka client waits for. It
+ * proves the declared shape, not that the stack starts.
  */
 class ComposeLocalStackTest {
 
@@ -25,9 +31,46 @@ class ComposeLocalStackTest {
     @SuppressWarnings("unchecked")
     private static Map<String, Map<String, Object>> servicesOf(String file) throws IOException {
         try (Reader reader = Files.newBufferedReader(INFRA.resolve(file))) {
-            Map<String, Object> compose = new Yaml().load(reader);
+            Map<String, Object> compose = new Yaml(new ComposeTagsAsPlainValues()).load(reader);
             return (Map<String, Map<String, Object>>) compose.get("services");
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Stream<String> portsOf(Map<String, Object> service) {
+        return service.get("ports") instanceof List<?> ports ? ((List<String>) ports).stream() : Stream.empty();
+    }
+
+    /** Reads Compose's merge tags ({@code !reset}, {@code !override}) as the value they carry. */
+    private static final class ComposeTagsAsPlainValues extends SafeConstructor {
+
+        ComposeTagsAsPlainValues() {
+            super(new LoaderOptions());
+        }
+
+        @Override
+        protected Construct getConstructor(Node node) {
+            if (node.getTag().getValue().startsWith("!")) {
+                node.setTag(
+                        switch (node.getNodeId()) {
+                            case sequence -> Tag.SEQ;
+                            case mapping -> Tag.MAP;
+                            default -> Tag.STR;
+                        });
+            }
+            return super.getConstructor(node);
+        }
+    }
+
+    @Test
+    void everyPublishedPortBindsTheLoopbackAddress() throws IOException {
+        List<String> ports = Stream.concat(
+                        servicesOf("docker-compose.yml").values().stream(),
+                        servicesOf("docker-compose.frontend.yml").values().stream())
+                .flatMap(ComposeLocalStackTest::portsOf)
+                .toList();
+
+        assertThat(ports).isNotEmpty().allMatch(port -> port.startsWith("127.0.0.1:"));
     }
 
     @Test

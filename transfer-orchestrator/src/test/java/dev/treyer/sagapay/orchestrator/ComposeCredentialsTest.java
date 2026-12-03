@@ -96,7 +96,7 @@ class ComposeCredentialsTest {
 
     @Test
     void theLedgerPublishesItsRestPortAndNotItsGrpcPort() throws IOException {
-        assertThat(serviceOf("ledger-accounts-service").get("ports")).isEqualTo(List.of("8081:8081"));
+        assertThat(serviceOf("ledger-accounts-service").get("ports")).isEqualTo(List.of("127.0.0.1:8081:8081"));
     }
 
     @Test

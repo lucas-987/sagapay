@@ -43,7 +43,7 @@ class ComposeGatewayTest {
 
     @Test
     void theGatewayIsPublishedOnPort8080ByDefaultWithAnOverridableHostSide() throws IOException {
-        assertThat(gateway().get("ports")).isEqualTo(List.of("${GATEWAY_HOST_PORT:-8080}:8080"));
+        assertThat(gateway().get("ports")).isEqualTo(List.of("127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"));
     }
 
     @Test

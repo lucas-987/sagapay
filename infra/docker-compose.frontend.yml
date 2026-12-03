@@ -20,9 +20,6 @@ services:
     networks:
       - default
       - frontend
-  keycloak:
-    ports: !override
-      - "127.0.0.1:8180:8180"
   frontend:
     build:
       context: ${SAGAPAY_FRONTEND_DIR:?set SAGAPAY_FRONTEND_DIR to the frontend checkout}

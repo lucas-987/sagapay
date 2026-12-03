@@ -75,9 +75,9 @@ cp infra/keycloak.env.example infra/keycloak.env    # and the sample users' pass
 docker compose --env-file .env -f infra/docker-compose.yml up --build
 ```
 
-The published ports (8080 to 8083, 8180, the databases, Redis and Kafka) are bound on every
-host interface, and the stack sends its tokens over plain HTTP: run the stack on a trusted
-network only. They must be free on the host, so stop any other stack first.
+The published ports (8080 to 8083, 8180, the databases, Redis and Kafka) are bound on
+`127.0.0.1` only: the stack sends its tokens over plain HTTP, so no other machine reaches it.
+They must be free on the host, so stop any other stack first.
 
 Every service answers `GET /actuator/health` with `{"status":"UP"}`, with no token: gateway on
 8080, ledger on 8081, orchestrator on 8082, fraud service on 8083. The ledger and the orchestrator refuse every

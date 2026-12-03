@@ -1,3 +1,5 @@
+# Every published port binds the loopback address: the stack carries its tokens and secrets over
+# plain HTTP, so only the machine that runs it may reach it.
 services:
   postgres:
     image: postgres:17
@@ -6,7 +8,7 @@ services:
       POSTGRES_PASSWORD: ${SAGAPAY_DB_PASSWORD}
       POSTGRES_DB: ledger_svc
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -26,7 +28,7 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     environment:
       # `local` seeds the sample accounts. REST takes a token of the realm and serves its owner's
       # wallet; gRPC admits only the orchestrator's token. Both are checked against the keys and
@@ -53,7 +55,7 @@ services:
       POSTGRES_PASSWORD: ${SAGAPAY_DB_PASSWORD}
       POSTGRES_DB: orchestrator_svc
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - pgdata-orchestrator:/var/lib/postgresql/data
     healthcheck:
@@ -84,7 +86,7 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       CLUSTER_ID: 5L6g3nShT-eMCtK--X86sw
     ports:
-      - "29092:29092"
+      - "127.0.0.1:29092:29092"
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"]
       interval: 5s
@@ -124,7 +126,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
     environment:
       SPRING_PROFILES_ACTIVE: local
       # The issuer a token names is Keycloak's public address; keys and service tokens stay on the
@@ -160,7 +162,7 @@ services:
       POSTGRES_PASSWORD: ${SAGAPAY_DB_PASSWORD}
       POSTGRES_DB: fraud_svc
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"
     volumes:
       - pgdata-fraud:/var/lib/postgresql/data
     healthcheck:
@@ -172,7 +174,7 @@ services:
   redis:
     image: redis:7.4-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -195,7 +197,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
     ports:
-      - "8083:8083"
+      - "127.0.0.1:8083:8083"
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-fraud:5432/fraud_svc
       SPRING_DATASOURCE_USERNAME: ${FRAUD_APP_USERNAME:-fraud_app}
@@ -226,7 +228,7 @@ services:
     ports:
       # The host side can move when another program holds 8080 on the machine; the gateway always
       # listens on 8080 inside the network.
-      - "${GATEWAY_HOST_PORT:-8080}:8080"
+      - "127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"
     environment:
       OAUTH2_ISSUER_URI: http://localhost:8180/realms/sagapay
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
@@ -261,7 +263,7 @@ services:
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
     ports:
-      - "8180:8180"
+      - "127.0.0.1:8180:8180"
     healthcheck:
       # The image has no curl: read the readiness answer from the management port over bash's
       # /dev/tcp.

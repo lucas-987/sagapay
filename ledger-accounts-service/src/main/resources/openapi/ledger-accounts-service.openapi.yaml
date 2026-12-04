@@ -4,7 +4,9 @@ info:
   version: 1.0.0
   description: >-
     Wallet reads (balance, available, postings). Money mutations go
-    EXCLUSIVELY through gRPC (ledger.proto), never REST.
+    EXCLUSIVELY through gRPC (ledger.proto), never REST. Every error is a
+    problem document (RFC 9457) whose code is narrowed, per operation and
+    status, to the codes that status carries there.
 servers:
   - url: https://api.sagapay.treyer.dev
 security:
@@ -31,6 +33,17 @@ paths:
                   balance: { $ref: '#/components/schemas/Money' }
                   available: { $ref: '#/components/schemas/Money' }
                   held: { $ref: '#/components/schemas/Money' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404':
+          description: the caller has no account (code ACCOUNT_NOT_FOUND)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [ACCOUNT_NOT_FOUND] }
+        default: { $ref: '#/components/responses/InternalError' }
 
   /v1/wallet/postings:
     get:
@@ -55,6 +68,29 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/Posting' }
                   nextCursor: { type: string, nullable: true }
+        '400':
+          description: >-
+            a cursor this API did not issue (code INVALID_CURSOR), or a from or
+            limit that is not a date-time or an integer in its bounds (code
+            MALFORMED_REQUEST)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [INVALID_CURSOR, MALFORMED_REQUEST] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404':
+          description: the caller has no account (code ACCOUNT_NOT_FOUND)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [ACCOUNT_NOT_FOUND] }
+        default: { $ref: '#/components/responses/InternalError' }
 
   /v1/users/lookup:
     get:
@@ -80,11 +116,26 @@ paths:
                 properties:
                   accountId: { type: string }
                   displayName: { type: string }
+        '400':
+          description: no handle given (code MALFORMED_REQUEST)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [MALFORMED_REQUEST] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
         '404':
           description: no account has this handle (code RECIPIENT_NOT_FOUND)
           content:
             application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [RECIPIENT_NOT_FOUND] }
+        default: { $ref: '#/components/responses/InternalError' }
 
   /v1/users/names:
     get:
@@ -123,19 +174,45 @@ paths:
           description: no id, more than 50 ids, or an id that is not a UUID (code INVALID_ACCOUNT_IDS)
           content:
             application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-        '401':
-          description: no token, or a token the realm does not accept
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [INVALID_ACCOUNT_IDS] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        default: { $ref: '#/components/responses/InternalError' }
 
 components:
   securitySchemes:
     oidc:
       type: openIdConnect
       openIdConnectUrl: https://keycloak.sagapay.treyer.dev/realms/sagapay/.well-known/openid-configuration
+  responses:
+    Unauthenticated:
+      description: >-
+        no token, or a token the realm does not accept; no body, the cause is in the
+        WWW-Authenticate challenge (RFC 6750)
+      headers:
+        WWW-Authenticate:
+          schema: { type: string }
+    InternalError:
+      description: >-
+        an unexpected failure (code INTERNAL_ERROR); the status is fixed at 500 so
+        that no other status passes for it
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  status: { const: 500 }
+                  code: { enum: [INTERNAL_ERROR] }
   schemas:
     Problem:
       type: object
       description: RFC 9457 problem document; code is the application error code.
+      required: [title, status, code]
+      additionalProperties: false
       properties:
         type: { type: string }
         title: { type: string }

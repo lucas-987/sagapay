@@ -2,7 +2,7 @@ package dev.treyer.sagapay.ledger.adapter.in.rest;
 
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.LimitOutOfBoundsException;
-import dev.treyer.sagapay.ledger.domain.UnknownHandleException;
+import dev.treyer.sagapay.ledger.application.port.in.UnknownHandleException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Path;

@@ -7,7 +7,7 @@ import java.util.UUID;
 public interface ConfirmTransferUseCase {
 
     /** Moves a BLOCKED transfer to CLEARED when the code is right and the window is open.
-     * @throws dev.treyer.sagapay.orchestrator.domain.TransferNotFoundException unknown transfer, or one
+     * @throws TransferNotFoundException unknown transfer, or one
      *     {@code senderId} did not send: only the sender may release it
      * @throws dev.treyer.sagapay.orchestrator.domain.VerificationExpiredException the window closed
      * @throws dev.treyer.sagapay.orchestrator.domain.TransferNotBlockedException not blocked

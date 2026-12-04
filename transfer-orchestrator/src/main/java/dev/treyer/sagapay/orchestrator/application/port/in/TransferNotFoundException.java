@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.orchestrator.domain;
+package dev.treyer.sagapay.orchestrator.application.port.in;
 
 import java.util.UUID;
 

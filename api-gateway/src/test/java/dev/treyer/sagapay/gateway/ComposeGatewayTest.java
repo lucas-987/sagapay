@@ -43,7 +43,7 @@ class ComposeGatewayTest {
 
     @Test
     void theGatewayIsPublishedOnPort8080ByDefaultWithAnOverridableHostSide() throws IOException {
-        assertThat(gateway().get("ports")).isEqualTo(List.of("${GATEWAY_HOST_PORT:-8080}:8080"));
+        assertThat(gateway().get("ports")).isEqualTo(List.of("127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"));
     }
 
     @Test
@@ -72,6 +72,15 @@ class ComposeGatewayTest {
         assertThat(environmentOf("api-gateway"))
                 .containsEntry("ORCHESTRATOR_URI", "http://transfer-orchestrator:8082")
                 .containsEntry("LEDGER_URI", "http://ledger-accounts-service:8081");
+    }
+
+    @Test
+    void theGatewayStartsOnceKeycloakAndTheServicesItRoutesToAreHealthy() throws IOException {
+        Map<String, Object> healthy = Map.of("condition", "service_healthy");
+
+        assertThat(gateway().get("depends_on"))
+                .isEqualTo(Map.of(
+                        "keycloak", healthy, "transfer-orchestrator", healthy, "ledger-accounts-service", healthy));
     }
 
     @Test

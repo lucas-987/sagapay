@@ -99,7 +99,7 @@ components:
           - $ref: '#/components/schemas/CloudEvent'
           - properties:
               type: { const: TransferBlocked.v1 }
-              data: { $ref: '#/components/schemas/TransferEventData' }
+              data: { $ref: '#/components/schemas/TransferBlockedData' }
     TransferFailed:
       name: TransferFailed
       title: TransferFailed
@@ -157,6 +157,18 @@ components:
         recipientId: { type: string, format: uuid }
         amount: { type: string, description: Decimal string, example: '25.00' }
         currency: { type: string, example: EUR }
+    TransferBlockedData:
+      allOf:
+        - $ref: '#/components/schemas/TransferEventData'
+        - type: object
+          required: [confirmationDeadline]
+          properties:
+            confirmationDeadline:
+              type: string
+              format: date-time
+              description: >-
+                Absolute instant by which the sender must confirm: the deadline of the open
+                confirmation step, shortened when the ledger's reservation expires sooner.
     TransferFailedData:
       allOf:
         - $ref: '#/components/schemas/TransferEventData'

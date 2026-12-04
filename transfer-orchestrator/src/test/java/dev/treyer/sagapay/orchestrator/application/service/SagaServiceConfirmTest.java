@@ -169,6 +169,26 @@ class SagaServiceConfirmTest {
     }
 
     @Test
+    void theSenderReadingABlockedTransferWithoutAnOpenWindowStepMeetsTheInconsistency() {
+        when(transfers.findById(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
+        when(sagaSteps.findByTransferId(TRANSFER_ID)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.getTransfer(TRANSFER_ID, SENDER_ID))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("blocked transfer " + TRANSFER_ID + " has no open confirmation window");
+    }
+
+    @Test
+    void theRecipientOfABlockedTransferWithoutAnOpenWindowStepReadsNoDeadlineAndNoError() {
+        Transfer blocked = blockedTransfer();
+        when(transfers.findById(TRANSFER_ID)).thenReturn(Optional.of(blocked));
+        when(sagaSteps.findByTransferId(TRANSFER_ID)).thenReturn(List.of());
+
+        assertThat(service.getTransfer(TRANSFER_ID, blocked.getRecipientId()).confirmationDeadline())
+                .isNull();
+    }
+
+    @Test
     void theWindowIsTheLatestRetryScreenStepWhateverOtherStepsFollowIt() {
         Transfer blocked = blockedTransfer();
         when(transfers.findById(TRANSFER_ID)).thenReturn(Optional.of(blocked));

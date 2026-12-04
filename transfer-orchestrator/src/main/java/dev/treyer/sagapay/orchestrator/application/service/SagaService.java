@@ -7,6 +7,7 @@ import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCa
 import dev.treyer.sagapay.orchestrator.application.port.in.ConfirmTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.GetTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.InitiateTransferUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.PostClearedTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.SweepOverdueTransfersUseCase;
@@ -384,6 +385,9 @@ public class SagaService
     @Override
     public Page listTransfers(
             UUID userId, Direction direction, TransferStatus status, TransferCursor after, int limit) {
+        if (limit < 1 || limit > LIST_TRANSFERS_MAX_LIMIT) {
+            throw new LimitOutOfBoundsException(limit, LIST_TRANSFERS_MAX_LIMIT);
+        }
         boolean includeSent = direction != Direction.RECEIVED;
         boolean includeReceived = direction != Direction.SENT;
         Instant afterCreatedAt = after == null ? null : after.createdAt();
@@ -404,9 +408,20 @@ public class SagaService
                 .findById(transferId)
                 .filter(found -> userId.equals(found.getSenderId()) || userId.equals(found.getRecipientId()))
                 .orElseThrow(() -> new TransferNotFoundException(transferId));
+        List<SagaStep> steps = sagaSteps.findByTransferId(transferId);
         return new TransferWithSteps(
                 transfer,
-                SenderOnlyDetails.steps(sagaSteps.findByTransferId(transferId), transfer.getSenderId(), userId));
+                SenderOnlyDetails.steps(steps, transfer.getSenderId(), userId),
+                deadlineShownTo(transfer, steps, userId));
+    }
+
+    /** Only the sender of a blocked transfer is shown its deadline. */
+    private static Instant deadlineShownTo(Transfer transfer, List<SagaStep> steps, UUID userId) {
+        if (transfer.getStatus() != TransferStatus.BLOCKED
+                || !transfer.getSenderId().equals(userId)) {
+            return null;
+        }
+        return openConfirmationDeadline(transfer, steps);
     }
 
     @Override
@@ -454,13 +469,18 @@ public class SagaService
         if (transfer.getStatus() != TransferStatus.BLOCKED) {
             return false;
         }
-        Instant deadline = sagaSteps.findByTransferId(transfer.getId()).stream()
+        return openConfirmationDeadline(transfer, sagaSteps.findByTransferId(transfer.getId()))
+                .isBefore(clock.instant());
+    }
+
+    /** The latest open SCREEN step of a blocked transfer holds the confirmation deadline. */
+    private static Instant openConfirmationDeadline(Transfer transfer, List<SagaStep> steps) {
+        return steps.stream()
                 .filter(step -> step.getStep() == SagaStepName.SCREEN && step.getOutcome() == SagaStepOutcome.RETRY)
                 .reduce((first, second) -> second)
                 .map(SagaStep::getDeadline)
                 .orElseThrow(() -> new IllegalStateException(
                         "blocked transfer " + transfer.getId() + " has no open confirmation window"));
-        return deadline.isBefore(clock.instant());
     }
 
     private Transfer requireTransfer(UUID transferId) {

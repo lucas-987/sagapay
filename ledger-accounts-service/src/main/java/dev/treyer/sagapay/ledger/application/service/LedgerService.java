@@ -1,11 +1,14 @@
 package dev.treyer.sagapay.ledger.application.service;
 
 import dev.treyer.sagapay.common.domain.Money;
+import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.CheckAndReserveUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ExpireReservationsUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.GetBalanceUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.GetWalletUseCase;
+import dev.treyer.sagapay.ledger.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.ListPostingsUseCase;
+import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.LookupAccountUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.PostTransferUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ReleaseReservationUseCase;
@@ -41,6 +44,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -55,6 +59,7 @@ public class LedgerService
                 GetWalletUseCase,
                 ListPostingsUseCase,
                 LookupAccountUseCase,
+                LookupAccountNamesUseCase,
                 ExpireReservationsUseCase {
 
     private static final Logger log = LoggerFactory.getLogger(LedgerService.class);
@@ -91,11 +96,11 @@ public class LedgerService
                 .orElseThrow(() -> new IllegalArgumentException("unknown account " + fromAccountId));
         // Refused here rather than at the post: no hold is placed for a transfer that cannot
         // be posted, and the sender learns of it before the fraud check.
-        if (accounts.findById(toAccountId).isEmpty()) {
-            throw new IllegalArgumentException("unknown account " + toAccountId);
-        }
+        Account toAccount = accounts.findById(toAccountId)
+                .orElseThrow(() -> new IllegalArgumentException("unknown account " + toAccountId));
 
         requireSameCurrency(account, amount);
+        requireSameCurrency(toAccount, amount);
         BigDecimal requestedAmount = amount.amount();
         if (requestedAmount.signum() <= 0) {
             // A non-positive amount would pass the funds check and only fail on the
@@ -253,11 +258,10 @@ public class LedgerService
     @Override
     @Transactional(readOnly = true)
     public PostingPage listPostings(UUID accountId, Instant from, PostingCursor after, int limit) {
-        Account account = requireAccount(accountId);
-        if (limit <= 0) {
-            // The generated interface does not enforce the OpenAPI minimum of 1.
-            return new PostingPage(List.of(), account.getCurrency(), null);
+        if (limit < 1 || limit > LIST_POSTINGS_MAX_LIMIT) {
+            throw new LimitOutOfBoundsException(limit, LIST_POSTINGS_MAX_LIMIT);
         }
+        Account account = requireAccount(accountId);
         List<Posting> rows = postings.findPage(accountId, from, after, limit + 1);
         boolean hasMore = rows.size() > limit;
         List<Posting> items = hasMore ? rows.subList(0, limit) : rows;
@@ -271,6 +275,17 @@ public class LedgerService
     public AccountLookup lookupByHandle(String handle) {
         Account account = accounts.findByHandle(handle).orElseThrow(() -> new UnknownHandleException(handle));
         return new AccountLookup(account.getId(), account.getDisplayName());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AccountLookup> lookupNames(Set<UUID> accountIds) {
+        if (accountIds.isEmpty() || accountIds.size() > LOOKUP_ACCOUNT_NAMES_MAX_IDS) {
+            throw new AccountIdsOutOfBoundsException();
+        }
+        return accounts.findAllById(accountIds).stream()
+                .map(account -> new AccountLookup(account.getId(), account.getDisplayName()))
+                .toList();
     }
 
     private Account requireAccount(UUID accountId) {

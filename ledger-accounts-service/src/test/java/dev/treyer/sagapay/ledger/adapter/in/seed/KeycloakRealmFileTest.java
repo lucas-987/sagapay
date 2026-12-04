@@ -43,7 +43,9 @@ class KeycloakRealmFileTest {
                 .isEqualTo(Map.of(
                         "marco", "00000000-0000-4000-a000-000000000013",
                         "ines", "00000000-0000-4000-a000-000000000009",
-                        "hugo", "00000000-0000-4000-a000-000000000008"));
+                        "hugo", "00000000-0000-4000-a000-000000000008",
+                        "julien", "00000000-0000-4000-a000-000000000010",
+                        "gina", "00000000-0000-4000-a000-000000000007"));
     }
 
     @Test
@@ -59,7 +61,7 @@ class KeycloakRealmFileTest {
                 .map(user -> user.get("credentials").get(0).get("value").asString())
                 .toList();
 
-        assertThat(passwords).hasSize(3).allMatch(value -> value.matches("\\$\\{[A-Z_]+}"));
+        assertThat(passwords).hasSize(5).allMatch(value -> value.matches("\\$\\{[A-Z_]+}"));
         assertThat(passwords)
                 .extracting(value -> value.substring(2, value.length() - 1))
                 .containsExactlyInAnyOrderElementsOf(declared);
@@ -75,6 +77,14 @@ class KeycloakRealmFileTest {
         return realm().get("clients")
                 .valueStream()
                 .filter(client -> client.get("clientId").asString().equals(clientId))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private static JsonNode clientScope(String name) {
+        return realm().get("clientScopes")
+                .valueStream()
+                .filter(scope -> scope.get("name").asString().equals(name))
                 .findFirst()
                 .orElseThrow();
     }
@@ -106,12 +116,12 @@ class KeycloakRealmFileTest {
     }
 
     @Test
-    @DisplayName("The realm has the command-line client and the orchestrator's client, nothing else")
-    void theRealmHasTheCommandLineClientAndTheOrchestratorsClientNothingElse() {
+    @DisplayName("The realm has the command-line, frontend and orchestrator clients, nothing else")
+    void theRealmHasTheCommandLineFrontendAndOrchestratorClientsNothingElse() {
         assertThat(realm().get("clients")
                         .valueStream()
                         .map(client -> client.get("clientId").asString()))
-                .containsExactlyInAnyOrder("sagapay-cli", "transfer-orchestrator");
+                .containsExactlyInAnyOrder("sagapay-cli", "sagapay-frontend", "transfer-orchestrator");
     }
 
     @Test
@@ -142,10 +152,7 @@ class KeycloakRealmFileTest {
     @Test
     @DisplayName("The ledger:write scope names the ledger as audience and shows in the token's scope")
     void theLedgerWriteScopeNamesTheLedgerAsAudienceAndShowsInTheTokensScope() {
-        List<JsonNode> scopes = realm().get("clientScopes").valueStream().toList();
-        assertThat(scopes).hasSize(1);
-        JsonNode scope = scopes.get(0);
-        assertThat(scope.get("name").asString()).isEqualTo("ledger:write");
+        JsonNode scope = clientScope("ledger:write");
         assertThat(scope.get("protocol").asString()).isEqualTo("openid-connect");
         assertThat(scope.get("attributes").get("include.in.token.scope").asString())
                 .isEqualTo("true");
@@ -169,5 +176,68 @@ class KeycloakRealmFileTest {
         assertThat(strings(client("sagapay-cli").get("optionalClientScopes"))).doesNotContain("ledger:write");
         assertThat(strings(realm().get("defaultDefaultClientScopes"))).doesNotContain("ledger:write");
         assertThat(strings(realm().get("optionalDefaultClientScopes"))).doesNotContain("ledger:write");
+    }
+
+    @Test
+    @DisplayName("The frontend client is public, standard flow only")
+    void theFrontendClientIsPublicStandardFlowOnly() {
+        JsonNode client = client("sagapay-frontend");
+
+        assertThat(client.get("publicClient").asBoolean()).isTrue();
+        assertThat(client.get("standardFlowEnabled").asBoolean()).isTrue();
+        assertThat(client.get("implicitFlowEnabled").asBoolean()).isFalse();
+        assertThat(client.get("directAccessGrantsEnabled").asBoolean()).isFalse();
+        assertThat(client.get("serviceAccountsEnabled").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("The frontend client requires PKCE with the S256 method")
+    void theFrontendClientRequiresPkceS256() {
+        assertThat(client("sagapay-frontend")
+                        .get("attributes")
+                        .get("pkce.code.challenge.method")
+                        .asString())
+                .isEqualTo("S256");
+    }
+
+    @Test
+    @DisplayName("The frontend client registers the exact callback, logout and origin of the built SPA and Vite")
+    void theFrontendClientRegistersTheExactUrisOfTheBuiltSpaAndVite() {
+        JsonNode client = client("sagapay-frontend");
+
+        assertThat(strings(client.get("redirectUris")))
+                .containsExactly("http://localhost:8088/auth/callback", "http://localhost:5173/auth/callback");
+        assertThat(client.get("attributes").get("post.logout.redirect.uris").asString())
+                .isEqualTo("http://localhost:8088/##http://localhost:5173/");
+        assertThat(strings(client.get("webOrigins"))).containsExactly("http://localhost:8088", "http://localhost:5173");
+    }
+
+    @Test
+    @DisplayName("The frontend client maps the subject itself and holds no ledger scope")
+    void theFrontendClientMapsTheSubjectItselfAndHoldsNoLedgerScope() {
+        JsonNode client = client("sagapay-frontend");
+
+        assertThat(client.get("protocolMappers")
+                        .valueStream()
+                        .map(mapper -> mapper.get("protocolMapper").asString()))
+                .containsExactly("oidc-sub-mapper");
+        assertThat(strings(client.get("defaultClientScopes"))).doesNotContain("ledger:write");
+        assertThat(strings(client.get("optionalClientScopes"))).doesNotContain("ledger:write");
+    }
+
+    @Test
+    @DisplayName("The frontend client can request the profile scope, which puts the full name in the ID token")
+    void theFrontendClientCanRequestTheProfileScopeThatCarriesTheFullName() {
+        assertThat(strings(client("sagapay-frontend").get("optionalClientScopes")))
+                .containsExactly("profile");
+
+        JsonNode scope = clientScope("profile");
+        assertThat(scope.get("protocol").asString()).isEqualTo("openid-connect");
+        List<JsonNode> mappers = scope.get("protocolMappers").valueStream().toList();
+        assertThat(mappers).hasSize(1);
+        JsonNode mapper = mappers.get(0);
+        assertThat(mapper.get("protocolMapper").asString()).isEqualTo("oidc-full-name-mapper");
+        assertThat(mapper.get("config").get("id.token.claim").asString()).isEqualTo("true");
+        assertThat(mapper.get("config").get("access.token.claim").asString()).isEqualTo("false");
     }
 }

@@ -19,7 +19,6 @@ import dev.treyer.sagapay.ledger.domain.InvalidAmountException;
 import dev.treyer.sagapay.ledger.domain.NoMatchingReservationException;
 import dev.treyer.sagapay.ledger.domain.Posting;
 import dev.treyer.sagapay.ledger.domain.PostingLeg;
-import dev.treyer.sagapay.ledger.domain.PostingPage;
 import dev.treyer.sagapay.ledger.domain.Reservation;
 import dev.treyer.sagapay.ledger.domain.ReservationStatus;
 import dev.treyer.sagapay.ledger.domain.WalletSnapshot;
@@ -217,12 +216,29 @@ class LedgerServiceTest {
     }
 
     @Test
+    void checkAndReserveRejectsCurrencyMismatchOnDestinationAccount() {
+        Account from = newAccount("EUR", "100.0000");
+        Account to = newAccount("USD", "0.0000");
+        String transferId = UUID.randomUUID().toString();
+        Money amount = Money.of("30.00", "EUR");
+
+        assertThatThrownBy(() -> checkAndReserveUseCase.checkAndReserve(transferId, from.getId(), to.getId(), amount))
+                .isInstanceOf(CurrencyMismatchException.class)
+                .hasMessage("currency mismatch: account " + to.getId() + " is USD, amount is EUR");
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM reservations WHERE transfer_id = ?", Long.class, transferId))
+                .isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM ledger_idempotency WHERE transfer_id = ?", Long.class, transferId))
+                .isZero();
+    }
+
+    @Test
     void postTransferRejectsCurrencyMismatchOnDestinationAccount() {
         Account from = newAccount("EUR", "100.0000");
         Account to = newAccount("USD", "0.0000");
         String transferId = UUID.randomUUID().toString();
         Money amount = Money.of("30.00", "EUR");
-        checkAndReserveUseCase.checkAndReserve(transferId, from.getId(), to.getId(), amount);
 
         assertThatThrownBy(() -> postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount))
                 .isInstanceOf(CurrencyMismatchException.class);
@@ -628,21 +644,6 @@ class LedgerServiceTest {
         assertThatThrownBy(() -> checkAndReserveUseCase.checkAndReserve(
                         UUID.randomUUID().toString(), account.getId(), RECIPIENT, Money.of("-10.00", "EUR")))
                 .isInstanceOf(InvalidAmountException.class);
-    }
-
-    @Test
-    void listPostingsWithZeroLimitReturnsEmptyPageInsteadOfCrashing() {
-        Account from = newAccount("EUR", "100.0000");
-        Account to = newAccount("EUR", "0.0000");
-        String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("10.00", "EUR");
-        checkAndReserveUseCase.checkAndReserve(transferId, from.getId(), to.getId(), amount);
-        postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
-
-        PostingPage page = listPostingsUseCase.listPostings(from.getId(), null, null, 0);
-
-        assertThat(page.items()).isEmpty();
-        assertThat(page.next()).isNull();
     }
 
     @Test

@@ -73,11 +73,15 @@ public class ActivityStreamListener {
         if (outcome == null) {
             return;
         }
+        if (lacksTheFieldOfItsOutcome(outcome, data)) {
+            skip(record, "record lacks a field the stream needs", null);
+            return;
+        }
         BigDecimal amount;
         FailureReason reason;
         try {
             amount = new BigDecimal(data.amount());
-            reason = data.reason() == null ? null : FailureReason.valueOf(data.reason());
+            reason = outcome == TransferEvent.Outcome.FAILED ? FailureReason.valueOf(data.reason()) : null;
         } catch (IllegalArgumentException e) {
             // A NumberFormatException is an IllegalArgumentException: one catch covers both values.
             skip(record, "record has a value the stream cannot read", e);
@@ -91,7 +95,17 @@ public class ActivityStreamListener {
                 data.recipientId(),
                 amount,
                 data.currency(),
-                reason));
+                reason,
+                outcome == TransferEvent.Outcome.BLOCKED ? data.confirmationDeadline() : null));
+    }
+
+    /** The field {@code events.asyncapi.yaml} requires on top of the shared payload, for its outcome. */
+    private static boolean lacksTheFieldOfItsOutcome(TransferEvent.Outcome outcome, TransferEventMessage.Data data) {
+        return switch (outcome) {
+            case POSTED -> false;
+            case BLOCKED -> data.confirmationDeadline() == null;
+            case FAILED -> data.reason() == null;
+        };
     }
 
     /** A null cause is ignored by the logger. */

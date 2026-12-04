@@ -1,3 +1,5 @@
+# Every published port binds the loopback address: the stack carries its tokens and secrets over
+# plain HTTP, so only the machine that runs it may reach it.
 services:
   postgres:
     image: postgres:17
@@ -6,7 +8,7 @@ services:
       POSTGRES_PASSWORD: ${SAGAPAY_DB_PASSWORD}
       POSTGRES_DB: ledger_svc
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -26,13 +28,13 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     environment:
       # `local` seeds the sample accounts. REST takes a token of the realm and serves its owner's
       # wallet; gRPC admits only the orchestrator's token. Both are checked against the keys and
       # issuer below. The gRPC port is not published: only the services of this network reach it.
       SPRING_PROFILES_ACTIVE: local
-      OAUTH2_ISSUER_URI: http://keycloak:8180/realms/sagapay
+      OAUTH2_ISSUER_URI: http://localhost:8180/realms/sagapay
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
       # Same DB as the postgres service above, addressed by its network hostname.
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ledger_svc
@@ -43,6 +45,14 @@ services:
       SPRING_FLYWAY_PASSWORD: ${SAGAPAY_DB_PASSWORD}
       SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPUSERNAME: ${LEDGER_APP_USERNAME:-ledger_app}
       SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPPASSWORD: ${LEDGER_APP_PASSWORD}
+    healthcheck:
+      # Healthy once the application answers, not merely once its process runs: the gateway and
+      # `up --wait` rely on it. The runtime image has no curl; BusyBox's wget reads the answer.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8081/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
 
   # Its own container rather than a second database on `postgres`: each service
   # owns its data store, and no multi-database init script is needed.
@@ -53,7 +63,7 @@ services:
       POSTGRES_PASSWORD: ${SAGAPAY_DB_PASSWORD}
       POSTGRES_DB: orchestrator_svc
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - pgdata-orchestrator:/var/lib/postgresql/data
     healthcheck:
@@ -84,7 +94,7 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       CLUSTER_ID: 5L6g3nShT-eMCtK--X86sw
     ports:
-      - "29092:29092"
+      - "127.0.0.1:29092:29092"
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"]
       interval: 5s
@@ -119,14 +129,17 @@ services:
     depends_on:
       postgres-orchestrator:
         condition: service_healthy
-      kafka:
-        condition: service_healthy
+      # The broker creates no topic on first use: the service starts once kafka-init has created
+      # the topics it reads and writes.
+      kafka-init:
+        condition: service_completed_successfully
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
     environment:
       SPRING_PROFILES_ACTIVE: local
-      # The address Keycloak's tokens name as issuer, which the stack resolves from every container.
-      OAUTH2_ISSUER_URI: http://keycloak:8180/realms/sagapay
+      # The issuer a token names is Keycloak's public address; keys and service tokens stay on the
+      # internal address, which every container resolves.
+      OAUTH2_ISSUER_URI: http://localhost:8180/realms/sagapay
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
       # The orchestrator's own credential for the ledger; no fallback, it does not start without them.
       # The secret and the bearer tokens travel over plain HTTP and gRPC here, which only a local
@@ -149,6 +162,12 @@ services:
       SAGAPAY_FRAUD_VERIFICATION_CODE: ${SAGAPAY_FRAUD_VERIFICATION_CODE}
       SAGA_CONFIRMATION_WINDOW_MS: ${SAGA_CONFIRMATION_WINDOW_MS:-120000}
       SAGA_SCREENING_TIMEOUT_MS: ${SAGA_SCREENING_TIMEOUT_MS:-10000}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8082/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
 
   postgres-fraud:
     image: postgres:17
@@ -157,7 +176,7 @@ services:
       POSTGRES_PASSWORD: ${SAGAPAY_DB_PASSWORD}
       POSTGRES_DB: fraud_svc
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"
     volumes:
       - pgdata-fraud:/var/lib/postgresql/data
     healthcheck:
@@ -169,7 +188,7 @@ services:
   redis:
     image: redis:7.4-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -187,10 +206,12 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      kafka:
-        condition: service_healthy
+      # The broker creates no topic on first use: the service starts once kafka-init has created
+      # the topics it reads and writes.
+      kafka-init:
+        condition: service_completed_successfully
     ports:
-      - "8083:8083"
+      - "127.0.0.1:8083:8083"
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-fraud:5432/fraud_svc
       SPRING_DATASOURCE_USERNAME: ${FRAUD_APP_USERNAME:-fraud_app}
@@ -202,6 +223,12 @@ services:
       SPRING_FLYWAY_PLACEHOLDERS_FRAUDAPPPASSWORD: ${FRAUD_APP_PASSWORD}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8083/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
 
   # The public entry. It keeps no state: no store of its own, only the identity provider's keys to
   # validate tokens and the two services it routes to.
@@ -215,15 +242,15 @@ services:
       keycloak:
         condition: service_healthy
       transfer-orchestrator:
-        condition: service_started
+        condition: service_healthy
       ledger-accounts-service:
-        condition: service_started
+        condition: service_healthy
     ports:
       # The host side can move when another program holds 8080 on the machine; the gateway always
       # listens on 8080 inside the network.
-      - "${GATEWAY_HOST_PORT:-8080}:8080"
+      - "127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"
     environment:
-      OAUTH2_ISSUER_URI: http://keycloak:8180/realms/sagapay
+      OAUTH2_ISSUER_URI: http://localhost:8180/realms/sagapay
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
       ORCHESTRATOR_URI: http://transfer-orchestrator:8082
       LEDGER_URI: http://ledger-accounts-service:8081
@@ -248,16 +275,15 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
       # Read by the realm import as the secret of the orchestrator's client.
       ORCHESTRATOR_CLIENT_SECRET: ${ORCHESTRATOR_CLIENT_SECRET:?set ORCHESTRATOR_CLIENT_SECRET in .env}
-      # One fixed public address, so a token carries the same issuer whether it was fetched
-      # from the host (localhost:8180) or from inside the network (keycloak:8180). The port is
-      # the same inside and outside for that reason.
-      KC_HOSTNAME: http://keycloak:8180
+      # One fixed public address, the one a browser reaches, so a token carries the same issuer
+      # whether it was fetched from the host or from inside the network (keycloak:8180).
+      KC_HOSTNAME: http://localhost:8180
       KC_HTTP_PORT: 8180
       KC_HEALTH_ENABLED: "true"
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
     ports:
-      - "8180:8180"
+      - "127.0.0.1:8180:8180"
     healthcheck:
       # The image has no curl: read the readiness answer from the management port over bash's
       # /dev/tcp.

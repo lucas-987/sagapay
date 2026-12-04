@@ -75,9 +75,9 @@ cp infra/keycloak.env.example infra/keycloak.env    # and the sample users' pass
 docker compose --env-file .env -f infra/docker-compose.yml up --build
 ```
 
-The published ports (8080 to 8083, 8180, the databases, Redis and Kafka) are bound on every
-host interface, and the stack sends its tokens over plain HTTP: run the stack on a trusted
-network only. They must be free on the host, so stop any other stack first.
+The published ports (8080 to 8083, 8180, the databases, Redis and Kafka) are bound on
+`127.0.0.1` only: the stack sends its tokens over plain HTTP, so no other machine reaches it.
+They must be free on the host, so stop any other stack first.
 
 Every service answers `GET /actuator/health` with `{"status":"UP"}`, with no token: gateway on
 8080, ledger on 8081, orchestrator on 8082, fraud service on 8083. The ledger and the orchestrator refuse every
@@ -103,10 +103,10 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 
 ## Getting a token
 
-Compose also starts Keycloak on port 8180 with the `sagapay` realm. Its users `marco`, `ines`
-and `hugo` have the passwords you set in `infra/keycloak.env` (`MARCO_PASSWORD`, `INES_PASSWORD`
-and `HUGO_PASSWORD`), and each one's id is the id of the sample account with the same handle. The public client `sagapay-cli` allows getting a token from the command
-line:
+Compose also starts Keycloak on port 8180 with the `sagapay` realm. Its users `marco`, `ines`,
+`hugo`, `julien` and `gina` have the passwords you set in `infra/keycloak.env` (`MARCO_PASSWORD`,
+`INES_PASSWORD`, `HUGO_PASSWORD`, `JULIEN_PASSWORD` and `GINA_PASSWORD`), and each one's id is the
+id of the sample account with the same handle. The public client `sagapay-cli` allows getting a token from the command line:
 
 ```bash
 set -a; . infra/keycloak.env; set +a    # exports MARCO_PASSWORD
@@ -115,9 +115,46 @@ curl -s http://localhost:8180/realms/sagapay/protocol/openid-connect/token \
   | jq -r .access_token
 ```
 
-The token's `sub` is `marco`'s account id and its issuer is `http://keycloak:8180/realms/sagapay`
-whichever address the token was fetched from. A browser that must follow a Keycloak link needs
-`127.0.0.1 keycloak` in its hosts file.
+The token's `sub` is `marco`'s account id and its issuer is `http://localhost:8180/realms/sagapay`
+whichever address the token was fetched from, so a browser follows Keycloak's links with no change
+to its hosts file. The services check that issuer and keep fetching keys and service tokens at
+`http://keycloak:8180`.
+
+## Running the frontend stack
+
+Set up `.env` and `infra/keycloak.env` as above. From the backend checkout, use Docker
+Compose 2.24.4 or later and point `SAGAPAY_FRONTEND_DIR` at an absolute path to the
+[frontend checkout](https://github.com/lucas-987/sagapay-frontend). For sibling checkouts:
+
+```bash
+export SAGAPAY_FRONTEND_DIR="$(realpath ../sagapay-frontend)"
+docker compose --env-file .env -f infra/docker-compose.yml -f infra/docker-compose.frontend.yml up --build --wait
+```
+
+Open `http://localhost:8088`. The frontend serves the built SPA and forwards same-origin
+`/v1` requests to the gateway on a shared network. Only the SPA on port 8088 and Keycloak
+on port 8180 have host bindings, both on `127.0.0.1`. Set `SAGAPAY_BUILD_HTTPS_PROXY`
+if the frontend image build needs an HTTPS proxy.
+
+To run the browser tests against this stack, use the [frontend checkout](https://github.com/lucas-987/sagapay-frontend)
+and its README: Playwright signs in as `julien`, `gina`, `hugo` and `ines` with the passwords of
+`infra/keycloak.env` and confirms a held transfer with `SAGAPAY_FRAUD_VERIFICATION_CODE`. The fraud
+check that holds a transfer fires once per sender and new recipient, so run them on a fresh
+database (stop the stack with `--volumes`, below).
+
+Use the same two Compose files and environment to stop the stack. `--volumes` also deletes its
+databases, so the next run starts empty:
+
+```bash
+docker compose --env-file .env -f infra/docker-compose.yml -f infra/docker-compose.frontend.yml down --volumes
+```
+
+## Signing in from a browser
+
+The public client `sagapay-frontend` signs customers in with the authorization code flow and PKCE
+(S256 required). It accepts the callback `/auth/callback` and the logout return to `/` on the built
+SPA (`http://localhost:8088`) and on Vite's dev server (`http://localhost:5173`), and no other
+redirect address. Sign in as any of the realm's users with their password from `infra/keycloak.env`.
 
 ## Trying the fraud flow
 

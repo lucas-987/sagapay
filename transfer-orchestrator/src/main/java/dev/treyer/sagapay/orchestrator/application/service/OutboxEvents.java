@@ -16,17 +16,26 @@ final class OutboxEvents {
     private OutboxEvents() {}
 
     static OutboxRow forTransfer(JsonMapper jsonMapper, Transfer transfer, TransferEventType eventType, Instant now) {
-        return forTransfer(jsonMapper, transfer, eventType, null, now);
+        return row(jsonMapper, transfer, eventType, payload(transfer, eventType), now);
+    }
+
+    /** Carries the deadline of the confirmation step written in the same transaction. */
+    static OutboxRow forBlockedTransfer(
+            JsonMapper jsonMapper, Transfer transfer, Instant confirmationDeadline, Instant now) {
+        Map<String, Object> payload = payload(transfer, TransferEventType.TRANSFER_BLOCKED);
+        payload.put("confirmationDeadline", confirmationDeadline.toString());
+        return row(jsonMapper, transfer, TransferEventType.TRANSFER_BLOCKED, payload, now);
     }
 
     /** Carries the same code as {@code transfers.failure_reason}, so consumers
      * can tell why without calling back the orchestrator. */
     static OutboxRow forFailedTransfer(JsonMapper jsonMapper, Transfer transfer, FailureReason reason, Instant now) {
-        return forTransfer(jsonMapper, transfer, TransferEventType.TRANSFER_FAILED, reason, now);
+        Map<String, Object> payload = payload(transfer, TransferEventType.TRANSFER_FAILED);
+        payload.put("reason", reason.name());
+        return row(jsonMapper, transfer, TransferEventType.TRANSFER_FAILED, payload, now);
     }
 
-    private static OutboxRow forTransfer(
-            JsonMapper jsonMapper, Transfer transfer, TransferEventType eventType, FailureReason reason, Instant now) {
+    private static Map<String, Object> payload(Transfer transfer, TransferEventType eventType) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("transferId", transfer.getId().toString());
         payload.put("senderId", transfer.getSenderId().toString());
@@ -34,9 +43,15 @@ final class OutboxEvents {
         payload.put("amount", transfer.getAmount().toPlainString());
         payload.put("currency", transfer.getCurrency());
         payload.put("eventType", eventType.wireName());
-        if (reason != null) {
-            payload.put("reason", reason.name());
-        }
+        return payload;
+    }
+
+    private static OutboxRow row(
+            JsonMapper jsonMapper,
+            Transfer transfer,
+            TransferEventType eventType,
+            Map<String, Object> payload,
+            Instant now) {
         return new OutboxRow(
                 UUID.randomUUID(),
                 "Transfer",

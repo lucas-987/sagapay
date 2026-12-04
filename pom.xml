@@ -43,6 +43,7 @@
         <jacoco.minimum.line>0.00</jacoco.minimum.line>
         <openapi-generator.version>7.25.0</openapi-generator.version>
         <logstash-logback.version>8.0</logstash-logback.version>
+        <openapi-request-validator.version>3.0.0</openapi-request-validator.version>
     </properties>
 
     <dependencyManagement>
@@ -82,6 +83,11 @@
                 <groupId>dev.treyer.sagapay</groupId>
                 <artifactId>contracts</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.atlassian.oai</groupId>
+                <artifactId>openapi-request-validator-core</artifactId>
+                <version>${openapi-request-validator.version}</version>
             </dependency>
             <dependency>
                 <groupId>net.logstash.logback</groupId>

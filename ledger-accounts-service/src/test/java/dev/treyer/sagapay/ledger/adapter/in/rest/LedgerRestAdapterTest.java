@@ -21,8 +21,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcBuilderCustomizer;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotWritableException;
@@ -41,6 +44,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anySet;
@@ -57,8 +61,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** Use cases are mocked, so no SQL runs here; security is tested separately. */
 @WebMvcTest(LedgerRestAdapter.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import(CallerAccount.class)
+@Import({CallerAccount.class, LedgerRestAdapterTest.ContractCheck.class})
 class LedgerRestAdapterTest {
+
+    @TestConfiguration
+    static class ContractCheck {
+
+        @Bean
+        MockMvcBuilderCustomizer everyAnswerMatchesTheContract() {
+            return builder -> builder.alwaysExpect(LedgerContractResponses.matchesTheContract());
+        }
+    }
 
     @Autowired
     private MockMvc mockMvc;
@@ -125,7 +138,10 @@ class LedgerRestAdapterTest {
 
         mockMvc.perform(get("/v1/wallet"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("ACCOUNT_NOT_FOUND"));
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(content().json("""
+                                {"title": "Not Found", "status": 404, "detail": "unknown account %s",
+                                 "instance": "/v1/wallet", "code": "ACCOUNT_NOT_FOUND"}""".formatted(accountId), JsonCompareMode.STRICT));
     }
 
     @Test
@@ -178,7 +194,10 @@ class LedgerRestAdapterTest {
 
         mockMvc.perform(get("/v1/wallet/postings").param("cursor", "not-a-valid-cursor"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_CURSOR"));
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(content().json("""
+                                {"title": "Bad Request", "status": 400, "detail": "malformed cursor",
+                                 "instance": "/v1/wallet/postings", "code": "INVALID_CURSOR"}""", JsonCompareMode.STRICT));
     }
 
     @Test
@@ -281,7 +300,9 @@ class LedgerRestAdapterTest {
         mockMvc.perform(get("/v1/wallet/postings").param("limit", "501"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType("application/problem+json"))
-                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+                .andExpect(content().json("""
+                                {"title": "Bad Request", "status": 400, "detail": "listPostings.limit: must be less than or equal to 500",
+                                 "instance": "/v1/wallet/postings", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
         verifyNoInteractions(listPostingsUseCase);
     }
 
@@ -292,7 +313,9 @@ class LedgerRestAdapterTest {
         mockMvc.perform(get("/v1/wallet/postings").param("limit", "0"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType("application/problem+json"))
-                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+                .andExpect(content().json("""
+                                {"title": "Bad Request", "status": 400, "detail": "listPostings.limit: must be greater than or equal to 1",
+                                 "instance": "/v1/wallet/postings", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
         verifyNoInteractions(listPostingsUseCase);
     }
 
@@ -403,5 +426,13 @@ class LedgerRestAdapterTest {
                 .andExpect(content().json("""
                                 {"title": "Internal Server Error", "status": 500,
                                  "detail": "unexpected error", "instance": "/v1/wallet", "code": "INTERNAL_ERROR"}""", JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void anAnswerTheContractDoesNotDeclareFailsTheTest() {
+        assertThatThrownBy(() -> mockMvc.perform(get("/v1/accounts")))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageStartingWith("[answer of GET /v1/accounts against the contract]")
+                .hasMessageContaining("validation.request.path.missing");
     }
 }

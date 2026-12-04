@@ -71,7 +71,9 @@ class UserNamesTest {
                 .header("Authorization", "Bearer " + token)
                 .GET()
                 .build();
-        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+        LedgerContractResponses.assertMatchesTheContract(response);
+        return response;
     }
 
     private Account account(String displayName) {

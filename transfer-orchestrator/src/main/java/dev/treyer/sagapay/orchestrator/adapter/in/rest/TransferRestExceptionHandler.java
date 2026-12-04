@@ -1,7 +1,5 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
-import dev.treyer.sagapay.common.error.AppErrorCode;
-import dev.treyer.sagapay.common.error.Problems;
 import dev.treyer.sagapay.orchestrator.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.domain.IdempotencyKeyReusedException;
@@ -39,54 +37,56 @@ public class TransferRestExceptionHandler extends ResponseEntityExceptionHandler
 
     @ExceptionHandler(TransferNotFoundException.class)
     public ProblemDetail handleTransferNotFound(TransferNotFoundException e) {
-        return Problems.of(HttpStatus.NOT_FOUND, AppErrorCode.TRANSFER_NOT_FOUND, e.getMessage());
+        return ApiProblemDetail.of(HttpStatus.NOT_FOUND, AppErrorCode.TRANSFER_NOT_FOUND, e.getMessage());
     }
 
     @ExceptionHandler(TransferNotBlockedException.class)
     public ProblemDetail handleTransferNotBlocked(TransferNotBlockedException e) {
-        return Problems.of(HttpStatus.CONFLICT, AppErrorCode.TRANSFER_NOT_BLOCKED, e.getMessage());
+        return ApiProblemDetail.of(HttpStatus.CONFLICT, AppErrorCode.TRANSFER_NOT_BLOCKED, e.getMessage());
     }
 
     @ExceptionHandler(VerificationExpiredException.class)
     public ProblemDetail handleVerificationExpired(VerificationExpiredException e) {
-        return Problems.of(HttpStatus.GONE, AppErrorCode.VERIFICATION_EXPIRED, e.getMessage());
+        return ApiProblemDetail.of(HttpStatus.GONE, AppErrorCode.VERIFICATION_EXPIRED, e.getMessage());
     }
 
     @ExceptionHandler(InvalidVerificationCodeException.class)
     public ProblemDetail handleInvalidVerificationCode(InvalidVerificationCodeException e) {
-        return Problems.of(HttpStatus.UNPROCESSABLE_ENTITY, AppErrorCode.INVALID_VERIFICATION_CODE, e.getMessage());
+        return ApiProblemDetail.of(
+                HttpStatus.UNPROCESSABLE_ENTITY, AppErrorCode.INVALID_VERIFICATION_CODE, e.getMessage());
     }
 
     @ExceptionHandler(IdempotencyKeyReusedException.class)
     public ProblemDetail handleIdempotencyKeyReused(IdempotencyKeyReusedException e) {
-        return Problems.of(HttpStatus.UNPROCESSABLE_ENTITY, AppErrorCode.IDEMPOTENCY_KEY_REUSED, e.getMessage());
+        return ApiProblemDetail.of(
+                HttpStatus.UNPROCESSABLE_ENTITY, AppErrorCode.IDEMPOTENCY_KEY_REUSED, e.getMessage());
     }
 
     @ExceptionHandler(MalformedRequestException.class)
     public ProblemDetail handleMalformedRequest(MalformedRequestException e) {
-        return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
+        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
     @ExceptionHandler(LimitOutOfBoundsException.class)
     public ProblemDetail handleLimitOutOfBounds(LimitOutOfBoundsException e) {
-        return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
+        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
     /** The bounds the contract declares on a parameter, applied by the generated interface. */
     @ExceptionHandler(ConstraintViolationException.class)
     public ProblemDetail handleConstraintViolation(ConstraintViolationException e) {
-        return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
+        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
     @ExceptionHandler(InvalidCursorException.class)
     public ProblemDetail handleInvalidCursor(InvalidCursorException e) {
-        return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_CURSOR, e.getMessage());
+        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_CURSOR, e.getMessage());
     }
 
     /** The message stays in the log: it may name internals the caller has no use for. */
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleUnexpected(Exception e) {
         log.error("request failed unexpectedly", e);
-        return Problems.of(HttpStatus.INTERNAL_SERVER_ERROR, AppErrorCode.INTERNAL_ERROR, "unexpected error");
+        return ApiProblemDetail.of(HttpStatus.INTERNAL_SERVER_ERROR, AppErrorCode.INTERNAL_ERROR, "unexpected error");
     }
 }

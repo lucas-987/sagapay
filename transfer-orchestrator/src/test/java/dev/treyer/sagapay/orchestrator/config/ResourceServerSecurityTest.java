@@ -2,6 +2,7 @@ package dev.treyer.sagapay.orchestrator.config;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
+import dev.treyer.sagapay.orchestrator.adapter.in.rest.TransferContractResponses;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.security.TestJwtConfiguration;
@@ -29,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -62,6 +64,8 @@ class ResourceServerSecurityTest {
     @MockitoBean
     private LedgerPort ledger;
 
+    private static final String API_PATH_PREFIX = "/v1/";
+
     private HttpResponse<String> send(String method, String path, String token, String body) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .method(
@@ -73,7 +77,12 @@ class ResourceServerSecurityTest {
         if (body != null) {
             request.header("Content-Type", "application/json");
         }
-        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        // Actuator and other paths outside the API have no contract to answer to.
+        if (path.startsWith(API_PATH_PREFIX)) {
+            TransferContractResponses.assertMatchesTheContract(response);
+        }
+        return response;
     }
 
     private HttpResponse<String> createTransfer(String token, String claimedUserId) throws Exception {
@@ -87,7 +96,9 @@ class ResourceServerSecurityTest {
         if (claimedUserId != null) {
             request.header("X-User-Id", claimedUserId);
         }
-        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        TransferContractResponses.assertMatchesTheContract(response);
+        return response;
     }
 
     private int transferCount() {
@@ -113,19 +124,46 @@ class ResourceServerSecurityTest {
         verify(ledger, never()).checkAndReserve(any(), eq(OTHER_USER), any(), any(Money.class));
     }
 
+    private static final String DECODING_FAILED = "An error occurred while attempting to decode the Jwt: ";
+
+    /** Each kind of refused token, with the error description the challenge gives it: a pattern, since the
+     * description of an expired token holds its expiry instant. */
     private enum BadToken {
-        NONE(owner -> null, "Bearer"),
-        EXPIRED(TestTokens::expiredFor, "Bearer error=\"invalid_token\""),
-        BAD_SIGNATURE(TestTokens::signedByAnotherKey, "Bearer error=\"invalid_token\""),
-        WRONG_ISSUER(TestTokens::fromAnotherIssuer, "Bearer error=\"invalid_token\"");
+        NONE(owner -> null, null),
+        EXPIRED(
+                TestTokens::expiredFor,
+                Pattern.quote(DECODING_FAILED + "Jwt expired at ") + "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z"),
+        BAD_SIGNATURE(
+                TestTokens::signedByAnotherKey,
+                Pattern.quote(DECODING_FAILED + "Signed JWT rejected: Invalid signature")),
+        WRONG_ISSUER(TestTokens::fromAnotherIssuer, Pattern.quote(DECODING_FAILED + "The iss claim is not valid"));
 
         private final Function<UUID, String> token;
-        private final String challengePrefix;
+        private final String errorDescription;
 
-        BadToken(Function<UUID, String> token, String challengePrefix) {
+        BadToken(Function<UUID, String> token, String errorDescription) {
             this.token = token;
-            this.challengePrefix = challengePrefix;
+            this.errorDescription = errorDescription;
         }
+    }
+
+    /** The challenge Spring's bearer entry point writes: with the error of the token when there is one. */
+    private String challengePattern(String errorDescription) {
+        String resourceMetadata = Pattern.quote(
+                "resource_metadata=\"http://localhost:" + port + "/.well-known/oauth-protected-resource\"");
+        if (errorDescription == null) {
+            return Pattern.quote("Bearer ") + resourceMetadata;
+        }
+        return Pattern.quote("Bearer error=\"invalid_token\", error_description=\"")
+                + errorDescription
+                + Pattern.quote("\", error_uri=\"https://tools.ietf.org/html/rfc6750#section-3.1\", ")
+                + resourceMetadata;
+    }
+
+    /** The cause of a refusal is in its challenge alone. */
+    private static void assertIsRefusedWithoutBody(HttpResponse<String> response) {
+        assertThat(response.statusCode()).isEqualTo(401);
+        assertThat(response.body()).isEmpty();
     }
 
     private record Endpoint(String method, String path, String body) {
@@ -157,12 +195,9 @@ class ResourceServerSecurityTest {
         HttpResponse<String> response =
                 send(endpoint.method(), endpoint.path(), bad.token.apply(OWNER), endpoint.body());
 
-        // The challenge of an invalid token carries a description with the cause (and a time for an
-        // expired one): only its start is fixed.
-        assertThat(response.statusCode()).isEqualTo(401);
-        assertThat(response.headers().firstValue("WWW-Authenticate").orElseThrow())
-                .startsWith(bad.challengePrefix);
-        assertThat(response.body()).isEmpty();
+        assertIsRefusedWithoutBody(response);
+        assertThat(response.headers().firstValue("WWW-Authenticate"))
+                .hasValueSatisfying(challenge -> assertThat(challenge).matches(challengePattern(bad.errorDescription)));
         assertThat(transferCount()).isEqualTo(before);
         verify(ledger, never()).checkAndReserve(any(), any(), any(), any(Money.class));
     }
@@ -173,7 +208,8 @@ class ResourceServerSecurityTest {
 
         HttpResponse<String> response = createTransfer(TestTokens.forSubject("not-a-uuid"), null);
 
-        assertThat(response.statusCode()).isEqualTo(401);
+        assertIsRefusedWithoutBody(response);
+        assertThat(response.headers().firstValue("WWW-Authenticate")).hasValue("Bearer");
         assertThat(transferCount()).isEqualTo(before);
         verify(ledger, never()).checkAndReserve(any(), any(), any(), any(Money.class));
     }
@@ -187,7 +223,11 @@ class ResourceServerSecurityTest {
     @ParameterizedTest
     @ValueSource(strings = {"/actuator", "/actuator/prometheus", "/actuator/metrics", "/unknown", "/error"})
     void everyPathOutsideTheTransferApiAndHealthIsRefusedWithoutAToken(String path) throws Exception {
-        assertThat(send("GET", path, null, null).statusCode()).isEqualTo(401);
+        HttpResponse<String> response = send("GET", path, null, null);
+
+        assertIsRefusedWithoutBody(response);
+        assertThat(response.headers().firstValue("WWW-Authenticate"))
+                .hasValueSatisfying(challenge -> assertThat(challenge).matches(challengePattern(null)));
     }
 
     @ParameterizedTest

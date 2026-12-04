@@ -74,6 +74,7 @@ class ConfirmationDeadlineDeliveryTest {
                 .header("Authorization", "Bearer " + TestTokens.forSubject(sender))
                 .build();
         HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        TransferContractResponses.assertMatchesTheContract(response);
         assertThat(response.statusCode()).isEqualTo(202);
         UUID transferId = UUID.fromString(
                 (String) JSON.readValue(response.body(), Map.class).get("id"));
@@ -96,6 +97,7 @@ class ConfirmationDeadlineDeliveryTest {
                 .header("Authorization", "Bearer " + TestTokens.forSubject(reader))
                 .build();
         HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        TransferContractResponses.assertMatchesTheContract(response);
         assertThat(response.statusCode()).isEqualTo(200);
         return JSON.readValue(response.body(), Map.class);
     }

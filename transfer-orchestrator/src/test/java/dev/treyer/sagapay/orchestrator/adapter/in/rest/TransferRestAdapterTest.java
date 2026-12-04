@@ -11,6 +11,7 @@ import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.PostClearedTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.config.ResourceServerSecurityConfig;
+import dev.treyer.sagapay.orchestrator.domain.IdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
 import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -32,6 +34,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcBuilderCustomizer;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -43,6 +46,7 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.web.server.ResponseStatusException;
@@ -57,6 +61,7 @@ import java.util.concurrent.Executor;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
@@ -77,7 +82,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** A {@link SyncTaskExecutor} runs the background {@code advance()} inline, so the tests can
  * observe it. The caller is the subject of the token the request carries. */
 @WebMvcTest(TransferRestAdapter.class)
-@Import({TransferRestAdapterTest.SyncExecutorConfig.class, ResourceServerSecurityConfig.class})
+@Import({
+    TransferRestAdapterTest.SyncExecutorConfig.class,
+    ResourceServerSecurityConfig.class,
+    TransferRestAdapterTest.ContractCheck.class
+})
 @ExtendWith(OutputCaptureExtension.class)
 class TransferRestAdapterTest {
 
@@ -211,6 +220,26 @@ class TransferRestAdapterTest {
     }
 
     @Test
+    void createTransferWithAKeyAlreadyUsedForAnotherRequestReturns422() throws Exception {
+        UUID key = UUID.fromString("0a1b2c3d-0000-4000-8000-0000000000e5");
+        when(initiateTransferUseCase.initiateTransfer(any(), any(), any(), any(), any(), eq(key), any()))
+                .thenThrow(new IdempotencyKeyReusedException(key));
+
+        mockMvc.perform(post("/v1/transfers")
+                        .with(token(CALLER_ID))
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(VALID_BODY.formatted(UUID.randomUUID())))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().json("""
+                                {"title": "Unprocessable Content", "status": 422,
+                                 "detail": "idempotency key %s was already used for a different transfer",
+                                 "instance": "/v1/transfers", "code": "IDEMPOTENCY_KEY_REUSED"}""".formatted(key), JsonCompareMode.STRICT));
+        verify(advanceSagaUseCase, never()).advance(any());
+    }
+
+    @Test
     void createTransferWithABodyThatIsNotJsonIsAnsweredAsMalformed() throws Exception {
         mockMvc.perform(post("/v1/transfers")
                         .with(token(UUID.randomUUID()))
@@ -241,6 +270,32 @@ class TransferRestAdapterTest {
                                  "instance": "/v1/transfers", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
 
         verify(initiateTransferUseCase, never()).initiateTransfer(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    private static final String NO_TOKEN_CHALLENGE =
+            "Bearer resource_metadata=\"http://localhost/.well-known/oauth-protected-resource\"";
+
+    private static ResultMatcher allOf(ResultMatcher... matchers) {
+        return result -> {
+            for (ResultMatcher matcher : matchers) {
+                matcher.match(result);
+            }
+        };
+    }
+
+    private static ResultMatcher refusedAsUnauthenticated() {
+        return allOf(
+                status().isUnauthorized(),
+                header().string("WWW-Authenticate", NO_TOKEN_CHALLENGE),
+                content().string(""));
+    }
+
+    private static ResultMatcher answeredAsProblem(int status, String title, String detail, String path, String code) {
+        return allOf(
+                status().is(status),
+                content().contentType(MediaType.APPLICATION_PROBLEM_JSON),
+                content().json("""
+                                {"title": "%s", "status": %d, "detail": "%s", "instance": "%s", "code": "%s"}""".formatted(title, status, detail, path, code), JsonCompareMode.STRICT));
     }
 
     private static RequestPostProcessor token(UUID subject) {
@@ -278,7 +333,7 @@ class TransferRestAdapterTest {
                         .header("Idempotency-Key", UUID.randomUUID())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(VALID_BODY.formatted(UUID.randomUUID())))
-                .andExpect(status().isUnauthorized());
+                .andExpect(refusedAsUnauthenticated());
 
         verify(initiateTransferUseCase, never()).initiateTransfer(any(), any(), any(), any(), any(), any(), any());
     }
@@ -320,8 +375,12 @@ class TransferRestAdapterTest {
         when(getTransferUseCase.getTransfer(transferId, stranger)).thenThrow(new TransferNotFoundException(transferId));
 
         mockMvc.perform(get("/v1/transfers/{id}", transferId).with(token(stranger)))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("TRANSFER_NOT_FOUND"));
+                .andExpect(answeredAsProblem(
+                        404,
+                        "Not Found",
+                        "unknown transfer " + transferId,
+                        "/v1/transfers/" + transferId,
+                        "TRANSFER_NOT_FOUND"));
     }
 
     @Test
@@ -335,8 +394,12 @@ class TransferRestAdapterTest {
                         .with(token(recipient))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(CONFIRM_BODY))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("TRANSFER_NOT_FOUND"));
+                .andExpect(answeredAsProblem(
+                        404,
+                        "Not Found",
+                        "unknown transfer " + transferId,
+                        "/v1/transfers/" + transferId + "/confirm",
+                        "TRANSFER_NOT_FOUND"));
 
         verify(postClearedTransferUseCase, never()).postCleared(any());
     }
@@ -483,34 +546,41 @@ class TransferRestAdapterTest {
 
     @Test
     void getTransferWithoutATokenReturns401() throws Exception {
-        mockMvc.perform(get("/v1/transfers/{id}", UUID.randomUUID())).andExpect(status().isUnauthorized());
+        UUID id = UUID.randomUUID();
+
+        mockMvc.perform(get("/v1/transfers/{id}", id)).andExpect(refusedAsUnauthenticated());
 
         verify(getTransferUseCase, never()).getTransfer(any(), any());
     }
 
     @Test
     void confirmWithoutATokenReturns401AndConfirmsNothing() throws Exception {
-        mockMvc.perform(post("/v1/transfers/{id}/confirm", UUID.randomUUID())
+        UUID id = UUID.randomUUID();
+
+        mockMvc.perform(post("/v1/transfers/{id}/confirm", id)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(CONFIRM_BODY))
-                .andExpect(status().isUnauthorized());
+                .andExpect(refusedAsUnauthenticated());
 
         verify(confirmTransferUseCase, never()).confirmTransfer(any(), any(), any());
     }
 
     @Test
     void listTransfersWithoutATokenReturns401() throws Exception {
-        mockMvc.perform(get("/v1/transfers")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/v1/transfers")).andExpect(refusedAsUnauthenticated());
 
         verify(listTransfersUseCase, never()).listTransfers(any(), any(), any(), any(), anyInt());
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = {-1, 0, 201})
-    void listTransfersRefusesALimitOutOfBounds(int limit) throws Exception {
+    @ParameterizedTest(name = "limit {0}")
+    @CsvSource({
+        "-1, listTransfers.limit: must be greater than or equal to 1",
+        "0, listTransfers.limit: must be greater than or equal to 1",
+        "201, listTransfers.limit: must be less than or equal to 200"
+    })
+    void listTransfersRefusesALimitOutOfBounds(int limit, String detail) throws Exception {
         mockMvc.perform(get("/v1/transfers").with(token(CALLER_ID)).param("limit", String.valueOf(limit)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+                .andExpect(answeredAsProblem(400, "Bad Request", detail, "/v1/transfers", "MALFORMED_REQUEST"));
 
         verify(listTransfersUseCase, never()).listTransfers(any(), any(), any(), any(), anyInt());
     }
@@ -531,16 +601,20 @@ class TransferRestAdapterTest {
                 .thenThrow(new LimitOutOfBoundsException(100, 50));
 
         mockMvc.perform(get("/v1/transfers").with(token(CALLER_ID)).param("limit", "100"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"))
-                .andExpect(jsonPath("$.detail").value("limit must be between 1 and 50, was 100"));
+                .andExpect(answeredAsProblem(
+                        400,
+                        "Bad Request",
+                        "limit must be between 1 and 50, was 100",
+                        "/v1/transfers",
+                        "MALFORMED_REQUEST"));
     }
 
     @Test
     void listTransfersRefusesAnUnknownDirection() throws Exception {
         mockMvc.perform(get("/v1/transfers").with(token(CALLER_ID)).param("direction", "foo"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+                .andExpect(answeredAsProblem(
+                        400, "Bad Request", "malformed direction: foo", "/v1/transfers", "MALFORMED_REQUEST"));
+        verify(listTransfersUseCase, never()).listTransfers(any(), any(), any(), any(), anyInt());
     }
 
     @Test
@@ -550,8 +624,12 @@ class TransferRestAdapterTest {
                 .thenThrow(new TransferNotFoundException(transferId));
 
         mockMvc.perform(get("/v1/transfers/{id}", transferId).with(token(CALLER_ID)))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("TRANSFER_NOT_FOUND"));
+                .andExpect(answeredAsProblem(
+                        404,
+                        "Not Found",
+                        "unknown transfer " + transferId,
+                        "/v1/transfers/" + transferId,
+                        "TRANSFER_NOT_FOUND"));
     }
 
     @Test
@@ -657,18 +735,6 @@ class TransferRestAdapterTest {
         RECIPIENT
     }
 
-    @Test
-    void anUnexpectedFailureIsAProblemWithoutItsInternalMessage() throws Exception {
-        UUID id = UUID.randomUUID();
-        when(getTransferUseCase.getTransfer(id, CALLER_ID)).thenThrow(new IllegalStateException("secret internals"));
-
-        mockMvc.perform(get("/v1/transfers/{id}", id).with(token(CALLER_ID)))
-                .andExpect(status().isInternalServerError())
-                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
-                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
-                .andExpect(content().string(not(containsString("secret internals"))));
-    }
-
     static Stream<Arguments> unexpectedFailures() {
         return Stream.of(
                 Arguments.of("an unexpected exception", new IllegalStateException("connection pool exhausted")),
@@ -767,14 +833,20 @@ class TransferRestAdapterTest {
     }
 
     @Test
-    void aMissingRequiredHeaderStaysA400() throws Exception {
-        mockMvc.perform(post("/v1/transfers")
-                        .with(token(CALLER_ID))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"toUserId": "%s", "amount": {"currency": "EUR", "amount": "10.00"}}
-                                """.formatted(UUID.randomUUID())))
-                .andExpect(status().isBadRequest());
+    void anAnswerTheContractDoesNotDeclareFailsTheTest() {
+        assertThatThrownBy(() -> mockMvc.perform(get("/v1/accounts").with(token(CALLER_ID))))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageStartingWith("[answer of GET /v1/accounts against the contract]")
+                .hasMessageContaining("validation.request.path.missing");
+    }
+
+    @TestConfiguration
+    static class ContractCheck {
+
+        @Bean
+        MockMvcBuilderCustomizer everyAnswerMatchesTheContract() {
+            return builder -> builder.alwaysExpect(TransferContractResponses.matchesTheContract());
+        }
     }
 
     @TestConfiguration

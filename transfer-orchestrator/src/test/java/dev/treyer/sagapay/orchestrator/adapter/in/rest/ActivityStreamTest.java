@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static dev.treyer.sagapay.orchestrator.adapter.in.rest.ActivityStreamSupport.data;
@@ -355,7 +356,7 @@ class ActivityStreamTest {
     @MethodSource("refusedTokens")
     @Tag("M4-S26")
     @DisplayName("The stream refuses a caller without a valid token")
-    void theStreamRefusesACallerWithoutAValidToken(String authorization) throws Exception {
+    void theStreamRefusesACallerWithoutAValidToken(String authorization, String challengePattern) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(
                         URI.create("http://localhost:" + port + "/v1/stream/activity"))
                 .header("Accept", "text/event-stream");
@@ -364,18 +365,49 @@ class ActivityStreamTest {
         }
 
         HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        TransferContractResponses.assertMatchesTheContract(response);
 
         assertThat(response.statusCode()).isEqualTo(401);
+        assertThat(response.headers().firstValue("WWW-Authenticate"))
+                .hasValueSatisfying(challenge ->
+                        assertThat(challenge).matches(challengePattern.formatted(Pattern.quote(String.valueOf(port)))));
         assertThat(response.body()).isEmpty();
+    }
+
+    private static final String DECODING_FAILED = "An error occurred while attempting to decode the Jwt: ";
+
+    /** The challenge Spring's bearer entry point writes for a refused token, the port left as %s. */
+    private static String invalidTokenChallenge(String errorDescription) {
+        return Pattern.quote("Bearer error=\"invalid_token\", error_description=\"")
+                + errorDescription
+                + Pattern.quote("\", error_uri=\"https://tools.ietf.org/html/rfc6750#section-3.1\", "
+                        + "resource_metadata=\"http://localhost:")
+                + "%s"
+                + Pattern.quote("/.well-known/oauth-protected-resource\"");
     }
 
     static Stream<org.junit.jupiter.params.provider.Arguments> refusedTokens() {
         UUID user = UUID.randomUUID();
         return Stream.of(
-                org.junit.jupiter.params.provider.Arguments.argumentSet("no token", (String) null),
                 org.junit.jupiter.params.provider.Arguments.argumentSet(
-                        "an expired token", "Bearer " + TestTokens.expiredFor(user)),
+                        "no token",
+                        null,
+                        Pattern.quote("Bearer resource_metadata=\"http://localhost:")
+                                + "%s"
+                                + Pattern.quote("/.well-known/oauth-protected-resource\"")),
                 org.junit.jupiter.params.provider.Arguments.argumentSet(
-                        "a token signed by another key", "Bearer " + TestTokens.signedByAnotherKey(user)));
+                        "an expired token",
+                        "Bearer " + TestTokens.expiredFor(user),
+                        invalidTokenChallenge(Pattern.quote(DECODING_FAILED + "Jwt expired at ")
+                                + "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z")),
+                org.junit.jupiter.params.provider.Arguments.argumentSet(
+                        "a token signed by another key",
+                        "Bearer " + TestTokens.signedByAnotherKey(user),
+                        invalidTokenChallenge(
+                                Pattern.quote(DECODING_FAILED + "Signed JWT rejected: Invalid signature"))),
+                org.junit.jupiter.params.provider.Arguments.argumentSet(
+                        "a token whose subject is not an account id",
+                        "Bearer " + TestTokens.forSubject("not-a-uuid"),
+                        Pattern.quote("Bearer")));
     }
 }

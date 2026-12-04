@@ -103,7 +103,9 @@ class SendIdempotencyTest {
         if (key != null) {
             request.header("Idempotency-Key", key.toString());
         }
-        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        TransferContractResponses.assertMatchesTheContract(response);
+        return response;
     }
 
     private static Map<?, ?> json(HttpResponse<String> response) {

@@ -16,6 +16,12 @@ class TransferContractResponsesTest {
 
     private static final String TRANSFER = "/v1/transfers/0a1b2c3d-0000-4000-8000-0000000000d4";
 
+    private static final String TRANSFER_DETAIL = """
+            {"id": "0a1b2c3d-0000-4000-8000-0000000000d4", "senderId": "0a1b2c3d-0000-4000-8000-0000000000a1",
+             "recipientId": "0a1b2c3d-0000-4000-8000-0000000000b2", "amount": {"currency": "EUR", "amount": "80.00"},
+             "note": "pizza", "status": "POSTED", "failureReason": null, "createdAt": "2026-11-01T10:00:00Z",
+             "updatedAt": "2026-11-01T10:00:01Z", "steps": [], "confirmationDeadline": null}""";
+
     static Stream<Arguments> answers() {
         return Stream.of(
                 Arguments.of(
@@ -27,6 +33,36 @@ class TransferContractResponsesTest {
                         """
                         {"title": "Not Found", "status": 404, "detail": "unknown transfer",
                          "instance": "%s", "code": "TRANSFER_NOT_FOUND"}""".formatted(TRANSFER),
+                        List.of()),
+                Arguments.of(
+                        "the detail of a transfer without failure reason or deadline",
+                        "GET",
+                        TRANSFER,
+                        200,
+                        "application/json",
+                        TRANSFER_DETAIL,
+                        List.of()),
+                Arguments.of(
+                        "a transfer sent without a note",
+                        "POST",
+                        "/v1/transfers",
+                        202,
+                        "application/json",
+                        """
+                        {"id": "0a1b2c3d-0000-4000-8000-0000000000d4", "senderId": "0a1b2c3d-0000-4000-8000-0000000000a1",
+                         "recipientId": "0a1b2c3d-0000-4000-8000-0000000000b2",
+                         "amount": {"currency": "EUR", "amount": "80.00"}, "note": null, "status": "INITIATED",
+                         "failureReason": null, "createdAt": "2026-11-01T10:00:00Z",
+                         "updatedAt": "2026-11-01T10:00:00Z"}""",
+                        List.of()),
+                Arguments.of(
+                        "the last page of transfers, without a next cursor",
+                        "GET",
+                        "/v1/transfers",
+                        200,
+                        "application/json",
+                        """
+                        {"items": [], "nextCursor": null}""",
                         List.of()),
                 Arguments.of(
                         "a code the status does not carry on that operation",

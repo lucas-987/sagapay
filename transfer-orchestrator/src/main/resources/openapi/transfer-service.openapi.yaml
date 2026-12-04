@@ -72,7 +72,7 @@ paths:
                 type: object
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/Transfer' } }
-                  nextCursor: { type: string, nullable: true }
+                  nextCursor: { type: [string, 'null'] }
         '400':
           description: >-
             a cursor this API did not issue (code INVALID_CURSOR), or a direction,
@@ -285,11 +285,10 @@ components:
         senderId: { type: string }
         recipientId: { type: string }
         amount: { $ref: '#/components/schemas/Money' }
-        note: { type: string }
+        note: { type: [string, 'null'] }
         status: { $ref: '#/components/schemas/TransferStatus' }
         failureReason:
-          type: string
-          nullable: true
+          type: [string, 'null']
           description: 'Code of the failure, given to the sender only: null for the recipient.'
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -309,9 +308,8 @@ components:
               description: 'Steps of the saga, given to the sender only: empty for the recipient.'
               items: { $ref: '#/components/schemas/SagaStep' }
             confirmationDeadline:
-              type: string
+              type: [string, 'null']
               format: date-time
-              nullable: true
               description: 'Instant by which the sender must confirm, given to the sender while the transfer is BLOCKED: null otherwise and for the recipient.'
     Problem:
       type: object

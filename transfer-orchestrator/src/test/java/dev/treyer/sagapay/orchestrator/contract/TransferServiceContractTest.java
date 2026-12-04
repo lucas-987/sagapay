@@ -89,11 +89,9 @@ class TransferServiceContractTest {
         assertThat(property(detailOwnProperties, "confirmationDeadline"))
                 .isEqualTo(Map.of(
                         "type",
-                        "string",
+                        List.of("string", "null"),
                         "format",
                         "date-time",
-                        "nullable",
-                        true,
                         "description",
                         "Instant by which the sender must confirm, given to the sender while the transfer is"
                                 + " BLOCKED: null otherwise and for the recipient."));

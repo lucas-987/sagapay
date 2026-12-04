@@ -17,16 +17,22 @@ import dev.treyer.sagapay.ledger.domain.PostingPage;
 import dev.treyer.sagapay.ledger.domain.WalletSnapshot;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -330,5 +336,72 @@ class LedgerRestAdapterTest {
                 .andExpect(jsonPath("$.code").value("INVALID_ACCOUNT_IDS"))
                 .andExpect(jsonPath("$.detail").value("ids must all be UUIDs"));
         verifyNoInteractions(lookupAccountNamesUseCase);
+    }
+
+    @Test
+    void lookupAccountWithoutAHandleIsAnsweredAsMalformed() throws Exception {
+        mockMvc.perform(get("/v1/users/lookup"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(content().json("""
+                                {"title": "Bad Request", "status": 400,
+                                 "detail": "Required parameter 'handle' is not present.",
+                                 "instance": "/v1/users/lookup", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
+        verifyNoInteractions(lookupAccountUseCase);
+    }
+
+    @Test
+    void listPostingsWithAStartThatIsNotADateIsAnsweredAsMalformed() throws Exception {
+        signedInAsNewAccount();
+
+        mockMvc.perform(get("/v1/wallet/postings").param("from", "yesterday"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(content().json("""
+                                {"title": "Bad Request", "status": 400,
+                                 "detail": "Failed to convert 'from' with value: 'yesterday'",
+                                 "instance": "/v1/wallet/postings", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
+        verifyNoInteractions(listPostingsUseCase);
+    }
+
+    @Test
+    void listPostingsWithALimitThatIsNotANumberIsAnsweredAsMalformed() throws Exception {
+        signedInAsNewAccount();
+
+        mockMvc.perform(get("/v1/wallet/postings").param("limit", "ten"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(content().json("""
+                                {"title": "Bad Request", "status": 400,
+                                 "detail": "Failed to convert 'limit' with value: 'ten'",
+                                 "instance": "/v1/wallet/postings", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
+        verifyNoInteractions(listPostingsUseCase);
+    }
+
+    static Stream<Arguments> unexpectedFailures() {
+        return Stream.of(
+                Arguments.of("an unexpected exception", new IllegalStateException("connection pool exhausted")),
+                Arguments.of("a bare illegal argument", new IllegalArgumentException("bad value in a query")),
+                Arguments.of(
+                        "a server failure Spring answers itself",
+                        new HttpMessageNotWritableException("cannot write the wallet")),
+                Arguments.of(
+                        "an error status Spring answers that no operation declares",
+                        new ResponseStatusException(HttpStatus.CONFLICT, "state changed under the request")));
+    }
+
+    @ParameterizedTest(name = "{0} is answered as 500 without its message")
+    @MethodSource("unexpectedFailures")
+    void anUnexpectedFailureIsAnsweredAsAnInternalErrorWithoutItsMessage(String ignoredName, RuntimeException failure)
+            throws Exception {
+        UUID accountId = signedInAsNewAccount();
+        when(getWalletUseCase.getWallet(accountId)).thenThrow(failure);
+
+        mockMvc.perform(get("/v1/wallet"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().contentType("application/problem+json"))
+                .andExpect(content().json("""
+                                {"title": "Internal Server Error", "status": 500,
+                                 "detail": "unexpected error", "instance": "/v1/wallet", "code": "INTERNAL_ERROR"}""", JsonCompareMode.STRICT));
     }
 }

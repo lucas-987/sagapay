@@ -4,10 +4,6 @@ import dev.treyer.sagapay.common.error.AppErrorCode;
 import dev.treyer.sagapay.common.error.Problems;
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.LimitOutOfBoundsException;
-import dev.treyer.sagapay.ledger.domain.CurrencyMismatchException;
-import dev.treyer.sagapay.ledger.domain.IdempotencyConflictException;
-import dev.treyer.sagapay.ledger.domain.InvalidAmountException;
-import dev.treyer.sagapay.ledger.domain.NoMatchingReservationException;
 import dev.treyer.sagapay.ledger.domain.UnknownHandleException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -25,27 +21,6 @@ public class LedgerRestExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail handleUnknownAccount(IllegalArgumentException e) {
         return Problems.of(HttpStatus.NOT_FOUND, AppErrorCode.ACCOUNT_NOT_FOUND, e.getMessage());
-    }
-
-    @ExceptionHandler(CurrencyMismatchException.class)
-    public ProblemDetail handleCurrencyMismatch(CurrencyMismatchException e) {
-        return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.CURRENCY_MISMATCH, e.getMessage());
-    }
-
-    /** Unreachable from the current REST endpoints; mirrors the gRPC advice. */
-    @ExceptionHandler(InvalidAmountException.class)
-    public ProblemDetail handleInvalidAmount(InvalidAmountException e) {
-        return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_AMOUNT, e.getMessage());
-    }
-
-    @ExceptionHandler(NoMatchingReservationException.class)
-    public ProblemDetail handleNoMatchingReservation(NoMatchingReservationException e) {
-        return Problems.of(HttpStatus.NOT_FOUND, AppErrorCode.RESERVATION_NOT_FOUND, e.getMessage());
-    }
-
-    @ExceptionHandler(IdempotencyConflictException.class)
-    public ProblemDetail handleIdempotencyConflict(IdempotencyConflictException e) {
-        return Problems.of(HttpStatus.CONFLICT, AppErrorCode.DUPLICATE_OPERATION, e.getMessage());
     }
 
     @ExceptionHandler(InvalidCursorException.class)

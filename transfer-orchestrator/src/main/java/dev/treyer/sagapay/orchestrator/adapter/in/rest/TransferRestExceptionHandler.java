@@ -6,7 +6,6 @@ import dev.treyer.sagapay.orchestrator.application.port.in.LimitOutOfBoundsExcep
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.domain.IdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
-import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.TransferNotBlockedException;
 import dev.treyer.sagapay.orchestrator.domain.VerificationExpiredException;
 import jakarta.validation.ConstraintViolationException;
@@ -82,11 +81,6 @@ public class TransferRestExceptionHandler extends ResponseEntityExceptionHandler
     @ExceptionHandler(InvalidCursorException.class)
     public ProblemDetail handleInvalidCursor(InvalidCursorException e) {
         return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_CURSOR, e.getMessage());
-    }
-
-    @ExceptionHandler(LedgerUnavailableException.class)
-    public ProblemDetail handleLedgerUnavailable(LedgerUnavailableException e) {
-        return Problems.of(HttpStatus.SERVICE_UNAVAILABLE, AppErrorCode.LEDGER_UNAVAILABLE, e.getMessage());
     }
 
     /** The message stays in the log: it may name internals the caller has no use for. */

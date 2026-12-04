@@ -24,7 +24,9 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -34,11 +36,17 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.task.SyncTaskExecutor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -46,6 +54,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -71,6 +80,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({TransferRestAdapterTest.SyncExecutorConfig.class, ResourceServerSecurityConfig.class})
 @ExtendWith(OutputCaptureExtension.class)
 class TransferRestAdapterTest {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static final String[] KEYS_OF_TRANSFER = {
         "id", "senderId", "recipientId", "amount", "note", "status", "failureReason", "createdAt", "updatedAt"
@@ -189,7 +200,30 @@ class TransferRestAdapterTest {
                         .with(token(UUID.randomUUID()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(VALID_BODY.formatted(UUID.randomUUID())))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().json("""
+                                {"title": "Bad Request", "status": 400,
+                                 "detail": "Required header 'Idempotency-Key' is not present.",
+                                 "instance": "/v1/transfers", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
+
+        verify(initiateTransferUseCase, never()).initiateTransfer(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void createTransferWithABodyThatIsNotJsonIsAnsweredAsMalformed() throws Exception {
+        mockMvc.perform(post("/v1/transfers")
+                        .with(token(UUID.randomUUID()))
+                        .header("Idempotency-Key", UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{not json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().json("""
+                                {"title": "Bad Request", "status": 400, "detail": "Failed to read request",
+                                 "instance": "/v1/transfers", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
+
+        verify(initiateTransferUseCase, never()).initiateTransfer(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -200,7 +234,11 @@ class TransferRestAdapterTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"toHandle": "@ines", "amount": {"currency": "EUR", "amount": "80.00"}}"""))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().json("""
+                                {"title": "Bad Request", "status": 400, "detail": "Invalid request content.",
+                                 "instance": "/v1/transfers", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
 
         verify(initiateTransferUseCase, never()).initiateTransfer(any(), any(), any(), any(), any(), any(), any());
     }
@@ -629,6 +667,103 @@ class TransferRestAdapterTest {
                 .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
                 .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
                 .andExpect(content().string(not(containsString("secret internals"))));
+    }
+
+    static Stream<Arguments> unexpectedFailures() {
+        return Stream.of(
+                Arguments.of("an unexpected exception", new IllegalStateException("connection pool exhausted")),
+                Arguments.of("a bare illegal argument", new IllegalArgumentException("bad value in a query")),
+                Arguments.of(
+                        "a server failure Spring answers itself",
+                        new HttpMessageNotWritableException("cannot write the transfer")),
+                Arguments.of(
+                        "an error status Spring answers that no operation declares",
+                        new ResponseStatusException(HttpStatus.CONFLICT, "state changed under the request")));
+    }
+
+    @ParameterizedTest(name = "{0} is answered as 500 without its message")
+    @MethodSource("unexpectedFailures")
+    void anUnexpectedFailureIsAnsweredAsAnInternalErrorWithoutItsMessage(String ignoredName, RuntimeException failure)
+            throws Exception {
+        UUID id = UUID.randomUUID();
+        when(getTransferUseCase.getTransfer(id, CALLER_ID)).thenThrow(failure);
+
+        mockMvc.perform(get("/v1/transfers/{id}", id).with(token(CALLER_ID)))
+                .andExpect(status().isInternalServerError())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().json("""
+                                {"title": "Internal Server Error", "status": 500, "detail": "unexpected error",
+                                 "instance": "/v1/transfers/%s", "code": "INTERNAL_ERROR"}""".formatted(id), JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void anUnexpectedFailureIsLoggedAtErrorWithTheRequest(CapturedOutput output) throws Exception {
+        UUID id = UUID.randomUUID();
+        when(getTransferUseCase.getTransfer(id, CALLER_ID))
+                .thenThrow(new IllegalStateException("connection pool exhausted"));
+
+        mockMvc.perform(get("/v1/transfers/{id}", id).with(token(CALLER_ID)));
+
+        Map<?, ?> line = output.getOut()
+                .lines()
+                .filter(text -> text.contains("\"message\":\"request failed unexpectedly\""))
+                .map(text -> JSON.readValue(text, Map.class))
+                .findFirst()
+                .orElseThrow();
+        assertThat(line.get("level")).isEqualTo("ERROR");
+        assertThat(line.get("http.request.method")).isEqualTo("GET");
+        assertThat(line.get("url.path")).isEqualTo("/v1/transfers/" + id);
+        assertThat((String) line.get("stack_trace"))
+                .startsWith("java.lang.IllegalStateException: connection pool exhausted");
+    }
+
+    static Stream<Arguments> requestsWithAMalformedTransferId() {
+        return Stream.of(
+                Arguments.of("the detail", get("/v1/transfers/{id}", "not-a-uuid"), "/v1/transfers/not-a-uuid"),
+                Arguments.of(
+                        "the confirmation",
+                        post("/v1/transfers/{id}/confirm", "not-a-uuid")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(CONFIRM_BODY),
+                        "/v1/transfers/not-a-uuid/confirm"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("requestsWithAMalformedTransferId")
+    void aTransferIdThatIsNotAUuidIsAnsweredAsMalformed(
+            String ignoredName, MockHttpServletRequestBuilder request, String path) throws Exception {
+        mockMvc.perform(request.with(token(CALLER_ID)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().json("""
+                                {"title": "Bad Request", "status": 400,
+                                 "detail": "Failed to convert 'id' with value: 'not-a-uuid'",
+                                 "instance": "%s", "code": "MALFORMED_REQUEST"}""".formatted(path), JsonCompareMode.STRICT));
+        verify(getTransferUseCase, never()).getTransfer(any(), any());
+        verify(confirmTransferUseCase, never()).confirmTransfer(any(), any(), any());
+    }
+
+    @Test
+    void listTransfersWithACursorThisApiDidNotIssueIsAnsweredAsInvalidCursor() throws Exception {
+        mockMvc.perform(get("/v1/transfers").with(token(CALLER_ID)).param("cursor", "not-a-cursor"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().json("""
+                                {"title": "Bad Request", "status": 400, "detail": "malformed cursor",
+                                 "instance": "/v1/transfers", "code": "INVALID_CURSOR"}""", JsonCompareMode.STRICT));
+        verify(listTransfersUseCase, never()).listTransfers(any(), any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void listTransfersWithAStatusTheContractDoesNotHaveIsAnsweredAsMalformed() throws Exception {
+        mockMvc.perform(get("/v1/transfers").with(token(CALLER_ID)).param("status", "LOST"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(content().json("""
+                                {"title": "Bad Request", "status": 400,
+                                 "detail": "Failed to convert 'status' with value: 'LOST'",
+                                 "instance": "/v1/transfers", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
+        verify(listTransfersUseCase, never()).listTransfers(any(), any(), any(), any(), anyInt());
     }
 
     @Test

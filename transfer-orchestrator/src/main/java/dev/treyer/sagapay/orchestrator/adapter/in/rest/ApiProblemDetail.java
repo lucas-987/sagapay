@@ -16,7 +16,17 @@ public final class ApiProblemDetail extends ProblemDetail {
         setProperty(CODE_PROPERTY, code.name());
     }
 
+    private ApiProblemDetail(ProblemDetail problem, AppErrorCode code) {
+        super(problem);
+        setProperty(CODE_PROPERTY, code.name());
+    }
+
     public static ApiProblemDetail of(HttpStatusCode status, AppErrorCode code, String detail) {
         return new ApiProblemDetail(status, code, detail);
+    }
+
+    /** Spring's problem for an error it detected itself, with the code it carries in this API. */
+    public static ApiProblemDetail from(ProblemDetail problem, AppErrorCode code) {
+        return new ApiProblemDetail(problem, code);
     }
 }

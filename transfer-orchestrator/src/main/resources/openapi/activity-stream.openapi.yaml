@@ -8,7 +8,8 @@ info:
     hand-written and no code is generated from it. No event carries a balance (the client
     reads `GET /v1/wallet` again after `transfer.posted` and `transfer.failed`), and none
     carries the fraud decision, score or reasons. The stream replays nothing: it declares no
-    `Last-Event-ID` header.
+    `Last-Event-ID` header. Every error is a problem document (RFC 9457) whose code is
+    narrowed to the codes its status carries.
 servers:
   - url: https://api.sagapay.treyer.dev
 security:
@@ -36,15 +37,47 @@ paths:
                   - $ref: '#/components/schemas/TransferPostedEvent'
                   - $ref: '#/components/schemas/TransferBlockedEvent'
                   - $ref: '#/components/schemas/TransferFailedEvent'
-        '401':
-          description: missing, expired or invalid bearer token
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        default: { $ref: '#/components/responses/InternalError' }
 
 components:
   securitySchemes:
     oidc:
       type: openIdConnect
       openIdConnectUrl: https://keycloak.sagapay.treyer.dev/realms/sagapay/.well-known/openid-configuration
+  responses:
+    Unauthenticated:
+      description: >-
+        no token, or a token the realm does not accept; no body, the cause is in the
+        WWW-Authenticate challenge (RFC 6750)
+      headers:
+        WWW-Authenticate:
+          schema: { type: string }
+    InternalError:
+      description: >-
+        an unexpected failure (code INTERNAL_ERROR); the status is fixed at 500 so
+        that no other status passes for it
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  status: { const: 500 }
+                  code: { enum: [INTERNAL_ERROR] }
   schemas:
+    Problem:
+      type: object
+      description: RFC 9457 problem document; code is the application error code.
+      required: [title, status, code]
+      additionalProperties: false
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code: { type: string }
     TransferPostedEvent:
       type: object
       description: The transfer is settled.

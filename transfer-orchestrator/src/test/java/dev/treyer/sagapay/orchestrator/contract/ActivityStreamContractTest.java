@@ -50,7 +50,7 @@ class ActivityStreamContractTest {
     void answers200AsAnEventStreamAnd401WithoutAValidToken() {
         Map<String, Object> responses = map(get(), "responses");
 
-        assertThat(responses.keySet()).containsExactly("200", "401");
+        assertThat(responses.keySet()).containsExactly("200", "401", "default");
         assertThat(map(map(responses, "200"), "content").keySet()).containsExactly("text/event-stream");
     }
 

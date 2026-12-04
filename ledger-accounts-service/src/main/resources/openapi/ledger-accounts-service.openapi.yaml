@@ -67,7 +67,7 @@ paths:
                   items:
                     type: array
                     items: { $ref: '#/components/schemas/Posting' }
-                  nextCursor: { type: string, nullable: true }
+                  nextCursor: { type: [string, 'null'] }
         '400':
           description: >-
             a cursor this API did not issue (code INVALID_CURSOR), or a from or

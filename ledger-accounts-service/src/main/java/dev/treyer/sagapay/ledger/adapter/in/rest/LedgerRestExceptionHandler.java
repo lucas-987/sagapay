@@ -1,7 +1,5 @@
 package dev.treyer.sagapay.ledger.adapter.in.rest;
 
-import dev.treyer.sagapay.common.error.AppErrorCode;
-import dev.treyer.sagapay.common.error.Problems;
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.ledger.domain.UnknownHandleException;
@@ -20,27 +18,27 @@ public class LedgerRestExceptionHandler {
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail handleUnknownAccount(IllegalArgumentException e) {
-        return Problems.of(HttpStatus.NOT_FOUND, AppErrorCode.ACCOUNT_NOT_FOUND, e.getMessage());
+        return ApiProblemDetail.of(HttpStatus.NOT_FOUND, AppErrorCode.ACCOUNT_NOT_FOUND, e.getMessage());
     }
 
     @ExceptionHandler(InvalidCursorException.class)
     public ProblemDetail handleInvalidCursor(InvalidCursorException e) {
-        return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_CURSOR, e.getMessage());
+        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_CURSOR, e.getMessage());
     }
 
     @ExceptionHandler(InvalidAccountIdsException.class)
     public ProblemDetail handleInvalidAccountIds(InvalidAccountIdsException e) {
-        return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_ACCOUNT_IDS, e.getMessage());
+        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_ACCOUNT_IDS, e.getMessage());
     }
 
     @ExceptionHandler(AccountIdsOutOfBoundsException.class)
     public ProblemDetail handleAccountIdsOutOfBounds(AccountIdsOutOfBoundsException e) {
-        return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_ACCOUNT_IDS, e.getMessage());
+        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_ACCOUNT_IDS, e.getMessage());
     }
 
     @ExceptionHandler(LimitOutOfBoundsException.class)
     public ProblemDetail handleLimitOutOfBounds(LimitOutOfBoundsException e) {
-        return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
+        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
     /** The bounds the contract declares on a parameter, applied by the generated interface. A count of
@@ -51,7 +49,7 @@ public class LedgerRestExceptionHandler {
         if (e.getConstraintViolations().stream().anyMatch(LedgerRestExceptionHandler::isOnAccountIds)) {
             return handleAccountIdsOutOfBounds(new AccountIdsOutOfBoundsException());
         }
-        return Problems.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
+        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
     private static boolean isOnAccountIds(ConstraintViolation<?> violation) {
@@ -64,6 +62,6 @@ public class LedgerRestExceptionHandler {
 
     @ExceptionHandler(UnknownHandleException.class)
     public ProblemDetail handleUnknownHandle(UnknownHandleException e) {
-        return Problems.of(HttpStatus.NOT_FOUND, AppErrorCode.RECIPIENT_NOT_FOUND, e.getMessage());
+        return ApiProblemDetail.of(HttpStatus.NOT_FOUND, AppErrorCode.RECIPIENT_NOT_FOUND, e.getMessage());
     }
 }

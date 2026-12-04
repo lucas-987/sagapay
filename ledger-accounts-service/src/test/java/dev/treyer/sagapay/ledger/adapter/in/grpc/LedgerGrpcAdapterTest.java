@@ -104,8 +104,49 @@ class LedgerGrpcAdapterTest {
 
         assertThatThrownBy(() -> client.getBalance(
                         GetBalanceRequest.newBuilder().setAccountId(unknownId).build()))
-                .isInstanceOf(StatusRuntimeException.class)
-                .hasMessageContaining("NOT_FOUND");
+                .isInstanceOfSatisfying(StatusRuntimeException.class, e -> {
+                    assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.NOT_FOUND);
+                    assertThat(e.getStatus().getDescription()).isEqualTo("unknown account " + unknownId);
+                });
+    }
+
+    @Test
+    void checkAndReserveUnknownSenderReturnsNotFound() {
+        String unknown = UUID.randomUUID().toString();
+
+        assertThatThrownBy(() -> client.checkAndReserve(CheckAndReserveRequest.newBuilder()
+                        .setTransferId(UUID.randomUUID().toString())
+                        .setFromAccountId(unknown)
+                        .setToAccountId(RECIPIENT)
+                        .setAmount(Money.newBuilder()
+                                .setCurrency("EUR")
+                                .setAmount("30.00")
+                                .build())
+                        .build()))
+                .isInstanceOfSatisfying(StatusRuntimeException.class, e -> {
+                    assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.NOT_FOUND);
+                    assertThat(e.getStatus().getDescription()).isEqualTo("unknown account " + unknown);
+                });
+    }
+
+    @Test
+    void postTransferUnknownRecipientReturnsNotFound() {
+        UUID from = newAccount("100.0000");
+        String unknown = UUID.randomUUID().toString();
+
+        assertThatThrownBy(() -> client.postTransfer(PostTransferRequest.newBuilder()
+                        .setTransferId(UUID.randomUUID().toString())
+                        .setFromAccountId(from.toString())
+                        .setToAccountId(unknown)
+                        .setAmount(Money.newBuilder()
+                                .setCurrency("EUR")
+                                .setAmount("30.00")
+                                .build())
+                        .build()))
+                .isInstanceOfSatisfying(StatusRuntimeException.class, e -> {
+                    assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.NOT_FOUND);
+                    assertThat(e.getStatus().getDescription()).isEqualTo("unknown account " + unknown);
+                });
     }
 
     @Test

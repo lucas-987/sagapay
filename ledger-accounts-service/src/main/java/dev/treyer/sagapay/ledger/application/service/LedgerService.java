@@ -2,6 +2,7 @@ package dev.treyer.sagapay.ledger.application.service;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
+import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
 import dev.treyer.sagapay.ledger.application.port.in.CheckAndReserveUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ExpireReservationsUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.GetBalanceUseCase;
@@ -93,11 +94,10 @@ public class LedgerService
         // The lock serializes replays of the same transferId, so the result can be
         // computed before the idempotent write.
         Account account = accounts.findByIdForUpdate(fromAccountId)
-                .orElseThrow(() -> new IllegalArgumentException("unknown account " + fromAccountId));
+                .orElseThrow(() -> new AccountNotFoundException(fromAccountId));
         // Refused here rather than at the post: no hold is placed for a transfer that cannot
         // be posted, and the sender learns of it before the fraud check.
-        Account toAccount = accounts.findById(toAccountId)
-                .orElseThrow(() -> new IllegalArgumentException("unknown account " + toAccountId));
+        Account toAccount = accounts.findById(toAccountId).orElseThrow(() -> new AccountNotFoundException(toAccountId));
 
         requireSameCurrency(account, amount);
         requireSameCurrency(toAccount, amount);
@@ -169,8 +169,7 @@ public class LedgerService
         Account fromAccount = null;
         Account toAccount = null;
         for (UUID id : Stream.of(fromAccountId, toAccountId).sorted().toList()) {
-            Account locked = accounts.findByIdForUpdate(id)
-                    .orElseThrow(() -> new IllegalArgumentException("unknown account " + id));
+            Account locked = accounts.findByIdForUpdate(id).orElseThrow(() -> new AccountNotFoundException(id));
             if (id.equals(fromAccountId)) {
                 fromAccount = locked;
             }
@@ -289,8 +288,7 @@ public class LedgerService
     }
 
     private Account requireAccount(UUID accountId) {
-        return accounts.findById(accountId)
-                .orElseThrow(() -> new IllegalArgumentException("unknown account " + accountId));
+        return accounts.findById(accountId).orElseThrow(() -> new AccountNotFoundException(accountId));
     }
 
     private BigDecimal heldAmount(UUID accountId) {

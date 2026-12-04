@@ -167,7 +167,7 @@ class GrpcServiceTokenTest {
 
     /**
      * Spring gRPC builds a token object from the header and refuses an empty value with an
-     * {@code IllegalArgumentException}, which the ledger's advice maps like any other: the status
+     * {@code IllegalArgumentException}, which no handler of the ledger maps: the status
      * is not the one of an authentication failure, so only the refusal is asserted.
      */
     @ParameterizedTest(name = "a bearer scheme with {0} is refused and nothing is written")

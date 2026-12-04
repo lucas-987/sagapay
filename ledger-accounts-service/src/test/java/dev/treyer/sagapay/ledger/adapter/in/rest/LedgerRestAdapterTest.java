@@ -2,6 +2,7 @@ package dev.treyer.sagapay.ledger.adapter.in.rest;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
+import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
 import dev.treyer.sagapay.ledger.application.port.in.GetWalletUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.ListPostingsUseCase;
@@ -114,8 +115,7 @@ class LedgerRestAdapterTest {
     @Test
     void getWalletUnknownAccountReturns404WithAccountNotFoundCode() throws Exception {
         UUID accountId = signedInAsNewAccount();
-        when(getWalletUseCase.getWallet(accountId))
-                .thenThrow(new IllegalArgumentException("unknown account " + accountId));
+        when(getWalletUseCase.getWallet(accountId)).thenThrow(new AccountNotFoundException(accountId));
 
         mockMvc.perform(get("/v1/wallet"))
                 .andExpect(status().isNotFound())

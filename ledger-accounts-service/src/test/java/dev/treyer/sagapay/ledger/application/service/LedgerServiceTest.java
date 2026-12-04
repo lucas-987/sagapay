@@ -5,8 +5,10 @@ import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import dev.treyer.sagapay.ledger.adapter.out.persistence.AccountRepository;
 import dev.treyer.sagapay.ledger.adapter.out.persistence.PostingRepository;
 import dev.treyer.sagapay.ledger.adapter.out.persistence.ReservationRepository;
+import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
 import dev.treyer.sagapay.ledger.application.port.in.CheckAndReserveUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ExpireReservationsUseCase;
+import dev.treyer.sagapay.ledger.application.port.in.GetBalanceUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.GetWalletUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ListPostingsUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.PostTransferUseCase;
@@ -75,6 +77,9 @@ class LedgerServiceTest {
     private ReleaseReservationUseCase releaseReservationUseCase;
 
     @Autowired
+    private GetBalanceUseCase getBalanceUseCase;
+
+    @Autowired
     private GetWalletUseCase getWalletUseCase;
 
     @Autowired
@@ -115,11 +120,59 @@ class LedgerServiceTest {
 
         assertThatThrownBy(() -> checkAndReserveUseCase.checkAndReserve(
                         transferId, from.getId(), unknown, Money.of("30.00", "EUR")))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isExactlyInstanceOf(AccountNotFoundException.class)
                 .hasMessage("unknown account " + unknown);
         assertThat(reservations.findByTransferId(transferId)).isEmpty();
         assertThat(getWalletUseCase.getWallet(from.getId()).available().amount())
                 .isEqualByComparingTo("100");
+    }
+
+    @Test
+    void checkAndReserveRefusesAnUnknownSender() {
+        UUID unknown = UUID.randomUUID();
+
+        assertThatThrownBy(() -> checkAndReserveUseCase.checkAndReserve(
+                        UUID.randomUUID().toString(), unknown, RECIPIENT, Money.of("30.00", "EUR")))
+                .isExactlyInstanceOf(AccountNotFoundException.class)
+                .hasMessage("unknown account " + unknown);
+    }
+
+    @Test
+    void postTransferRefusesAnUnknownRecipient() {
+        Account from = newAccount("EUR", "100.0000");
+        UUID unknown = UUID.randomUUID();
+
+        assertThatThrownBy(() -> postTransferUseCase.postTransfer(
+                        UUID.randomUUID().toString(), from.getId(), unknown, Money.of("30.00", "EUR")))
+                .isExactlyInstanceOf(AccountNotFoundException.class)
+                .hasMessage("unknown account " + unknown);
+    }
+
+    @Test
+    void getBalanceRefusesAnUnknownAccount() {
+        UUID unknown = UUID.randomUUID();
+
+        assertThatThrownBy(() -> getBalanceUseCase.getBalance(unknown))
+                .isExactlyInstanceOf(AccountNotFoundException.class)
+                .hasMessage("unknown account " + unknown);
+    }
+
+    @Test
+    void getWalletRefusesAnUnknownAccount() {
+        UUID unknown = UUID.randomUUID();
+
+        assertThatThrownBy(() -> getWalletUseCase.getWallet(unknown))
+                .isExactlyInstanceOf(AccountNotFoundException.class)
+                .hasMessage("unknown account " + unknown);
+    }
+
+    @Test
+    void listPostingsRefusesAnUnknownAccount() {
+        UUID unknown = UUID.randomUUID();
+
+        assertThatThrownBy(() -> listPostingsUseCase.listPostings(unknown, null, null, 10))
+                .isExactlyInstanceOf(AccountNotFoundException.class)
+                .hasMessage("unknown account " + unknown);
     }
 
     @Test
@@ -211,7 +264,7 @@ class LedgerServiceTest {
 
         assertThatThrownBy(() -> checkAndReserveUseCase.checkAndReserve(
                         UUID.randomUUID().toString(), account.getId(), RECIPIENT, usdAmount))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(CurrencyMismatchException.class)
                 .hasMessageContaining("currency mismatch");
     }
 

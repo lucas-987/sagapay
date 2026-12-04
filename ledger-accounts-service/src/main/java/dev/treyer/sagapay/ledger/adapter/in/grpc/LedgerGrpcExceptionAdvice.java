@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.ledger.adapter.in.grpc;
 
+import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
 import dev.treyer.sagapay.ledger.domain.CurrencyMismatchException;
 import dev.treyer.sagapay.ledger.domain.IdempotencyConflictException;
 import dev.treyer.sagapay.ledger.domain.InvalidAmountException;
@@ -13,8 +14,8 @@ import org.springframework.grpc.server.advice.GrpcExceptionHandler;
 @GrpcAdvice
 public class LedgerGrpcExceptionAdvice {
 
-    @GrpcExceptionHandler(IllegalArgumentException.class)
-    public Status handleUnknownAccount(IllegalArgumentException e) {
+    @GrpcExceptionHandler(AccountNotFoundException.class)
+    public Status handleAccountNotFound(AccountNotFoundException e) {
         return Status.NOT_FOUND.withDescription(e.getMessage());
     }
 

@@ -91,8 +91,8 @@ class LedgerGrpcAdapter extends LedgerServiceGrpc.LedgerServiceImplBase {
         responseObserver.onCompleted();
     }
 
-    /** {@code UUID.fromString} throws a bare {@code IllegalArgumentException}, which
-     * would be mapped to NOT_FOUND like an unknown account. */
+    /** {@code UUID.fromString} throws a bare {@code IllegalArgumentException}, which no
+     * handler maps: the caller would get UNKNOWN instead of INVALID_ARGUMENT. */
     private static UUID parseUuid(String field, String value) {
         try {
             return UUID.fromString(value);

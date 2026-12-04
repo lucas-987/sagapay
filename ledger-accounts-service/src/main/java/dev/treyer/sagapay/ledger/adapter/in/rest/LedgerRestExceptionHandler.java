@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.ledger.adapter.in.rest;
 
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
+import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
 import dev.treyer.sagapay.ledger.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.UnknownHandleException;
 import jakarta.validation.ConstraintViolation;
@@ -16,8 +17,8 @@ public class LedgerRestExceptionHandler {
 
     private static final String ACCOUNT_IDS_PARAMETER = "ids";
 
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ProblemDetail handleUnknownAccount(IllegalArgumentException e) {
+    @ExceptionHandler(AccountNotFoundException.class)
+    public ProblemDetail handleAccountNotFound(AccountNotFoundException e) {
         return ApiProblemDetail.of(HttpStatus.NOT_FOUND, AppErrorCode.ACCOUNT_NOT_FOUND, e.getMessage());
     }
 

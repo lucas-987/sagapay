@@ -32,11 +32,8 @@ import java.util.concurrent.Executor;
 
 import static net.logstash.logback.argument.StructuredArguments.kv;
 
-/**
- * {@code POST /v1/requests} keeps the generated 501: money requests are out of the
- * MVP. The caller is the subject of the validated token. A user id is also its account id:
- * the ledger has no separate user entity.
- */
+/** The caller is the subject of the validated token. A user id is also its account id: the ledger has no
+ * separate user entity. */
 @RestController
 public class TransferRestAdapter implements V1Api {
 

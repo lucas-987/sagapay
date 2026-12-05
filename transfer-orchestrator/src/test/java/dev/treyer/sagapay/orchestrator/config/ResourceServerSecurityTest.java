@@ -179,8 +179,7 @@ class ResourceServerSecurityTest {
             new Endpoint("GET", "/v1/transfers", null),
             new Endpoint("GET", "/v1/transfers/" + SOME_TRANSFER, null),
             new Endpoint("POST", "/v1/transfers/" + SOME_TRANSFER + "/confirm", "{\"verificationToken\": \"x\"}"),
-            new Endpoint("POST", "/v1/transfers", BODY),
-            new Endpoint("POST", "/v1/requests", "{}"));
+            new Endpoint("POST", "/v1/transfers", BODY));
 
     static Stream<Arguments> everyEndpointWithEveryBadToken() {
         return USER_ENDPOINTS.stream()

@@ -165,45 +165,6 @@ paths:
                       code: { enum: [INVALID_VERIFICATION_CODE] }
         default: { $ref: '#/components/responses/InternalError' }
 
-  /v1/requests:
-    post:
-      operationId: createPaymentRequest
-      summary: Request money from a contact
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [fromUserId, amount]
-              properties:
-                fromUserId: { type: string }
-                amount: { $ref: '#/components/schemas/Money' }
-                note: { type: string, maxLength: 200 }
-      responses:
-        '201':
-          description: request created (notifies the contact)
-          content:
-            application/json:
-              schema:
-                type: object
-                properties: { requestId: { type: string }, status: { type: string, enum: [PENDING, PAID, DECLINED, EXPIRED] } }
-        '400':
-          description: >-
-            no Idempotency-Key or one that is not a UUID, or a body that cannot be
-            read or lacks a required field (code MALFORMED_REQUEST)
-          content:
-            application/problem+json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/Problem'
-                  - properties:
-                      code: { enum: [MALFORMED_REQUEST] }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        default: { $ref: '#/components/responses/InternalError' }
-
 components:
   parameters:
     IdempotencyKey:

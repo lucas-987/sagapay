@@ -5,6 +5,7 @@ import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
 import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
@@ -266,7 +267,7 @@ class SendIdempotencyTest {
         doThrow(new TransientDataAccessResourceException("database unavailable"))
                 .doCallRealMethod()
                 .when(outbox)
-                .save(argThat(row -> row.getEventType().startsWith("TransferInitiated")));
+                .save(argThat(event -> event instanceof OutgoingTransferEvent.TransferInitiated));
 
         HttpResponse<String> first = send(sender, key, body);
         assertThat(first.statusCode()).isEqualTo(500);

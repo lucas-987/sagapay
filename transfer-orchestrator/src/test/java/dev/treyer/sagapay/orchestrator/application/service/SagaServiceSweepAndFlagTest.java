@@ -22,7 +22,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -57,7 +56,6 @@ class SagaServiceSweepAndFlagTest {
             mock(SagaStepPort.class),
             mock(OutboxPort.class),
             ledger,
-            new JsonMapper(),
             writer,
             metrics,
             Clock.systemUTC(),

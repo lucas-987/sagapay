@@ -5,10 +5,10 @@ import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import dev.treyer.sagapay.orchestrator.application.service.SagaTransitionWriter.FlagOutcome;
 import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.OutboxRow;
 import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.junit.jupiter.api.DisplayName;
@@ -187,7 +187,7 @@ class TransferBlockedOutboxTest {
         FraudResult result = flagged(id);
         doThrow(new IllegalStateException("outbox down"))
                 .when(outbox)
-                .save(argThat((OutboxRow row) -> BLOCKED_EVENT.equals(row.getEventType())));
+                .save(argThat(event -> event instanceof OutgoingTransferEvent.TransferBlocked));
 
         try {
             assertThatThrownBy(() -> writer.tryApplyFlagged(result))

@@ -1,7 +1,6 @@
 package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.common.domain.Money;
-import dev.treyer.sagapay.common.event.TransferEventType;
 import dev.treyer.sagapay.orchestrator.application.port.in.AdvanceSagaUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.ConfirmTransferUseCase;
@@ -15,6 +14,7 @@ import dev.treyer.sagapay.orchestrator.application.port.in.SweepReprisePendingTr
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaMetricsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferPort;
@@ -40,7 +40,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -83,7 +82,6 @@ public class SagaService
     private final SagaStepPort sagaSteps;
     private final OutboxPort outbox;
     private final LedgerPort ledger;
-    private final JsonMapper jsonMapper;
     private final SagaTransitionWriter writer;
     private final SagaMetricsPort metrics;
     private final Clock clock;
@@ -97,7 +95,6 @@ public class SagaService
             SagaStepPort sagaSteps,
             OutboxPort outbox,
             LedgerPort ledger,
-            JsonMapper jsonMapper,
             SagaTransitionWriter writer,
             SagaMetricsPort metrics,
             Clock clock,
@@ -110,7 +107,6 @@ public class SagaService
         this.sagaSteps = sagaSteps;
         this.outbox = outbox;
         this.ledger = ledger;
-        this.jsonMapper = jsonMapper;
         this.writer = writer;
         this.metrics = metrics;
         this.clock = clock;
@@ -157,8 +153,7 @@ public class SagaService
         }
 
         if (inserted == 1) {
-            outbox.save(OutboxEvents.forTransfer(
-                    jsonMapper, transfer, TransferEventType.TRANSFER_INITIATED, clock.instant()));
+            outbox.save(new OutgoingTransferEvent.TransferInitiated(transfer, clock.instant()));
             log.info("transfer initiated", kv("transfer.id", transfer.getId()));
         }
         return new Result(transfer, inserted == 1);

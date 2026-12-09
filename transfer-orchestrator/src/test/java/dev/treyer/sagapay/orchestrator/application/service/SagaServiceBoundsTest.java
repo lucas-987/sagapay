@@ -10,7 +10,6 @@ import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferPort;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.util.UUID;
@@ -32,7 +31,6 @@ class SagaServiceBoundsTest {
             mock(SagaStepPort.class),
             mock(OutboxPort.class),
             mock(LedgerPort.class),
-            new JsonMapper(),
             mock(SagaTransitionWriter.class),
             mock(SagaMetricsPort.class),
             Clock.systemUTC(),

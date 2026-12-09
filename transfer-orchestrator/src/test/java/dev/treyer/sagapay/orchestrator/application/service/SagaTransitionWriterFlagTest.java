@@ -1,13 +1,14 @@
 package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import dev.treyer.sagapay.orchestrator.application.port.out.ProcessedEventPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferPort;
 import dev.treyer.sagapay.orchestrator.application.service.SagaTransitionWriter.FlagOutcome;
+import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.OutboxRow;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
 import dev.treyer.sagapay.orchestrator.domain.SagaStepName;
 import dev.treyer.sagapay.orchestrator.domain.SagaStepOutcome;
@@ -132,12 +133,10 @@ class SagaTransitionWriterFlagTest {
     }
 
     private Instant savedBlockedDeadline() {
-        ArgumentCaptor<OutboxRow> saved = ArgumentCaptor.forClass(OutboxRow.class);
+        ArgumentCaptor<OutgoingTransferEvent.TransferBlocked> saved =
+                ArgumentCaptor.forClass(OutgoingTransferEvent.TransferBlocked.class);
         verify(outbox).save(saved.capture());
-        return Instant.parse(new JsonMapper()
-                .readTree(saved.getValue().getPayload())
-                .get("confirmationDeadline")
-                .asString());
+        return saved.getValue().confirmationDeadline();
     }
 
     @Test
@@ -190,7 +189,9 @@ class SagaTransitionWriterFlagTest {
 
         verify(transfers, never()).transitionToBlocked(any(), any(), any(), any());
         verify(transfers).setReleasePending(transferId, true);
-        verify(outbox).save(any(OutboxRow.class));
+        verify(outbox)
+                .save(new OutgoingTransferEvent.TransferFailed(
+                        transfers.findById(transferId).orElseThrow(), FailureReason.VERIFICATION_EXPIRED, NOW));
         assertThat(savedSteps(2))
                 .extracting(SagaStep::getStep, SagaStep::getOutcome)
                 .containsExactly(

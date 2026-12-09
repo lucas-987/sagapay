@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -53,7 +52,6 @@ class SagaServiceConfirmTest {
             sagaSteps,
             mock(OutboxPort.class),
             ledger,
-            new JsonMapper(),
             writer,
             mock(SagaMetricsPort.class),
             Clock.systemUTC(),
@@ -250,7 +248,6 @@ class SagaServiceConfirmTest {
                         sagaSteps,
                         mock(OutboxPort.class),
                         ledger,
-                        new JsonMapper(),
                         writer,
                         mock(SagaMetricsPort.class),
                         Clock.systemUTC(),

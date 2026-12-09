@@ -11,8 +11,10 @@ import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -70,7 +72,7 @@ class EventsAsyncApiTest {
     @Test
     void theConfirmationDeadlineIsARequiredInstant() {
         Map<String, Object> extension =
-                castMap(((List<?>) schema("TransferBlockedData").get("allOf")).get(1));
+                castMap(((List<?>) schema("TransferBlockedPayload").get("allOf")).get(1));
 
         assertThat(extension.get("required")).isEqualTo(List.of("confirmationDeadline"));
         assertThat(map(map(extension, "properties"), "confirmationDeadline").get("type"))
@@ -117,11 +119,11 @@ class EventsAsyncApiTest {
 
     @ParameterizedTest(name = "{0} has type {0}.v1 and its data is {1}")
     @CsvSource({
-        "TransferInitiated, TransferEventData",
-        "FundsReserved, TransferEventData",
-        "TransferPosted, TransferEventData",
-        "TransferBlocked, TransferBlockedData",
-        "TransferFailed, TransferFailedData",
+        "TransferInitiated, TransferInitiatedPayload",
+        "FundsReserved, FundsReservedPayload",
+        "TransferPosted, TransferPostedPayload",
+        "TransferBlocked, TransferBlockedPayload",
+        "TransferFailed, TransferFailedPayload",
         "TransferCleared, FraudResultData",
         "TransferFlagged, FraudResultData"
     })
@@ -155,19 +157,28 @@ class EventsAsyncApiTest {
 
     @Test
     void eventTypeIsOneOfTheFiveTransferEvents() {
-        Map<String, Object> eventType = map(map(schema("TransferEventData"), "properties"), "eventType");
+        Map<String, Object> eventType = map(map(schema("TransferEventPayload"), "properties"), "eventType");
 
         assertThat(eventType.get("enum"))
                 .isEqualTo(List.of(
                         "TransferInitiated", "FundsReserved", "TransferPosted", "TransferBlocked", "TransferFailed"));
-        assertThat(schema("TransferEventData").get("required"))
+        assertThat(schema("TransferEventPayload").get("required"))
                 .isEqualTo(List.of("eventType", "transferId", "senderId", "recipientId", "amount", "currency"));
+    }
+
+    @ParameterizedTest(name = "the payload of {0} fixes eventType to {0}")
+    @CsvSource({"TransferInitiated", "FundsReserved", "TransferPosted", "TransferBlocked", "TransferFailed"})
+    void eachTransferPayloadFixesItsEventType(String message) {
+        Map<String, Object> extension =
+                castMap(((List<?>) schema(message + "Payload").get("allOf")).get(1));
+
+        assertThat(map(map(extension, "properties"), "eventType")).isEqualTo(Map.of("const", message));
     }
 
     @Test
     void failureReasonIsRequiredAndIsOneOfTheFiveCodes() {
         Map<String, Object> extension =
-                castMap(((List<?>) schema("TransferFailedData").get("allOf")).get(1));
+                castMap(((List<?>) schema("TransferFailedPayload").get("allOf")).get(1));
 
         assertThat(extension.get("required")).isEqualTo(List.of("reason"));
         assertThat(map(map(extension, "properties"), "reason").get("enum"))
@@ -246,8 +257,9 @@ class EventsAsyncApiTest {
         return propertyNames(resolve(map(envelope, "properties"), "data"));
     }
 
+    /** A property an {@code allOf} part narrows is named once, where the first part declares it. */
     private static List<String> propertyNames(Map<String, Object> schema) {
-        List<String> names = new ArrayList<>();
+        Set<String> names = new LinkedHashSet<>();
         if (schema.get("allOf") instanceof List<?> parts) {
             for (Object part : parts) {
                 names.addAll(propertyNames(resolveNode(castMap(part))));
@@ -256,7 +268,7 @@ class EventsAsyncApiTest {
         if (schema.get("properties") instanceof Map<?, ?> properties) {
             properties.keySet().forEach(key -> names.add((String) key));
         }
-        return names;
+        return new ArrayList<>(names);
     }
 
     private static Map<String, Object> resolve(Map<String, Object> parent, String key) {

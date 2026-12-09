@@ -10,7 +10,6 @@ import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -39,7 +38,6 @@ class SagaServiceOverdueSweepTest {
             mock(SagaStepPort.class),
             mock(OutboxPort.class),
             ledger,
-            new JsonMapper(),
             writer,
             mock(SagaMetricsPort.class),
             Clock.systemUTC(),

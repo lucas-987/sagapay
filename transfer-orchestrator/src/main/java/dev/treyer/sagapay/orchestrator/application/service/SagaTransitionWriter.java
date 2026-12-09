@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.application.service;
 
-import dev.treyer.sagapay.common.event.TransferEventType;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import dev.treyer.sagapay.orchestrator.application.port.out.ProcessedEventPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferPort;
@@ -82,7 +82,7 @@ class SagaTransitionWriter {
         }
         Instant now = clock.instant();
         sagaSteps.save(new SagaStep(transferId, SagaStepName.RESERVE, SagaStepOutcome.OK, null, now));
-        outbox.save(OutboxEvents.forTransfer(jsonMapper, transfer, TransferEventType.FUNDS_RESERVED, now));
+        outbox.save(new OutgoingTransferEvent.FundsReserved(transfer, now));
         sagaSteps.save(new SagaStep(
                 transferId,
                 SagaStepName.SCREEN,
@@ -140,7 +140,7 @@ class SagaTransitionWriter {
         }
         sagaSteps.save(new SagaStep(
                 result.transferId(), SagaStepName.SCREEN, SagaStepOutcome.RETRY, fraudDetail(result), deadline, now));
-        outbox.save(OutboxEvents.forBlockedTransfer(jsonMapper, transfer, deadline, now));
+        outbox.save(new OutgoingTransferEvent.TransferBlocked(transfer, deadline, now));
         return deadline.equals(windowEnd) ? FlagOutcome.BLOCKED : FlagOutcome.BLOCKED_SHORTENED;
     }
 
@@ -151,7 +151,7 @@ class SagaTransitionWriter {
             return FlagOutcome.SKIPPED;
         }
         sagaSteps.save(new SagaStep(transferId, SagaStepName.SCREEN, SagaStepOutcome.FAILED, fraudDetail(result), now));
-        outbox.save(OutboxEvents.forFailedTransfer(jsonMapper, transfer, FailureReason.VERIFICATION_EXPIRED, now));
+        outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, FailureReason.VERIFICATION_EXPIRED, now));
         recordReleasePending(transferId);
         return FlagOutcome.EXPIRED;
     }
@@ -189,7 +189,7 @@ class SagaTransitionWriter {
             return false;
         }
         sagaSteps.save(new SagaStep(transferId, SagaStepName.POST, SagaStepOutcome.OK, null, clock.instant()));
-        outbox.save(OutboxEvents.forTransfer(jsonMapper, transfer, TransferEventType.TRANSFER_POSTED, clock.instant()));
+        outbox.save(new OutgoingTransferEvent.TransferPosted(transfer, clock.instant()));
         return true;
     }
 
@@ -202,7 +202,7 @@ class SagaTransitionWriter {
             return false;
         }
         sagaSteps.save(new SagaStep(transferId, SagaStepName.RESERVE, SagaStepOutcome.FAILED, null, clock.instant()));
-        outbox.save(OutboxEvents.forFailedTransfer(jsonMapper, transfer, failureReason, clock.instant()));
+        outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, failureReason, clock.instant()));
         return true;
     }
 
@@ -290,7 +290,7 @@ class SagaTransitionWriter {
         if (updated == 0) {
             return false;
         }
-        outbox.save(OutboxEvents.forFailedTransfer(jsonMapper, transfer, failureReason, clock.instant()));
+        outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, failureReason, clock.instant()));
         return true;
     }
 

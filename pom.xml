@@ -44,6 +44,8 @@
         <openapi-generator.version>7.25.0</openapi-generator.version>
         <logstash-logback.version>8.0</logstash-logback.version>
         <openapi-request-validator.version>3.0.0</openapi-request-validator.version>
+        <!-- The version openapi-request-validator-core brings, so that the build holds a single one. -->
+        <json-schema-validator.version>2.0.1</json-schema-validator.version>
     </properties>
 
     <dependencyManagement>
@@ -88,6 +90,11 @@
                 <groupId>com.atlassian.oai</groupId>
                 <artifactId>openapi-request-validator-core</artifactId>
                 <version>${openapi-request-validator.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.networknt</groupId>
+                <artifactId>json-schema-validator</artifactId>
+                <version>${json-schema-validator.version}</version>
             </dependency>
             <dependency>
                 <groupId>net.logstash.logback</groupId>

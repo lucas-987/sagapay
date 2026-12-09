@@ -161,6 +161,12 @@
 			<artifactId>openapi-request-validator-core</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<!-- Validates the outgoing events against their AsyncAPI schemas. -->
+		<dependency>
+			<groupId>com.networknt</groupId>
+			<artifactId>json-schema-validator</artifactId>
+			<scope>test</scope>
+		</dependency>
 		<dependency>
 			<groupId>com.tngtech.archunit</groupId>
 			<artifactId>archunit-junit5</artifactId>

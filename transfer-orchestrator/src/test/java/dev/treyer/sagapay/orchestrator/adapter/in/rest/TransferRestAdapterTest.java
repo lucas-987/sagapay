@@ -15,8 +15,6 @@ import dev.treyer.sagapay.orchestrator.domain.IdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
 import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepName;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepOutcome;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferNotBlockedException;
 import dev.treyer.sagapay.orchestrator.domain.VerificationExpiredException;
@@ -707,12 +705,12 @@ class TransferRestAdapterTest {
         UUID senderId = party == Party.SENDER ? CALLER_ID : UUID.randomUUID();
         UUID recipientId = party == Party.RECIPIENT ? CALLER_ID : UUID.randomUUID();
         Transfer flagged = newTransfer(senderId, recipientId);
-        SagaStep screen = new SagaStep(
+        SagaStep screen = new SagaStep.Confirm.Opened(
                 flagged.getId(),
-                SagaStepName.SCREEN,
-                SagaStepOutcome.RETRY,
-                "{\"decision\":\"FLAGGED\",\"score\":0.9,\"reasons\":[\"NEW_RECIPIENT\"]}",
-                Instant.now());
+                Instant.now(),
+                Instant.now().plusSeconds(60),
+                new BigDecimal("0.9"),
+                List.of("NEW_RECIPIENT"));
         // The use case gives the steps to the sender only.
         when(getTransferUseCase.getTransfer(flagged.getId(), CALLER_ID))
                 .thenReturn(new GetTransferUseCase.TransferWithSteps(
@@ -722,7 +720,7 @@ class TransferRestAdapterTest {
                 .andExpect(status().isOk())
                 .andExpect(
                         party == Party.SENDER
-                                ? jsonPath("$.steps[0].step").value("SCREEN")
+                                ? jsonPath("$.steps[0].step").value("CONFIRM")
                                 : jsonPath("$.steps").isEmpty())
                 .andExpect(jsonPath("$.fraud").doesNotExist())
                 .andExpect(jsonPath("$.steps[0].detail").doesNotExist())

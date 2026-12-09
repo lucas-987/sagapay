@@ -1,0 +1,160 @@
+package dev.treyer.sagapay.orchestrator.adapter.out.persistence;
+
+import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
+import dev.treyer.sagapay.orchestrator.domain.SagaStep;
+import dev.treyer.sagapay.orchestrator.domain.SagaStep.Rejection;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@DataJpaTest
+@Import(TestcontainersConfiguration.class)
+class SagaStepPersistenceAdapterTest {
+
+    private static final Instant AT = Instant.parse("2026-12-01T10:00:00.123456Z");
+    private static final Instant DEADLINE = Instant.parse("2026-12-01T10:02:00.654321Z");
+    private static final BigDecimal SCORE = new BigDecimal("0.9000");
+    private static final List<String> REASONS = List.of("VELOCITY", "NEW_RECIPIENT");
+    private static final Rejection REJECTION = new Rejection("NOT_FOUND", "no matching reservation");
+
+    @Autowired
+    private SagaStepRepository repository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private TestEntityManager entityManager;
+
+    private SagaStepPersistenceAdapter adapter() {
+        return new SagaStepPersistenceAdapter(
+                repository, new SagaStepMapper(JsonMapper.builder().build()));
+    }
+
+    private UUID newTransfer() {
+        UUID id = UUID.randomUUID();
+        jdbcTemplate.update(
+                """
+                insert into transfers (id, idempotency_key, sender_id, sender_account_id,
+                    recipient_id, recipient_account_id, amount, currency)
+                values (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                id,
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                new BigDecimal("10.0000"),
+                "EUR");
+        return id;
+    }
+
+    static Stream<Arguments> kinds() {
+        return Stream.of(
+                Arguments.argumentSet("Reserve.Reserved", (StepOf) id -> new SagaStep.Reserve.Reserved(id, AT)),
+                Arguments.argumentSet(
+                        "Reserve.Rejected", (StepOf) id -> new SagaStep.Reserve.Rejected(id, AT, REJECTION)),
+                Arguments.argumentSet("Reserve.Rejected without a rejection", (StepOf)
+                        id -> new SagaStep.Reserve.Rejected(id, AT, null)),
+                Arguments.argumentSet("Screen.Opened", (StepOf) id -> new SagaStep.Screen.Opened(id, AT, DEADLINE)),
+                Arguments.argumentSet(
+                        "Screen.Cleared", (StepOf) id -> new SagaStep.Screen.Cleared(id, AT, SCORE, REASONS)),
+                Arguments.argumentSet("Screen.FlaggedTooLate", (StepOf)
+                        id -> new SagaStep.Screen.FlaggedTooLate(id, AT, SCORE, REASONS)),
+                Arguments.argumentSet(
+                        "Confirm.Opened", (StepOf) id -> new SagaStep.Confirm.Opened(id, AT, DEADLINE, SCORE, REASONS)),
+                Arguments.argumentSet("Confirm.Confirmed", (StepOf) id -> new SagaStep.Confirm.Confirmed(id, AT)),
+                Arguments.argumentSet("Post.Posted", (StepOf) id -> new SagaStep.Post.Posted(id, AT)),
+                Arguments.argumentSet("Post.Rejected", (StepOf) id -> new SagaStep.Post.Rejected(id, AT, REJECTION)),
+                Arguments.argumentSet("Release.Pending", (StepOf) id -> new SagaStep.Release.Pending(id, AT)),
+                Arguments.argumentSet("Release.Released", (StepOf) id -> new SagaStep.Release.Released(id, AT)),
+                Arguments.argumentSet(
+                        "Release.Rejected", (StepOf) id -> new SagaStep.Release.Rejected(id, AT, REJECTION)));
+    }
+
+    interface StepOf {
+        SagaStep forTransfer(UUID transferId);
+    }
+
+    @ParameterizedTest
+    @MethodSource("kinds")
+    void eachKindOfStepRoundTripsThroughTheTable(StepOf kind) {
+        UUID transferId = newTransfer();
+        SagaStep step = kind.forTransfer(transferId);
+
+        adapter().save(step);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(adapter().findByTransferId(transferId)).containsExactly(step);
+    }
+
+    @Test
+    void aConfirmationIsStoredUnderTheConfirmStepWithItsDeadline() {
+        UUID transferId = newTransfer();
+
+        adapter().save(new SagaStep.Confirm.Opened(transferId, AT, DEADLINE, SCORE, REASONS));
+        entityManager.flush();
+
+        assertThat(jdbcTemplate.queryForList(
+                        "select step || '/' || outcome from saga_steps where transfer_id = ?",
+                        String.class,
+                        transferId))
+                .containsExactly("CONFIRM/RETRY");
+        assertThat(jdbcTemplate
+                        .queryForObject(
+                                "select deadline from saga_steps where transfer_id = ?",
+                                java.sql.Timestamp.class,
+                                transferId)
+                        .toInstant())
+                .isEqualTo(DEADLINE);
+    }
+
+    @Test
+    void theStepsOfATransferAreReadInWriteOrderAndNoOtherTransfersAreMixedIn() {
+        UUID transferId = newTransfer();
+        UUID other = newTransfer();
+        adapter().save(new SagaStep.Reserve.Reserved(transferId, AT));
+        adapter().save(new SagaStep.Reserve.Reserved(other, AT));
+        adapter().save(new SagaStep.Screen.Opened(transferId, AT, DEADLINE));
+        adapter().save(new SagaStep.Screen.Cleared(transferId, AT, SCORE, REASONS));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(adapter().findByTransferId(transferId))
+                .containsExactly(
+                        new SagaStep.Reserve.Reserved(transferId, AT),
+                        new SagaStep.Screen.Opened(transferId, AT, DEADLINE),
+                        new SagaStep.Screen.Cleared(transferId, AT, SCORE, REASONS));
+    }
+
+    @Test
+    void aSecondConfirmationWaitOfOneTransferIsRefusedByTheDatabase() {
+        UUID transferId = newTransfer();
+        adapter().save(new SagaStep.Confirm.Opened(transferId, AT, DEADLINE, SCORE, REASONS));
+
+        assertThatThrownBy(() -> adapter()
+                        .save(new SagaStep.Confirm.Opened(transferId, AT, DEADLINE.plusSeconds(1), SCORE, REASONS)))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .rootCause()
+                .hasMessageContaining("uq_saga_steps_open_wait");
+    }
+}

@@ -11,18 +11,22 @@ import java.util.UUID;
 class SagaStepPersistenceAdapter implements SagaStepPort {
 
     private final SagaStepRepository repository;
+    private final SagaStepMapper mapper;
 
-    SagaStepPersistenceAdapter(SagaStepRepository repository) {
+    SagaStepPersistenceAdapter(SagaStepRepository repository, SagaStepMapper mapper) {
         this.repository = repository;
+        this.mapper = mapper;
     }
 
     @Override
     public void save(SagaStep step) {
-        repository.save(step);
+        repository.save(mapper.sagaStepEntityFromSagaStep(step));
     }
 
     @Override
     public List<SagaStep> findByTransferId(UUID transferId) {
-        return repository.findByTransferIdOrderByAtAscIdAsc(transferId);
+        return repository.findByTransferIdOrderByAtAscIdAsc(transferId).stream()
+                .map(mapper::sagaStepFromSagaStepEntity)
+                .toList();
     }
 }

@@ -244,8 +244,7 @@ class SagaServiceSweepAndFlagTest {
         doThrow(new LedgerRejectedException("NOT_FOUND", "expired", null))
                 .when(ledger)
                 .postTransfer(any(), any(), any(), any(Money.class));
-        when(writer.tryApplyRejectedAndRelease(eq(id), any(), any(), any(), any(), any()))
-                .thenReturn(true);
+        when(writer.tryApplyPostingRejected(eq(id), any(), any(), any(), any())).thenReturn(true);
 
         service.postCleared(id);
 

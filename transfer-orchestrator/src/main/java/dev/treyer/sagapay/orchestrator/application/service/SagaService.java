@@ -27,8 +27,6 @@ import dev.treyer.sagapay.orchestrator.domain.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepName;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepOutcome;
 import dev.treyer.sagapay.orchestrator.domain.SenderOnlyDetails;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferCursor;
@@ -172,13 +170,8 @@ public class SagaService
                     transfer.getRecipientAccountId(),
                     Money.of(transfer.getAmount(), transfer.getCurrency()));
         } catch (LedgerRejectedException e) {
-            if (writer.tryApplyRejected(
-                    transferId,
-                    transfer,
-                    TransferStatus.INITIATED,
-                    SagaStepName.RESERVE,
-                    FailureReason.RESERVE_REJECTED,
-                    e)) {
+            if (writer.tryApplyReservationRejected(
+                    transferId, transfer, TransferStatus.INITIATED, FailureReason.RESERVE_REJECTED, e)) {
                 log.warn(
                         "transfer failed, reservation refused by the ledger",
                         kv("transfer.id", transferId),
@@ -266,8 +259,8 @@ public class SagaService
         } catch (LedgerRejectedException e) {
             // Typically an expired reservation: the ledger will never post it, and
             // a refused postTransfer moved no money, so FAILED is the outcome.
-            if (writer.tryApplyRejectedAndRelease(
-                    transferId, transfer, TransferStatus.CLEARED, SagaStepName.POST, FailureReason.POST_REJECTED, e)) {
+            if (writer.tryApplyPostingRejected(
+                    transferId, transfer, TransferStatus.CLEARED, FailureReason.POST_REJECTED, e)) {
                 log.warn(
                         "transfer failed, post refused by the ledger",
                         kv("transfer.id", transferId),
@@ -474,12 +467,9 @@ public class SagaService
                 .isBefore(clock.instant());
     }
 
-    /** The open CONFIRM step of a blocked transfer holds the confirmation deadline. */
     private static Instant openConfirmationDeadline(Transfer transfer, List<SagaStep> steps) {
-        return steps.stream()
-                .filter(step -> step.getStep() == SagaStepName.CONFIRM && step.getOutcome() == SagaStepOutcome.RETRY)
-                .findFirst()
-                .map(SagaStep::getDeadline)
+        return SagaStep.confirmationOpenedIn(steps)
+                .map(SagaStep.Confirm.Opened::deadline)
                 .orElseThrow(() -> new IllegalStateException(
                         "blocked transfer " + transfer.getId() + " has no open confirmation window"));
     }

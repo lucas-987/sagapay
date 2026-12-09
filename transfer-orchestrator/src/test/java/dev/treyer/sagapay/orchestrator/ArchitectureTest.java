@@ -15,7 +15,8 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
-/** Hexagonal dependency rules. JPA mapping annotations stay allowed in the domain. */
+/** Hexagonal dependency rules. JPA mapping annotations stay allowed in the domain, except on the
+ * saga step types: their table is mapped by the persistence adapter. */
 @AnalyzeClasses(packages = "dev.treyer.sagapay.orchestrator", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
 
@@ -44,6 +45,16 @@ class ArchitectureTest {
                     "org.springframework.web..",
                     "io.grpc..",
                     "jakarta.servlet..");
+
+    @ArchTest
+    static final ArchRule sagaStepTypesAreFreeOfJpa = noClasses()
+            .that()
+            .resideInAPackage("..orchestrator.domain..")
+            .and()
+            .haveNameMatching(".*\\.SagaStep.*")
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage("jakarta.persistence..", "org.hibernate..");
 
     @ArchTest
     static final ArchRule inboundAdaptersDoNotCallOutboundAdapters = noClasses()

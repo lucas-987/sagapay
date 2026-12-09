@@ -105,7 +105,7 @@ public interface TransferRepository extends JpaRepository<Transfer, UUID> {
             @Param("toStatus") TransferStatus toStatus);
 
     /** While a transfer is in screening, its only open SCREEN step is the screening deadline. */
-    String BEFORE_SCREENING_DEADLINE = "t.status = 'SCREENING' and not exists (select 1 from SagaStep s "
+    String BEFORE_SCREENING_DEADLINE = "t.status = 'SCREENING' and not exists (select 1 from SagaStepEntity s "
             + "where s.transferId = t.id and s.step = 'SCREEN' and s.outcome = 'RETRY' and s.deadline < :now)";
 
     @Modifying

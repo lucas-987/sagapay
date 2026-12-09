@@ -9,19 +9,14 @@ import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
 import dev.treyer.sagapay.orchestrator.domain.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepName;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepOutcome;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -47,7 +42,6 @@ class SagaTransitionWriter {
     private final SagaStepPort sagaSteps;
     private final OutboxPort outbox;
     private final ProcessedEventPort processedEvents;
-    private final JsonMapper jsonMapper;
     private final Clock clock;
     private final long screeningTimeoutMs;
     private final long confirmationWindowMs;
@@ -58,14 +52,12 @@ class SagaTransitionWriter {
             SagaStepPort sagaSteps,
             OutboxPort outbox,
             ProcessedEventPort processedEvents,
-            JsonMapper jsonMapper,
             Clock clock,
             SagaSettings settings) {
         this.transfers = transfers;
         this.sagaSteps = sagaSteps;
         this.outbox = outbox;
         this.processedEvents = processedEvents;
-        this.jsonMapper = jsonMapper;
         this.clock = clock;
         this.screeningTimeoutMs = settings.screeningTimeoutMs();
         this.confirmationWindowMs = settings.confirmationWindowMs();
@@ -81,15 +73,10 @@ class SagaTransitionWriter {
             return false;
         }
         Instant now = clock.instant();
-        sagaSteps.save(new SagaStep(transferId, SagaStepName.RESERVE, SagaStepOutcome.OK, null, now));
+        sagaSteps.save(new SagaStep.Reserve.Reserved(transferId, now));
         outbox.save(new OutgoingTransferEvent.FundsReserved(transfer, now));
-        sagaSteps.save(new SagaStep(
-                transferId,
-                SagaStepName.SCREEN,
-                SagaStepOutcome.RETRY,
-                null,
-                clock.instant().plusMillis(screeningTimeoutMs),
-                clock.instant()));
+        sagaSteps.save(new SagaStep.Screen.Opened(
+                transferId, clock.instant(), clock.instant().plusMillis(screeningTimeoutMs)));
         return true;
     }
 
@@ -106,8 +93,7 @@ class SagaTransitionWriter {
         if (updated == 0) {
             return false;
         }
-        sagaSteps.save(
-                new SagaStep(result.transferId(), SagaStepName.SCREEN, SagaStepOutcome.OK, fraudDetail(result), now));
+        sagaSteps.save(new SagaStep.Screen.Cleared(result.transferId(), now, result.score(), result.reasons()));
         return true;
     }
 
@@ -138,8 +124,8 @@ class SagaTransitionWriter {
         if (updated == 0) {
             return FlagOutcome.SKIPPED;
         }
-        sagaSteps.save(new SagaStep(
-                result.transferId(), SagaStepName.CONFIRM, SagaStepOutcome.RETRY, fraudDetail(result), deadline, now));
+        sagaSteps.save(
+                new SagaStep.Confirm.Opened(result.transferId(), now, deadline, result.score(), result.reasons()));
         outbox.save(new OutgoingTransferEvent.TransferBlocked(transfer, deadline, now));
         return deadline.equals(windowEnd) ? FlagOutcome.BLOCKED : FlagOutcome.BLOCKED_SHORTENED;
     }
@@ -150,7 +136,7 @@ class SagaTransitionWriter {
         if (updated == 0) {
             return FlagOutcome.SKIPPED;
         }
-        sagaSteps.save(new SagaStep(transferId, SagaStepName.SCREEN, SagaStepOutcome.FAILED, fraudDetail(result), now));
+        sagaSteps.save(new SagaStep.Screen.FlaggedTooLate(transferId, now, result.score(), result.reasons()));
         outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, FailureReason.VERIFICATION_EXPIRED, now));
         recordReleasePending(transferId);
         return FlagOutcome.EXPIRED;
@@ -165,21 +151,8 @@ class SagaTransitionWriter {
         if (updated == 0) {
             return false;
         }
-        sagaSteps.save(new SagaStep(
-                transferId,
-                SagaStepName.CONFIRM,
-                SagaStepOutcome.OK,
-                "{\"verification\":\"SENDER_CONFIRMED\"}",
-                clock.instant()));
+        sagaSteps.save(new SagaStep.Confirm.Confirmed(transferId, clock.instant()));
         return true;
-    }
-
-    private String fraudDetail(FraudResult result) {
-        Map<String, Object> detail = new LinkedHashMap<>();
-        detail.put("decision", result.decision().name());
-        detail.put("score", result.score());
-        detail.put("reasons", result.reasons());
-        return jsonMapper.writeValueAsString(detail);
     }
 
     @Transactional
@@ -188,7 +161,7 @@ class SagaTransitionWriter {
         if (updated == 0) {
             return false;
         }
-        sagaSteps.save(new SagaStep(transferId, SagaStepName.POST, SagaStepOutcome.OK, null, clock.instant()));
+        sagaSteps.save(new SagaStep.Post.Posted(transferId, clock.instant()));
         outbox.save(new OutgoingTransferEvent.TransferPosted(transfer, clock.instant()));
         return true;
     }
@@ -201,37 +174,39 @@ class SagaTransitionWriter {
         if (updated == 0) {
             return false;
         }
-        sagaSteps.save(new SagaStep(transferId, SagaStepName.RESERVE, SagaStepOutcome.FAILED, null, clock.instant()));
+        sagaSteps.save(new SagaStep.Reserve.Rejected(transferId, clock.instant(), null));
         outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, failureReason, clock.instant()));
         return true;
     }
 
-    /** {@code failureReason} names the refused step; the ledger's answer goes into
-     * the step detail. */
+    /** The ledger's answer is kept with the step. */
     @Transactional
-    boolean tryApplyRejected(
+    boolean tryApplyReservationRejected(
             UUID transferId,
             Transfer transfer,
             TransferStatus fromStatus,
-            SagaStepName step,
             FailureReason failureReason,
             LedgerRejectedException rejection) {
-        return tryFailOnRejection(transferId, transfer, fromStatus, step, failureReason, rejection);
-    }
-
-    /** Same as {@link #tryApplyRejected}, plus the pending release of the reservation
-     * the transfer holds, so a crash after this transaction cannot lose it. */
-    @Transactional
-    boolean tryApplyRejectedAndRelease(
-            UUID transferId,
-            Transfer transfer,
-            TransferStatus fromStatus,
-            SagaStepName step,
-            FailureReason failureReason,
-            LedgerRejectedException rejection) {
-        if (!tryFailOnRejection(transferId, transfer, fromStatus, step, failureReason, rejection)) {
+        if (!tryFail(transferId, transfer, fromStatus, failureReason)) {
             return false;
         }
+        sagaSteps.save(new SagaStep.Reserve.Rejected(transferId, clock.instant(), rejectionOf(rejection)));
+        return true;
+    }
+
+    /** Same as {@link #tryApplyReservationRejected} for the posting, plus the pending release of the
+     * reservation the transfer holds, so a crash after this transaction cannot lose it. */
+    @Transactional
+    boolean tryApplyPostingRejected(
+            UUID transferId,
+            Transfer transfer,
+            TransferStatus fromStatus,
+            FailureReason failureReason,
+            LedgerRejectedException rejection) {
+        if (!tryFail(transferId, transfer, fromStatus, failureReason)) {
+            return false;
+        }
+        sagaSteps.save(new SagaStep.Post.Rejected(transferId, clock.instant(), rejectionOf(rejection)));
         recordReleasePending(transferId);
         return true;
     }
@@ -250,36 +225,19 @@ class SagaTransitionWriter {
 
     @Transactional
     void recordReleased(UUID transferId) {
-        sagaSteps.save(
-                new SagaStep(transferId, SagaStepName.RELEASE, SagaStepOutcome.COMPENSATED, null, clock.instant()));
+        sagaSteps.save(new SagaStep.Release.Released(transferId, clock.instant()));
         transfers.setReleasePending(transferId, false);
     }
 
     @Transactional
     void recordReleaseRefused(UUID transferId, LedgerRejectedException rejection) {
-        sagaSteps.save(new SagaStep(
-                transferId, SagaStepName.RELEASE, SagaStepOutcome.FAILED, rejectionDetail(rejection), clock.instant()));
+        sagaSteps.save(new SagaStep.Release.Rejected(transferId, clock.instant(), rejectionOf(rejection)));
         transfers.setReleasePending(transferId, false);
     }
 
     private void recordReleasePending(UUID transferId) {
-        sagaSteps.save(new SagaStep(transferId, SagaStepName.RELEASE, SagaStepOutcome.RETRY, null, clock.instant()));
+        sagaSteps.save(new SagaStep.Release.Pending(transferId, clock.instant()));
         transfers.setReleasePending(transferId, true);
-    }
-
-    private boolean tryFailOnRejection(
-            UUID transferId,
-            Transfer transfer,
-            TransferStatus fromStatus,
-            SagaStepName step,
-            FailureReason failureReason,
-            LedgerRejectedException rejection) {
-        if (!tryFail(transferId, transfer, fromStatus, failureReason)) {
-            return false;
-        }
-        sagaSteps.save(
-                new SagaStep(transferId, step, SagaStepOutcome.FAILED, rejectionDetail(rejection), clock.instant()));
-        return true;
     }
 
     /** The compare-and-set to {@code FAILED} and its {@code TransferFailed} event.
@@ -294,10 +252,7 @@ class SagaTransitionWriter {
         return true;
     }
 
-    private String rejectionDetail(LedgerRejectedException rejection) {
-        Map<String, String> detail = new LinkedHashMap<>();
-        detail.put("ledgerStatus", rejection.ledgerStatus());
-        detail.put("message", rejection.getMessage());
-        return jsonMapper.writeValueAsString(detail);
+    private static SagaStep.Rejection rejectionOf(LedgerRejectedException rejection) {
+        return new SagaStep.Rejection(rejection.ledgerStatus(), rejection.getMessage());
     }
 }

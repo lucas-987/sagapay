@@ -9,8 +9,6 @@ import dev.treyer.sagapay.orchestrator.application.port.out.TransferPort;
 import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepName;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepOutcome;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferNotBlockedException;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
@@ -85,13 +83,12 @@ class SagaServiceConfirmTest {
 
     private void blockedTransferOpenFor(long seconds) {
         when(sagaSteps.findByTransferId(TRANSFER_ID))
-                .thenReturn(List.of(new SagaStep(
+                .thenReturn(List.of(new SagaStep.Confirm.Opened(
                         TRANSFER_ID,
-                        SagaStepName.CONFIRM,
-                        SagaStepOutcome.RETRY,
-                        null,
+                        Instant.now(),
                         Instant.now().plusSeconds(seconds),
-                        Instant.now())));
+                        new BigDecimal("0.9000"),
+                        List.of("VELOCITY"))));
     }
 
     @Test
@@ -193,34 +190,12 @@ class SagaServiceConfirmTest {
         Instant now = Instant.now();
         when(sagaSteps.findByTransferId(TRANSFER_ID))
                 .thenReturn(List.of(
-                        new SagaStep(TRANSFER_ID, SagaStepName.RESERVE, SagaStepOutcome.OK, null, Instant.now()),
-                        new SagaStep(
-                                TRANSFER_ID,
-                                SagaStepName.SCREEN,
-                                SagaStepOutcome.RETRY,
-                                null,
-                                now.minusSeconds(600),
-                                Instant.now()),
-                        new SagaStep(
-                                TRANSFER_ID,
-                                SagaStepName.CONFIRM,
-                                SagaStepOutcome.RETRY,
-                                null,
-                                now.plusSeconds(60),
-                                Instant.now()),
-                        new SagaStep(
-                                TRANSFER_ID,
-                                SagaStepName.CONFIRM,
-                                SagaStepOutcome.OK,
-                                "{\"verification\":\"SENDER_CONFIRMED\"}",
-                                Instant.now()),
-                        new SagaStep(
-                                TRANSFER_ID,
-                                SagaStepName.RELEASE,
-                                SagaStepOutcome.RETRY,
-                                null,
-                                now.minusSeconds(10),
-                                Instant.now())));
+                        new SagaStep.Reserve.Reserved(TRANSFER_ID, Instant.now()),
+                        new SagaStep.Screen.Opened(TRANSFER_ID, Instant.now(), now.minusSeconds(600)),
+                        new SagaStep.Confirm.Opened(
+                                TRANSFER_ID, Instant.now(), now.plusSeconds(60), new BigDecimal("0.9000"), List.of()),
+                        new SagaStep.Confirm.Confirmed(TRANSFER_ID, Instant.now()),
+                        new SagaStep.Release.Pending(TRANSFER_ID, Instant.now())));
         when(writer.tryApplyConfirmed(eq(TRANSFER_ID), any(Instant.class))).thenReturn(true);
 
         Transfer confirmed = service.confirmTransfer(TRANSFER_ID, SENDER_ID, CODE);

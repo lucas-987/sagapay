@@ -10,8 +10,6 @@ import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepName;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepOutcome;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,7 +17,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -54,7 +51,6 @@ class SagaTransitionWriterFlagTest {
             sagaSteps,
             outbox,
             processedEvents,
-            new JsonMapper(),
             Clock.fixed(NOW, ZoneOffset.UTC),
             new SagaSettings(5000, 10000, WINDOW_MS, MARGIN_MS, 100, 100));
 
@@ -83,6 +79,10 @@ class SagaTransitionWriterFlagTest {
         when(transfers.findById(transferId)).thenReturn(Optional.of(transfer));
     }
 
+    private SagaStep.Confirm.Opened savedConfirmation() {
+        return (SagaStep.Confirm.Opened) savedSteps(1).get(0);
+    }
+
     private List<SagaStep> savedSteps(int count) {
         ArgumentCaptor<SagaStep> saved = ArgumentCaptor.forClass(SagaStep.class);
         verify(sagaSteps, times(count)).save(saved.capture());
@@ -96,8 +96,8 @@ class SagaTransitionWriterFlagTest {
         writer.tryApplyFlagged(flagged);
 
         assertThat(savedSteps(1))
-                .extracting(SagaStep::getStep, SagaStep::getOutcome)
-                .containsExactly(org.assertj.core.groups.Tuple.tuple(SagaStepName.CONFIRM, SagaStepOutcome.RETRY));
+                .containsExactly(
+                        new SagaStep.Confirm.Opened(transferId, NOW, NOW.plusMillis(WINDOW_MS), SCORE, REASONS));
     }
 
     @Test
@@ -106,7 +106,7 @@ class SagaTransitionWriterFlagTest {
 
         assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED);
 
-        assertThat(savedSteps(1).get(0).getDeadline()).isEqualTo(NOW.plusMillis(WINDOW_MS));
+        assertThat(savedConfirmation().deadline()).isEqualTo(NOW.plusMillis(WINDOW_MS));
     }
 
     @Test
@@ -115,7 +115,7 @@ class SagaTransitionWriterFlagTest {
 
         assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED);
 
-        assertThat(savedSteps(1).get(0).getDeadline()).isEqualTo(NOW.plusMillis(WINDOW_MS));
+        assertThat(savedConfirmation().deadline()).isEqualTo(NOW.plusMillis(WINDOW_MS));
     }
 
     @Test
@@ -127,7 +127,7 @@ class SagaTransitionWriterFlagTest {
 
         assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED_SHORTENED);
 
-        assertThat(savedSteps(1).get(0).getDeadline()).isEqualTo(expiresAt.minusMillis(MARGIN_MS));
+        assertThat(savedConfirmation().deadline()).isEqualTo(expiresAt.minusMillis(MARGIN_MS));
     }
 
     /** The writer at a clock reading {@code now}, which the stubs of {@link #setUp} do not cover. */
@@ -138,7 +138,6 @@ class SagaTransitionWriterFlagTest {
                 sagaSteps,
                 outbox,
                 processedEvents,
-                new JsonMapper(),
                 Clock.fixed(now, ZoneOffset.UTC),
                 new SagaSettings(5000, 10000, WINDOW_MS, MARGIN_MS, 100, 100));
     }
@@ -159,7 +158,7 @@ class SagaTransitionWriterFlagTest {
         assertThat(writerAt(now).tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED);
 
         Instant expected = NOW.plusMillis(WINDOW_MS).plusNanos(123_456_000);
-        assertThat(savedSteps(1).get(0).getDeadline()).isEqualTo(expected);
+        assertThat(savedConfirmation().deadline()).isEqualTo(expected);
         assertThat(savedBlockedDeadline()).isEqualTo(expected);
     }
 
@@ -171,7 +170,7 @@ class SagaTransitionWriterFlagTest {
         assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED_SHORTENED);
 
         Instant expected = NOW.plusSeconds(55);
-        assertThat(savedSteps(1).get(0).getDeadline()).isEqualTo(expected);
+        assertThat(savedConfirmation().deadline()).isEqualTo(expected);
         assertThat(savedBlockedDeadline()).isEqualTo(expected);
     }
 
@@ -186,7 +185,7 @@ class SagaTransitionWriterFlagTest {
         assertThat(writerAt(now).tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED);
 
         assertThat(windowEnd).isEqualTo(NOW.plusMillis(WINDOW_MS).plusNanos(1_900));
-        assertThat(savedSteps(1).get(0).getDeadline())
+        assertThat(savedConfirmation().deadline())
                 .isEqualTo(NOW.plusMillis(WINDOW_MS).plusNanos(1_000));
     }
 
@@ -204,10 +203,9 @@ class SagaTransitionWriterFlagTest {
                 .save(new OutgoingTransferEvent.TransferFailed(
                         transfers.findById(transferId).orElseThrow(), FailureReason.VERIFICATION_EXPIRED, NOW));
         assertThat(savedSteps(2))
-                .extracting(SagaStep::getStep, SagaStep::getOutcome)
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple(SagaStepName.SCREEN, SagaStepOutcome.FAILED),
-                        org.assertj.core.groups.Tuple.tuple(SagaStepName.RELEASE, SagaStepOutcome.RETRY));
+                        new SagaStep.Screen.FlaggedTooLate(transferId, NOW, SCORE, REASONS),
+                        new SagaStep.Release.Pending(transferId, NOW));
     }
 
     @Test

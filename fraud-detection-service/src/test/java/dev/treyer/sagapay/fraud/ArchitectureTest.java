@@ -33,7 +33,9 @@ class ArchitectureTest {
                     "org.springframework.data..",
                     "org.springframework.web..",
                     "org.springframework.kafka..",
-                    "jakarta.servlet..");
+                    "jakarta.servlet..",
+                    "tools.jackson..",
+                    "com.fasterxml.jackson..");
 
     @ArchTest
     static final ArchRule inboundAdaptersDoNotCallOutboundAdapters = noClasses()

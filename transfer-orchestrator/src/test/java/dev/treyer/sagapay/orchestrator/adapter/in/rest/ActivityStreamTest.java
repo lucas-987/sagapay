@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -150,6 +151,54 @@ class ActivityStreamTest {
                             party == Party.SENDER
                                     ? ActivityStreamSupport.dataWithDeadline(transfer, sender, recipient, DEADLINE)
                                     : data(transfer, sender, recipient)));
+        }
+    }
+
+    static Stream<Arguments> framesAsWritten() {
+        return Stream.of(
+                Arguments.argumentSet("a posted transfer", "TransferPosted.v1", Party.SENDER, null, ""),
+                Arguments.argumentSet(
+                        "a blocked transfer, to its sender",
+                        "TransferBlocked.v1",
+                        Party.SENDER,
+                        null,
+                        ",\"confirmationDeadline\":\"" + DEADLINE + "\""),
+                Arguments.argumentSet(
+                        "a blocked transfer, to its recipient", "TransferBlocked.v1", Party.RECIPIENT, null, ""),
+                Arguments.argumentSet(
+                        "a failed transfer, to its sender",
+                        "TransferFailed.v1",
+                        Party.SENDER,
+                        "INSUFFICIENT_FUNDS",
+                        ",\"cause\":\"INSUFFICIENT_FUNDS\""),
+                Arguments.argumentSet(
+                        "a failed transfer, to its recipient",
+                        "TransferFailed.v1",
+                        Party.RECIPIENT,
+                        "INSUFFICIENT_FUNDS",
+                        ""));
+    }
+
+    @ParameterizedTest
+    @MethodSource("framesAsWritten")
+    @DisplayName("The data of a frame is written with the fields in the order of its contract")
+    void theDataOfAFrameIsWrittenInTheOrderOfItsContract(String type, Party party, String reason, String ownField)
+            throws Exception {
+        UUID sender = UUID.randomUUID();
+        UUID recipient = UUID.randomUUID();
+        UUID transfer = UUID.randomUUID();
+        try (ActivityStreamSupport.Stream stream = open(of(party, sender, recipient))) {
+            if (type.equals("TransferBlocked.v1")) {
+                ActivityStreamSupport.publishBlocked(kafka, UUID.randomUUID(), transfer, sender, recipient, DEADLINE);
+            } else {
+                publish(kafka, UUID.randomUUID(), type, transfer, sender, recipient, reason);
+            }
+            stream.take(1);
+
+            assertThat(stream.dataLines())
+                    .containsExactly("{\"transferId\":\"" + transfer + "\",\"senderId\":\"" + sender
+                            + "\",\"recipientId\":\"" + recipient
+                            + "\",\"amount\":\"80.0000\",\"currency\":\"EUR\"" + ownField + "}");
         }
     }
 

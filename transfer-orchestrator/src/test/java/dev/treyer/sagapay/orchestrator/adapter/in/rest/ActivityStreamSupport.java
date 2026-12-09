@@ -130,6 +130,7 @@ public final class ActivityStreamSupport {
     public static final class Stream implements AutoCloseable {
 
         private final BlockingQueue<Event> events = new LinkedBlockingQueue<>();
+        private final List<String> dataLines = new java.util.concurrent.CopyOnWriteArrayList<>();
         private final HttpResponse<java.util.stream.Stream<String>> response;
         private final Thread reader;
         private volatile boolean ended;
@@ -168,6 +169,7 @@ public final class ActivityStreamSupport {
                 for (String line : (Iterable<String>) lines::iterator) {
                     if (line.isEmpty()) {
                         if (name != null) {
+                            dataLines.add(data);
                             events.add(new Event(id, name, JSON.readValue(data, Map.class)));
                         }
                         id = null;
@@ -200,6 +202,11 @@ public final class ActivityStreamSupport {
                 taken.add(event);
             }
             return taken;
+        }
+
+        /** The {@code data} lines of the events read so far, as the server wrote them. */
+        public List<String> dataLines() {
+            return List.copyOf(dataLines);
         }
 
         @Override

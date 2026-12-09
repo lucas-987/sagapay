@@ -104,7 +104,7 @@ class TransferBlockedOutboxTest {
 
     private Instant openScreenDeadline(UUID transferId) {
         return jdbc.queryForObject(
-                        "select deadline from saga_steps where transfer_id = ? and step = 'SCREEN' and outcome = 'RETRY' order by id desc limit 1",
+                        "select deadline from saga_steps where transfer_id = ? and step = 'CONFIRM' and outcome = 'RETRY'",
                         java.sql.Timestamp.class,
                         transferId)
                 .toInstant();

@@ -267,7 +267,7 @@ class SagaServiceTest {
         assertThat(reloaded.getReservationId()).isEqualTo(reservationId);
         assertThat(reloaded.getFraudScore()).isEqualByComparingTo("0.9000");
         assertThat(reloaded.getFraudReasons()).containsExactly("VELOCITY", "NEW_RECIPIENT");
-        assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN RETRY");
+        assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY");
         SagaStep blockStep = sagaStepRepository.findByTransferIdOrderByAtAscIdAsc(transfer.getId()).stream()
                 .filter(step -> step.getDetail() != null)
                 .findFirst()
@@ -313,7 +313,7 @@ class SagaServiceTest {
         sagaService.applyFraudResult(result);
         sagaService.applyFraudResult(result);
 
-        assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN RETRY");
+        assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY");
         assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getStatus())
                 .isEqualTo(TransferStatus.BLOCKED);
     }
@@ -330,7 +330,7 @@ class SagaServiceTest {
         Transfer reloaded = transferRepository.findById(transfer.getId()).orElseThrow();
         assertThat(reloaded.getStatus()).isEqualTo(TransferStatus.BLOCKED);
         assertThat(reloaded.getFraudScore()).isEqualByComparingTo("0.9000");
-        assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN RETRY");
+        assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY");
         assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
         assertThat(processedEventCount(laterEventId)).isEqualTo(1);
     }
@@ -587,28 +587,28 @@ class SagaServiceTest {
         assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated");
     }
 
-    /** Reserved, then the deadline of its open SCREEN step moved {@code offsetSeconds} from now. */
+    /** Reserved, then the deadline of its screening wait moved {@code offsetSeconds} from now. */
     private Transfer screeningTransferWithDeadline(UUID reservationId, long offsetSeconds) {
         fakeLedgerPort.willReserve(
                 new ReservationResult.Ok(reservationId, Instant.now().plusSeconds(300)));
         Transfer transfer = initiate(UUID.randomUUID());
         sagaService.advance(transfer.getId());
-        moveLatestScreenDeadline(transfer.getId(), offsetSeconds);
+        moveOpenWaitDeadline(transfer.getId(), "SCREEN", offsetSeconds);
         return transfer;
     }
 
     private Transfer blockedTransferWithDeadline(UUID reservationId, long offsetSeconds) {
         Transfer transfer = screeningTransferWithDeadline(reservationId, 3600);
         sagaService.applyFraudResult(flagged(transfer.getId(), UUID.randomUUID()));
-        moveLatestScreenDeadline(transfer.getId(), offsetSeconds);
+        moveOpenWaitDeadline(transfer.getId(), "CONFIRM", offsetSeconds);
         return transfer;
     }
 
-    private void moveLatestScreenDeadline(UUID transferId, long offsetSeconds) {
+    private void moveOpenWaitDeadline(UUID transferId, String step, long offsetSeconds) {
         jdbcTemplate.update("""
                 update saga_steps set deadline = now() + make_interval(secs => ?)
-                where id = (select max(id) from saga_steps where transfer_id = ? and step = 'SCREEN')
-                """, offsetSeconds, transferId);
+                where transfer_id = ? and step = ? and outcome = 'RETRY'
+                """, offsetSeconds, transferId, step);
     }
 
     private Transfer reload(Transfer transfer) {
@@ -655,7 +655,7 @@ class SagaServiceTest {
         assertThat(failedEventReasonFor(transfer.getId())).isEqualTo("VERIFICATION_EXPIRED");
         assertThat(fakeLedgerPort.releaseCalls()).containsExactly(reservationId);
         assertThat(stepsFor(transfer.getId()))
-                .containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN RETRY", "RELEASE RETRY", "RELEASE COMPENSATED");
+                .containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY", "RELEASE RETRY", "RELEASE COMPENSATED");
     }
 
     @Test
@@ -671,7 +671,7 @@ class SagaServiceTest {
         assertThat(reload(screening).getStatus()).isEqualTo(TransferStatus.SCREENING);
         assertThat(reload(blocked).getStatus()).isEqualTo(TransferStatus.BLOCKED);
         assertThat(stepsFor(screening.getId())).containsExactly("RESERVE OK", "SCREEN RETRY");
-        assertThat(stepsFor(blocked.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN RETRY");
+        assertThat(stepsFor(blocked.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY");
         assertThat(eventTypesFor(screening.getId())).doesNotContain("TransferFailed");
         assertThat(eventTypesFor(blocked.getId())).doesNotContain("TransferFailed");
         assertThat(fakeLedgerPort.releaseCalls()).isEmpty();
@@ -782,11 +782,10 @@ class SagaServiceTest {
 
     private static final String VERIFICATION_CODE = "test-verification-code";
 
-    private Instant latestScreenDeadline(UUID transferId) {
+    private Instant confirmationDeadline(UUID transferId) {
         return jdbcTemplate
                 .queryForObject(
-                        "select deadline from saga_steps where id = (select max(id) from saga_steps"
-                                + " where transfer_id = ? and step = 'SCREEN')",
+                        "select deadline from saga_steps where transfer_id = ? and step = 'CONFIRM' and outcome = 'RETRY'",
                         java.sql.Timestamp.class,
                         transferId)
                 .toInstant();
@@ -801,7 +800,7 @@ class SagaServiceTest {
 
     @AfterEach
     void reopenWindowsClosedByTheTest() {
-        windowsClosedByTheTest.forEach(id -> moveLatestScreenDeadline(id, 3600));
+        windowsClosedByTheTest.forEach(id -> moveOpenWaitDeadline(id, "CONFIRM", 3600));
         windowsClosedByTheTest.clear();
     }
 
@@ -842,7 +841,7 @@ class SagaServiceTest {
         assertThat(confirmed.getStatus()).isEqualTo(TransferStatus.CLEARED);
         assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
         assertThat(stepsFor(transfer.getId()))
-                .containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN RETRY", "SCREEN OK");
+                .containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY", "CONFIRM OK");
 
         sagaService.postCleared(transfer.getId());
 
@@ -852,7 +851,7 @@ class SagaServiceTest {
         assertThat(fakeLedgerPort.postTransferCallCount()).isEqualTo(1);
         assertThat(fakeLedgerPort.releaseCalls()).isEmpty();
         assertThat(stepsFor(transfer.getId()))
-                .containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN RETRY", "SCREEN OK", "POST OK");
+                .containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY", "CONFIRM OK", "POST OK");
         assertThat(eventTypesFor(transfer.getId()))
                 .containsExactly("TransferInitiated", "FundsReserved", "TransferBlocked", "TransferPosted");
     }
@@ -864,7 +863,7 @@ class SagaServiceTest {
         sagaService.confirmTransfer(transfer.getId(), transfer.getSenderId(), VERIFICATION_CODE);
 
         assertThat(sagaStepRepository.findByTransferIdOrderByAtAscIdAsc(transfer.getId()))
-                .filteredOn(step -> step.getStep() == SagaStepName.SCREEN && step.getOutcome() == SagaStepOutcome.OK)
+                .filteredOn(step -> step.getStep() == SagaStepName.CONFIRM && step.getOutcome() == SagaStepOutcome.OK)
                 .singleElement()
                 .satisfies(step ->
                         assertThat(jsonMapper.readTree(step.getDetail())).isEqualTo(jsonMapper.readTree("""
@@ -885,15 +884,15 @@ class SagaServiceTest {
     @DisplayName("A wrong code leaves the transfer blocked and its window unchanged")
     void wrongCodeLeavesTheTransferBlockedAndItsWindowUnchanged() {
         Transfer transfer = blockedTransferWithDeadline(UUID.randomUUID(), 3600);
-        Instant deadline = latestScreenDeadline(transfer.getId());
+        Instant deadline = confirmationDeadline(transfer.getId());
 
         assertThatThrownBy(() -> sagaService.confirmTransfer(transfer.getId(), transfer.getSenderId(), "000000"))
                 .isInstanceOf(InvalidVerificationCodeException.class)
                 .hasMessage("wrong verification code for transfer " + transfer.getId());
 
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.BLOCKED);
-        assertThat(latestScreenDeadline(transfer.getId())).isEqualTo(deadline);
-        assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN RETRY");
+        assertThat(confirmationDeadline(transfer.getId())).isEqualTo(deadline);
+        assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY");
         assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
         assertThat(fakeLedgerPort.releaseCalls()).isEmpty();
     }
@@ -1007,7 +1006,7 @@ class SagaServiceTest {
         assertThat(sagaService
                         .getTransfer(transfer.getId(), transfer.getSenderId())
                         .confirmationDeadline())
-                .isEqualTo(latestScreenDeadline(transfer.getId()));
+                .isEqualTo(confirmationDeadline(transfer.getId()));
     }
 
     @Test
@@ -1057,7 +1056,7 @@ class SagaServiceTest {
 
         assertThat(confirmed).isFalse();
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.BLOCKED);
-        assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN RETRY");
+        assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY");
     }
 
     @Test

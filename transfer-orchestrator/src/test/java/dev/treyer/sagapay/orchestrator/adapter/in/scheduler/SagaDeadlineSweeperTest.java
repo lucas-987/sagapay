@@ -67,13 +67,24 @@ class SagaDeadlineSweeperTest {
                 status,
                 UUID.randomUUID());
         for (long offset : screenDeadlineOffsetsSeconds) {
-            jdbcTemplate.update(
-                    "insert into saga_steps (transfer_id, step, outcome, deadline)"
-                            + " values (?, 'SCREEN', 'RETRY', now() + make_interval(secs => ?))",
-                    id,
-                    offset);
+            insertOpenWait(id, "SCREEN", offset);
         }
         return id;
+    }
+
+    private UUID blockedTransfer(long screeningOffsetSeconds, long confirmationOffsetSeconds) {
+        UUID id = waitingTransfer("BLOCKED", screeningOffsetSeconds);
+        insertOpenWait(id, "CONFIRM", confirmationOffsetSeconds);
+        return id;
+    }
+
+    private void insertOpenWait(UUID transferId, String step, long offsetSeconds) {
+        jdbcTemplate.update(
+                "insert into saga_steps (transfer_id, step, outcome, deadline)"
+                        + " values (?, ?, 'RETRY', now() + make_interval(secs => ?))",
+                transferId,
+                step,
+                offsetSeconds);
     }
 
     private String statusOf(UUID transferId) {
@@ -99,7 +110,7 @@ class SagaDeadlineSweeperTest {
     @Test
     void sweepFailsOverdueTransfersOfBothWaitingStatusesAndReleasesEachReservationOnce() {
         UUID screening = waitingTransfer("SCREENING", -1);
-        UUID blocked = waitingTransfer("BLOCKED", -60, -1);
+        UUID blocked = blockedTransfer(-60, -1);
 
         sweeper.sweep();
         sweeper.sweep();
@@ -117,7 +128,7 @@ class SagaDeadlineSweeperTest {
     @Test
     void sweepLeavesTransfersBeforeTheirDeadlineAlone() {
         UUID screening = waitingTransfer("SCREENING", 3600);
-        UUID blocked = waitingTransfer("BLOCKED", -60, 3600);
+        UUID blocked = blockedTransfer(-60, 3600);
 
         sweeper.sweep();
 

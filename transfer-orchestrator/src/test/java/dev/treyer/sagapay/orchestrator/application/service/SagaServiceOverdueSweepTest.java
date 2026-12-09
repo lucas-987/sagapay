@@ -71,8 +71,7 @@ class SagaServiceOverdueSweepTest {
                 "EUR",
                 null,
                 Instant.now());
-        when(transfers.findOverdue(eq(TransferStatus.SCREENING), any(), anyInt()))
-                .thenReturn(List.of(overdue));
+        when(transfers.findOverdueScreenings(any(), anyInt())).thenReturn(List.of(overdue));
         when(writer.tryApplyTimedOut(
                         overdue.getId(), overdue, TransferStatus.SCREENING, FailureReason.SCREENING_TIMEOUT))
                 .thenReturn(false);
@@ -87,8 +86,7 @@ class SagaServiceOverdueSweepTest {
     void aTransferThatCannotBeFailedDoesNotStopTheSweepOfTheOthers() {
         Transfer broken = transfer();
         Transfer healthy = transfer();
-        when(transfers.findOverdue(eq(TransferStatus.SCREENING), any(), anyInt()))
-                .thenReturn(List.of(broken, healthy));
+        when(transfers.findOverdueScreenings(any(), anyInt())).thenReturn(List.of(broken, healthy));
         when(writer.tryApplyTimedOut(broken.getId(), broken, TransferStatus.SCREENING, FailureReason.SCREENING_TIMEOUT))
                 .thenThrow(new IllegalStateException("outbox payload cannot be written"));
         when(writer.tryApplyTimedOut(
@@ -103,11 +101,11 @@ class SagaServiceOverdueSweepTest {
     }
 
     @Test
-    void eachWaitingStatusIsQueriedWithTheBatchLimitOf100() {
+    void eachKindOfWaitIsQueriedWithTheBatchLimitOf100() {
         service.sweepOverdueTransfers();
 
-        verify(transfers).findOverdue(eq(TransferStatus.SCREENING), any(Instant.class), eq(100));
-        verify(transfers).findOverdue(eq(TransferStatus.BLOCKED), any(Instant.class), eq(100));
+        verify(transfers).findOverdueScreenings(any(Instant.class), eq(100));
+        verify(transfers).findOverdueConfirmations(any(Instant.class), eq(100));
         verifyNoMoreInteractions(transfers);
     }
 
@@ -115,10 +113,10 @@ class SagaServiceOverdueSweepTest {
     void anUnavailableLedgerLeavesTheBlockedTransferForTheNextSweep() {
         Transfer screening = transfer();
         Transfer blocked = transfer();
-        when(transfers.findOverdue(eq(TransferStatus.SCREENING), any(), anyInt()))
+        when(transfers.findOverdueScreenings(any(), anyInt()))
                 .thenReturn(List.of(screening))
                 .thenReturn(List.of());
-        when(transfers.findOverdue(eq(TransferStatus.BLOCKED), any(), anyInt())).thenReturn(List.of(blocked));
+        when(transfers.findOverdueConfirmations(any(), anyInt())).thenReturn(List.of(blocked));
         when(writer.tryApplyTimedOut(
                         screening.getId(), screening, TransferStatus.SCREENING, FailureReason.SCREENING_TIMEOUT))
                 .thenReturn(true);
@@ -147,8 +145,7 @@ class SagaServiceOverdueSweepTest {
     void aReleaseThatFailsUnexpectedlyDoesNotStopTheSweepOfTheOthers() {
         Transfer broken = transfer();
         Transfer healthy = transfer();
-        when(transfers.findOverdue(eq(TransferStatus.SCREENING), any(), anyInt()))
-                .thenReturn(List.of(broken, healthy));
+        when(transfers.findOverdueScreenings(any(), anyInt())).thenReturn(List.of(broken, healthy));
         when(writer.tryApplyTimedOut(broken.getId(), broken, TransferStatus.SCREENING, FailureReason.SCREENING_TIMEOUT))
                 .thenReturn(true);
         when(writer.tryApplyTimedOut(

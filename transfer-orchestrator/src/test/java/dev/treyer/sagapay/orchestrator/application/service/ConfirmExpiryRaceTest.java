@@ -159,7 +159,7 @@ class ConfirmExpiryRaceTest {
     private void setOpenWindowDeadline(UUID transferId, Instant deadline) {
         jdbcTemplate.update("""
                 update saga_steps set deadline = ?
-                where id = (select max(id) from saga_steps where transfer_id = ? and step = 'SCREEN')
+                where transfer_id = ? and step = 'CONFIRM' and outcome = 'RETRY'
                 """, Timestamp.from(deadline), transferId);
     }
 

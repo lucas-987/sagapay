@@ -124,8 +124,7 @@ class ConfirmationDeadlineDeliveryTest {
             assertThat(Instant.parse((String) detail(sender, transferId).get("confirmationDeadline")))
                     .isEqualTo(expected);
             assertThat(jdbc.queryForObject(
-                                    "select deadline from saga_steps where transfer_id = ? and step = 'SCREEN'"
-                                            + " order by id desc limit 1",
+                                    "select deadline from saga_steps where transfer_id = ? and step = 'CONFIRM'",
                                     Timestamp.class,
                                     transferId)
                             .toInstant())

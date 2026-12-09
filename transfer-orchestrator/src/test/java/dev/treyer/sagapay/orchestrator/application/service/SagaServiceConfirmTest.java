@@ -87,7 +87,7 @@ class SagaServiceConfirmTest {
         when(sagaSteps.findByTransferId(TRANSFER_ID))
                 .thenReturn(List.of(new SagaStep(
                         TRANSFER_ID,
-                        SagaStepName.SCREEN,
+                        SagaStepName.CONFIRM,
                         SagaStepOutcome.RETRY,
                         null,
                         Instant.now().plusSeconds(seconds),
@@ -187,7 +187,7 @@ class SagaServiceConfirmTest {
     }
 
     @Test
-    void theWindowIsTheLatestRetryScreenStepWhateverOtherStepsFollowIt() {
+    void theWindowIsTheConfirmStepWhateverOtherStepsSurroundIt() {
         Transfer blocked = blockedTransfer();
         when(transfers.findById(TRANSFER_ID)).thenReturn(Optional.of(blocked));
         Instant now = Instant.now();
@@ -203,14 +203,14 @@ class SagaServiceConfirmTest {
                                 Instant.now()),
                         new SagaStep(
                                 TRANSFER_ID,
-                                SagaStepName.SCREEN,
+                                SagaStepName.CONFIRM,
                                 SagaStepOutcome.RETRY,
                                 null,
                                 now.plusSeconds(60),
                                 Instant.now()),
                         new SagaStep(
                                 TRANSFER_ID,
-                                SagaStepName.SCREEN,
+                                SagaStepName.CONFIRM,
                                 SagaStepOutcome.OK,
                                 "{\"verification\":\"SENDER_CONFIRMED\"}",
                                 Instant.now()),

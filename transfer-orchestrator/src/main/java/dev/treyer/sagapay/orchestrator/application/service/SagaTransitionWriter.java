@@ -139,7 +139,7 @@ class SagaTransitionWriter {
             return FlagOutcome.SKIPPED;
         }
         sagaSteps.save(new SagaStep(
-                result.transferId(), SagaStepName.SCREEN, SagaStepOutcome.RETRY, fraudDetail(result), deadline, now));
+                result.transferId(), SagaStepName.CONFIRM, SagaStepOutcome.RETRY, fraudDetail(result), deadline, now));
         outbox.save(new OutgoingTransferEvent.TransferBlocked(transfer, deadline, now));
         return deadline.equals(windowEnd) ? FlagOutcome.BLOCKED : FlagOutcome.BLOCKED_SHORTENED;
     }
@@ -156,7 +156,7 @@ class SagaTransitionWriter {
         return FlagOutcome.EXPIRED;
     }
 
-    /** The sender's verification closes the open SCREEN step, so the transfer is cleared on its
+    /** The sender's verification closes the open CONFIRM step, so the transfer is cleared on its
      * existing reservation and the ledger is not called here.
      * @return true when this call moved the transfer to {@code CLEARED}. */
     @Transactional
@@ -167,7 +167,7 @@ class SagaTransitionWriter {
         }
         sagaSteps.save(new SagaStep(
                 transferId,
-                SagaStepName.SCREEN,
+                SagaStepName.CONFIRM,
                 SagaStepOutcome.OK,
                 "{\"verification\":\"SENDER_CONFIRMED\"}",
                 clock.instant()));

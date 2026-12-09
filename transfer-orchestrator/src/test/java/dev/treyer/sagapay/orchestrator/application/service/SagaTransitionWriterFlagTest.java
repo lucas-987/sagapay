@@ -90,6 +90,17 @@ class SagaTransitionWriterFlagTest {
     }
 
     @Test
+    void aBlockedTransferOpensItsConfirmationWaitUnderTheConfirmStep() {
+        screening(NOW.plusMillis(WINDOW_MS + MARGIN_MS + 1));
+
+        writer.tryApplyFlagged(flagged);
+
+        assertThat(savedSteps(1))
+                .extracting(SagaStep::getStep, SagaStep::getOutcome)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(SagaStepName.CONFIRM, SagaStepOutcome.RETRY));
+    }
+
+    @Test
     void aReservationOutlastingTheWindowLeavesItWhole() {
         screening(NOW.plusMillis(WINDOW_MS + MARGIN_MS + 1));
 

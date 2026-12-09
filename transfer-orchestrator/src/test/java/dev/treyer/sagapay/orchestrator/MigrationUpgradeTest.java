@@ -18,12 +18,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MigrationUpgradeTest {
 
     @Container
-    private static final PostgreSQLContainer POSTGRES =
-            new PostgreSQLContainer(DockerImageName.parse("postgres:latest"));
+    private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:latest"));
 
     private Flyway flyway(String target) {
         return Flyway.configure()
-                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
                 .placeholders(Map.of(
                         "orchestratorAppUsername", "orchestrator_app",
                         "orchestratorAppPassword", "secret"))
@@ -35,7 +34,7 @@ class MigrationUpgradeTest {
     void upgradingADatabaseHoldingEarlierRowsKeepsThemAndAddsTheNewObjects() {
         flyway("4").migrate();
         JdbcTemplate jdbc = new JdbcTemplate(
-                new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+                new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
         UUID transferId = UUID.randomUUID();
         jdbc.update(
                 """
@@ -98,6 +97,47 @@ class MigrationUpgradeTest {
                 .isEqualTo("text");
         assertThat(jdbc.queryForObject("select count(*) from pg_type where typname = 'transfer_status'", Integer.class))
                 .isZero();
+    }
+
+    @Test
+    void upgradingMovesTheConfirmationWaitAndItsAnswerToTheConfirmStep() {
+        flyway("12").migrate();
+        JdbcTemplate jdbc = new JdbcTemplate(
+                new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
+        UUID confirmed = insertFailedTransfer(jdbc);
+        insertStep(jdbc, confirmed, "RESERVE", "OK", null, null);
+        insertStep(jdbc, confirmed, "SCREEN", "RETRY", "2026-11-07T10:00:05Z", null);
+        insertStep(jdbc, confirmed, "SCREEN", "RETRY", "2026-11-07T10:02:00Z", "{\"decision\":\"FLAGGED\"}");
+        insertStep(jdbc, confirmed, "SCREEN", "OK", null, "{\"verification\":\"SENDER_CONFIRMED\"}");
+        UUID cleared = insertFailedTransfer(jdbc);
+        insertStep(jdbc, cleared, "SCREEN", "RETRY", "2026-11-07T10:00:05Z", null);
+        insertStep(jdbc, cleared, "SCREEN", "OK", null, "{\"decision\":\"CLEARED\"}");
+
+        flyway("latest").migrate();
+
+        assertThat(jdbc.queryForList(
+                        "select step || '/' || outcome || '/' || coalesce(to_char(deadline at time zone 'UTC',"
+                                + " 'HH24:MI:SS'), '-') from saga_steps where transfer_id = ? order by id",
+                        String.class,
+                        confirmed))
+                .containsExactly("RESERVE/OK/-", "SCREEN/RETRY/10:00:05", "CONFIRM/RETRY/10:02:00", "CONFIRM/OK/-");
+        assertThat(jdbc.queryForList(
+                        "select step || '/' || outcome from saga_steps where transfer_id = ? order by id",
+                        String.class,
+                        cleared))
+                .containsExactly("SCREEN/RETRY", "SCREEN/OK");
+    }
+
+    private static void insertStep(
+            JdbcTemplate jdbc, UUID transferId, String step, String outcome, String deadline, String detail) {
+        jdbc.update(
+                "insert into saga_steps (transfer_id, step, outcome, deadline, detail)"
+                        + " values (?, ?, ?, cast(? as timestamptz), cast(? as jsonb))",
+                transferId,
+                step,
+                outcome,
+                deadline,
+                detail);
     }
 
     private static void insertOutboxRow(JdbcTemplate jdbc, UUID id, String payload) {

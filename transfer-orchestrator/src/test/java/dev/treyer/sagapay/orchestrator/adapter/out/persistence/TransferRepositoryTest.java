@@ -252,26 +252,45 @@ class TransferRepositoryTest {
     private UUID transferWithScreenDeadlines(TransferStatus status, Instant... screenRetryDeadlines) {
         UUID id = transferWith(status, Instant.now());
         for (Instant deadline : screenRetryDeadlines) {
-            jdbcTemplate.update(
-                    "insert into saga_steps (transfer_id, step, outcome, deadline) values (?, 'SCREEN', 'RETRY', ?)",
-                    id,
-                    java.sql.Timestamp.from(deadline));
+            insertOpenWait(id, "SCREEN", deadline);
         }
         return id;
     }
 
+    private UUID blockedTransfer(Instant screeningDeadline, Instant confirmationDeadline) {
+        UUID id = transferWith(TransferStatus.BLOCKED, Instant.now());
+        insertOpenWait(id, "SCREEN", screeningDeadline);
+        insertOpenWait(id, "CONFIRM", confirmationDeadline);
+        return id;
+    }
+
+    private UUID transferWithConfirmationDeadlines(TransferStatus status, Instant... confirmRetryDeadlines) {
+        UUID id = transferWith(status, Instant.now());
+        for (Instant deadline : confirmRetryDeadlines) {
+            insertOpenWait(id, "CONFIRM", deadline);
+        }
+        return id;
+    }
+
+    private void insertOpenWait(UUID transferId, String step, Instant deadline) {
+        jdbcTemplate.update(
+                "insert into saga_steps (transfer_id, step, outcome, deadline) values (?, ?, 'RETRY', ?)",
+                transferId,
+                step,
+                java.sql.Timestamp.from(deadline));
+    }
+
     @Test
-    void findOverdueReturnsExactlyTheTransfersInThatStatusWhoseLatestScreenDeadlineIsPast() {
+    void findOverdueReturnsExactlyTheTransfersInThatStatusWhoseScreeningDeadlineIsPast() {
         Instant now = Instant.now();
         Instant past = now.minus(5, ChronoUnit.SECONDS);
         Instant future = now.plus(5, ChronoUnit.SECONDS);
         UUID screeningOverdue = transferWithScreenDeadlines(TransferStatus.SCREENING, past);
         transferWithScreenDeadlines(TransferStatus.SCREENING, future);
         transferWithScreenDeadlines(TransferStatus.SCREENING);
-        transferWithScreenDeadlines(TransferStatus.BLOCKED, past, past);
+        blockedTransfer(past, past);
         transferWithScreenDeadlines(TransferStatus.CLEARED, past);
-        // The confirmation window of a blocked transfer replaces its screening deadline.
-        transferWithScreenDeadlines(TransferStatus.BLOCKED, past, future);
+        blockedTransfer(past, future);
 
         List<Transfer> found = transfers.findOverdue(TransferStatus.SCREENING.name(), now, 10, "SCREEN", "RETRY");
 
@@ -282,12 +301,24 @@ class TransferRepositoryTest {
     void findOverdueReturnsABlockedTransferWhoseConfirmationWindowIsPast() {
         Instant now = Instant.now();
         Instant past = now.minus(5, ChronoUnit.SECONDS);
-        UUID blockedOverdue = transferWithScreenDeadlines(TransferStatus.BLOCKED, now.plus(1, ChronoUnit.HOURS), past);
+        UUID blockedOverdue = blockedTransfer(now.plus(1, ChronoUnit.HOURS), past);
         transferWithScreenDeadlines(TransferStatus.SCREENING, past);
+        blockedTransfer(past, now.plus(1, ChronoUnit.HOURS));
 
-        List<Transfer> found = transfers.findOverdue(TransferStatus.BLOCKED.name(), now, 10, "SCREEN", "RETRY");
+        List<Transfer> found = transfers.findOverdue(TransferStatus.BLOCKED.name(), now, 10, "CONFIRM", "RETRY");
 
         assertThat(found).extracting(Transfer::getId).containsExactly(blockedOverdue);
+    }
+
+    @Test
+    void findOverdueFindsAConfirmationPastItsDeadlineWhenALaterScreenRowExists() {
+        Instant now = Instant.now();
+        UUID id = blockedTransfer(now.plus(1, ChronoUnit.HOURS), now.minus(5, ChronoUnit.SECONDS));
+        jdbcTemplate.update("insert into saga_steps (transfer_id, step, outcome) values (?, 'SCREEN', 'OK')", id);
+
+        List<Transfer> found = transfers.findOverdue(TransferStatus.BLOCKED.name(), now, 10, "CONFIRM", "RETRY");
+
+        assertThat(found).extracting(Transfer::getId).containsExactly(id);
     }
 
     @ParameterizedTest
@@ -328,21 +359,21 @@ class TransferRepositoryTest {
     void transitionBlockedToClearedHoldsWhileTheDeadlineIsNotPast(
             long deadlineOffsetMillis, int updated, TransferStatus expected) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
-        UUID id = transferWithScreenDeadlines(TransferStatus.BLOCKED, now.plusMillis(deadlineOffsetMillis));
+        UUID id = transferWithConfirmationDeadlines(TransferStatus.BLOCKED, now.plusMillis(deadlineOffsetMillis));
 
-        assertThat(transfers.transitionBlockedToCleared(id, now, "SCREEN", "RETRY"))
+        assertThat(transfers.transitionBlockedToCleared(id, now, "CONFIRM", "RETRY"))
                 .isEqualTo(updated);
 
         assertThat(statusOf(id)).isEqualTo(expected);
     }
 
     @Test
-    void transitionBlockedToClearedFollowsTheLatestScreenDeadline() {
+    void transitionBlockedToClearedFollowsTheConfirmationDeadlineWhateverRowsCameAfter() {
         Instant now = Instant.now();
-        UUID id = transferWithScreenDeadlines(
-                TransferStatus.BLOCKED, now.minus(1, ChronoUnit.HOURS), now.plus(1, ChronoUnit.HOURS));
+        UUID id = blockedTransfer(now.minus(1, ChronoUnit.HOURS), now.plus(1, ChronoUnit.HOURS));
+        jdbcTemplate.update("insert into saga_steps (transfer_id, step, outcome) values (?, 'SCREEN', 'OK')", id);
 
-        assertThat(transfers.transitionBlockedToCleared(id, now, "SCREEN", "RETRY"))
+        assertThat(transfers.transitionBlockedToCleared(id, now, "CONFIRM", "RETRY"))
                 .isEqualTo(1);
     }
 
@@ -353,9 +384,9 @@ class TransferRepositoryTest {
             mode = EnumSource.Mode.EXCLUDE)
     void transitionBlockedToClearedLeavesAnyOtherStatusAlone(TransferStatus status) {
         Instant now = Instant.now();
-        UUID id = transferWithScreenDeadlines(status, now.plus(1, ChronoUnit.HOURS));
+        UUID id = transferWithConfirmationDeadlines(status, now.plus(1, ChronoUnit.HOURS));
 
-        assertThat(transfers.transitionBlockedToCleared(id, now, "SCREEN", "RETRY"))
+        assertThat(transfers.transitionBlockedToCleared(id, now, "CONFIRM", "RETRY"))
                 .isZero();
 
         assertThat(statusOf(id)).isEqualTo(status);
@@ -363,19 +394,19 @@ class TransferRepositoryTest {
 
     @Test
     void transitionBlockedToClearedLeavesATransferWithoutAnOpenWindowAlone() {
-        UUID id = transferWithScreenDeadlines(TransferStatus.BLOCKED);
+        UUID id = transferWithConfirmationDeadlines(TransferStatus.BLOCKED);
 
-        assertThat(transfers.transitionBlockedToCleared(id, Instant.now(), "SCREEN", "RETRY"))
+        assertThat(transfers.transitionBlockedToCleared(id, Instant.now(), "CONFIRM", "RETRY"))
                 .isZero();
     }
 
     @Test
     void aTransferAlreadyLoadedIsReadAsClearedAfterTheTransition() {
         Instant now = Instant.now();
-        UUID id = transferWithScreenDeadlines(TransferStatus.BLOCKED, now.plus(1, ChronoUnit.HOURS));
+        UUID id = transferWithConfirmationDeadlines(TransferStatus.BLOCKED, now.plus(1, ChronoUnit.HOURS));
         assertThat(transfers.findById(id).orElseThrow().getStatus()).isEqualTo(TransferStatus.BLOCKED);
 
-        transfers.transitionBlockedToCleared(id, now, "SCREEN", "RETRY");
+        transfers.transitionBlockedToCleared(id, now, "CONFIRM", "RETRY");
 
         assertThat(transfers.findById(id).orElseThrow().getStatus()).isEqualTo(TransferStatus.CLEARED);
     }

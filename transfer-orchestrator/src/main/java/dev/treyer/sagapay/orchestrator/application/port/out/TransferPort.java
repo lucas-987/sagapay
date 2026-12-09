@@ -35,9 +35,13 @@ public interface TransferPort {
      * {@code cutoff}: at most {@code limit}, in the same order. */
     List<Transfer> findFailedWithPendingRelease(Instant cutoff, int limit);
 
-    /** At most {@code limit} transfers in {@code status} whose latest open SCREEN step has a
-     * deadline before {@code now}, the oldest deadline first, then by id. */
-    List<Transfer> findOverdue(TransferStatus status, Instant now, int limit);
+    /** At most {@code limit} transfers in screening whose screening deadline is before {@code now},
+     * the oldest deadline first, then by id. */
+    List<Transfer> findOverdueScreenings(Instant now, int limit);
+
+    /** At most {@code limit} blocked transfers whose confirmation deadline is before {@code now}, the
+     * oldest deadline first, then by id. */
+    List<Transfer> findOverdueConfirmations(Instant now, int limit);
 
     /** Newest first, strictly after {@code (afterCreatedAt, afterId)} when given. */
     List<Transfer> findPageForUser(

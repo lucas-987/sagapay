@@ -45,14 +45,12 @@ public interface TransferRepository extends JpaRepository<Transfer, UUID> {
             @Param("afterId") UUID afterId,
             Pageable pageable);
 
-    /** The latest open SCREEN step decides, by id: a blocked transfer keeps its
-     * screening deadline step, then gets the confirmation window's. Oldest deadline
-     * first, then by id, so the order is the same on every call. */
+    /** The deadline is the one of the transfer's open wait of the given step: at most one, since a
+     * transfer waits once for each kind of answer. Oldest deadline first, then by id, so the order
+     * is the same on every call. */
     @Query(nativeQuery = true, value = """
             select t.* from transfers t
-            join lateral (select s.deadline from saga_steps s
-                          where s.transfer_id = t.id and s.step = :screenStep and s.outcome = :openOutcome
-                          order by s.id desc limit 1) d on true
+            join saga_steps d on d.transfer_id = t.id and d.step = :step and d.outcome = :openOutcome
             where t.status = :status
               and d.deadline < :now
             order by d.deadline, t.id
@@ -62,7 +60,7 @@ public interface TransferRepository extends JpaRepository<Transfer, UUID> {
             @Param("status") String status,
             @Param("now") Instant now,
             @Param("limit") int limit,
-            @Param("screenStep") String screenStep,
+            @Param("step") String step,
             @Param("openOutcome") String openOutcome);
 
     /** @return 0 when a replay already created the transfer. Unlike a caught
@@ -150,7 +148,7 @@ public interface TransferRepository extends JpaRepository<Transfer, UUID> {
             @Param("toStatus") TransferStatus toStatus,
             @Param("failureReason") FailureReason failureReason);
 
-    /** The latest open SCREEN step holds the confirmation deadline. Clearing the persistence
+    /** The open CONFIRM step holds the confirmation deadline. Clearing the persistence
      * context makes the next read of the transfer see the new status, also inside an
      * open-session-in-view request that already loaded it. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
@@ -158,13 +156,12 @@ public interface TransferRepository extends JpaRepository<Transfer, UUID> {
             update transfers t set status = 'CLEARED', updated_at = now()
             where t.id = :id and t.status = 'BLOCKED'
               and (select s.deadline from saga_steps s
-                   where s.transfer_id = t.id and s.step = :screenStep and s.outcome = :openOutcome
-                   order by s.id desc limit 1) >= :now
+                   where s.transfer_id = t.id and s.step = :step and s.outcome = :openOutcome) >= :now
             """)
     int transitionBlockedToCleared(
             @Param("id") UUID id,
             @Param("now") Instant now,
-            @Param("screenStep") String screenStep,
+            @Param("step") String step,
             @Param("openOutcome") String openOutcome);
 
     // Not a transition: updatedAt stays the moment the transfer entered its status.

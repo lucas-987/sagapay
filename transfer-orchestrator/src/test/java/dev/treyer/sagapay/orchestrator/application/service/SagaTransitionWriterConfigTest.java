@@ -119,7 +119,7 @@ class SagaTransitionWriterConfigTest {
 
                     ArgumentCaptor<SagaStep> saved = ArgumentCaptor.forClass(SagaStep.class);
                     verify(sagaSteps).save(saved.capture());
-                    assertThat(saved.getValue().getStep()).isEqualTo(SagaStepName.SCREEN);
+                    assertThat(saved.getValue().getStep()).isEqualTo(SagaStepName.CONFIRM);
                     assertThat(saved.getValue().getDeadline())
                             .isBetween(before.plusMillis(2500), after.plusMillis(2500));
                 });

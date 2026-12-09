@@ -257,7 +257,7 @@ components:
       type: object
       properties:
         at: { type: string, format: date-time }
-        step: { type: string, examples: [RESERVE, SCREEN, POST, RELEASE, REVERSE] }
+        step: { type: string, examples: [RESERVE, SCREEN, CONFIRM, POST, RELEASE, REVERSE] }
         outcome: { type: string, examples: [OK, RETRY, FAILED, COMPENSATED] }
     TransferDetail:
       allOf:

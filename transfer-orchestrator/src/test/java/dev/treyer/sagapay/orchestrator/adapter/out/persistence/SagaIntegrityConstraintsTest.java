@@ -41,8 +41,11 @@ class SagaIntegrityConstraintsTest {
     }
 
     private void insertStep(String step, String outcome) {
-        jdbc.update(
-                "insert into saga_steps (transfer_id, step, outcome) values (?, ?, ?)", newTransfer(), step, outcome);
+        insertStep(newTransfer(), step, outcome);
+    }
+
+    private void insertStep(UUID transferId, String step, String outcome) {
+        jdbc.update("insert into saga_steps (transfer_id, step, outcome) values (?, ?, ?)", transferId, step, outcome);
     }
 
     private void setFailureReason(String reason) {
@@ -65,6 +68,43 @@ class SagaIntegrityConstraintsTest {
     @EnumSource(FailureReason.class)
     void everyFailureReasonIsAccepted(FailureReason reason) {
         assertThatCode(() -> setFailureReason(reason.name())).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = SagaStepName.class,
+            names = {"SCREEN", "CONFIRM", "RELEASE"})
+    void aSecondOpenWaitOfTheSameKindIsRefused(SagaStepName step) {
+        UUID transferId = newTransfer();
+        insertStep(transferId, step.name(), "RETRY");
+
+        assertThatThrownBy(() -> insertStep(transferId, step.name(), "RETRY"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .rootCause()
+                .hasMessageContaining("uq_saga_steps_open_wait");
+    }
+
+    @Test
+    void anOpenWaitIsAllowedAfterTheSameStepSucceeded() {
+        UUID transferId = newTransfer();
+        insertStep(transferId, "SCREEN", "OK");
+
+        assertThatCode(() -> insertStep(transferId, "SCREEN", "RETRY")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void openWaitsOfDifferentKindsCoexist() {
+        UUID transferId = newTransfer();
+        insertStep(transferId, "SCREEN", "RETRY");
+
+        assertThatCode(() -> insertStep(transferId, "CONFIRM", "RETRY")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void theSameOpenWaitIsAllowedOnAnotherTransfer() {
+        insertStep(newTransfer(), "CONFIRM", "RETRY");
+
+        assertThatCode(() -> insertStep(newTransfer(), "CONFIRM", "RETRY")).doesNotThrowAnyException();
     }
 
     @Test

@@ -70,13 +70,10 @@ public class SagaService
 
     private static final Logger log = LoggerFactory.getLogger(SagaService.class);
 
-    private record Deadline(TransferStatus waitingStatus, FailureReason failureReason) {}
+    private record Deadline(
+            TransferStatus waitingStatus, FailureReason failureReason, Supplier<List<Transfer>> overdue) {}
 
     private record Reprise(Supplier<List<Transfer>> stuck, Consumer<Transfer> resume) {}
-
-    private static final List<Deadline> DEADLINES = List.of(
-            new Deadline(TransferStatus.SCREENING, FailureReason.SCREENING_TIMEOUT),
-            new Deadline(TransferStatus.BLOCKED, FailureReason.VERIFICATION_EXPIRED));
 
     private final TransferPort transfers;
     private final SagaStepPort sagaSteps;
@@ -326,10 +323,19 @@ public class SagaService
     @Override
     public int sweepOverdueTransfers() {
         Instant now = clock.instant();
+        List<Deadline> deadlines = List.of(
+                new Deadline(
+                        TransferStatus.SCREENING,
+                        FailureReason.SCREENING_TIMEOUT,
+                        () -> transfers.findOverdueScreenings(now, overdueBatchSize)),
+                new Deadline(
+                        TransferStatus.BLOCKED,
+                        FailureReason.VERIFICATION_EXPIRED,
+                        () -> transfers.findOverdueConfirmations(now, overdueBatchSize)));
         int ended = 0;
         try {
-            for (Deadline deadline : DEADLINES) {
-                for (Transfer transfer : transfers.findOverdue(deadline.waitingStatus(), now, overdueBatchSize)) {
+            for (Deadline deadline : deadlines) {
+                for (Transfer transfer : deadline.overdue().get()) {
                     try {
                         if (!writer.tryApplyTimedOut(
                                 transfer.getId(), transfer, deadline.waitingStatus(), deadline.failureReason())) {
@@ -468,11 +474,11 @@ public class SagaService
                 .isBefore(clock.instant());
     }
 
-    /** The latest open SCREEN step of a blocked transfer holds the confirmation deadline. */
+    /** The open CONFIRM step of a blocked transfer holds the confirmation deadline. */
     private static Instant openConfirmationDeadline(Transfer transfer, List<SagaStep> steps) {
         return steps.stream()
-                .filter(step -> step.getStep() == SagaStepName.SCREEN && step.getOutcome() == SagaStepOutcome.RETRY)
-                .reduce((first, second) -> second)
+                .filter(step -> step.getStep() == SagaStepName.CONFIRM && step.getOutcome() == SagaStepOutcome.RETRY)
+                .findFirst()
                 .map(SagaStep::getDeadline)
                 .orElseThrow(() -> new IllegalStateException(
                         "blocked transfer " + transfer.getId() + " has no open confirmation window"));

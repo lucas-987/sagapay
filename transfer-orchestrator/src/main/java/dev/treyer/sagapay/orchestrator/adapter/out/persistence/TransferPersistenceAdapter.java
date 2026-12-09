@@ -61,9 +61,15 @@ class TransferPersistenceAdapter implements TransferPort {
     }
 
     @Override
-    public List<Transfer> findOverdue(TransferStatus status, Instant now, int limit) {
+    public List<Transfer> findOverdueScreenings(Instant now, int limit) {
         return repository.findOverdue(
-                status.name(), now, limit, SagaStepName.SCREEN.name(), SagaStepOutcome.RETRY.name());
+                TransferStatus.SCREENING.name(), now, limit, SagaStepName.SCREEN.name(), SagaStepOutcome.RETRY.name());
+    }
+
+    @Override
+    public List<Transfer> findOverdueConfirmations(Instant now, int limit) {
+        return repository.findOverdue(
+                TransferStatus.BLOCKED.name(), now, limit, SagaStepName.CONFIRM.name(), SagaStepOutcome.RETRY.name());
     }
 
     @Override
@@ -111,7 +117,8 @@ class TransferPersistenceAdapter implements TransferPort {
 
     @Override
     public int transitionBlockedToCleared(UUID id, Instant now) {
-        return repository.transitionBlockedToCleared(id, now, SagaStepName.SCREEN.name(), SagaStepOutcome.RETRY.name());
+        return repository.transitionBlockedToCleared(
+                id, now, SagaStepName.CONFIRM.name(), SagaStepOutcome.RETRY.name());
     }
 
     @Override

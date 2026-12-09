@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
+import dev.treyer.sagapay.activity.model.TransferPostedData;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -165,12 +166,12 @@ class BufferedSseSinkTest {
         sink.push(event);
 
         await().atMost(PATIENCE).until(() -> emitter.sent.size() == 1);
+        // The emitter records each part as text: the data part is the generated model, as its toString.
         assertThat(emitter.sent.get(0))
-                .startsWith("id:" + event.eventId() + "\nevent:transfer.posted\ndata:")
-                .contains("transferId=" + event.transferId())
-                .contains("amount=80.0000")
-                .contains("currency=EUR")
-                .doesNotContain("cause");
+                .isEqualTo("id:" + event.eventId() + "\nevent:transfer.posted\ndata:"
+                        + new TransferPostedData(
+                                event.transferId(), event.senderId(), event.recipientId(), "80.0000", "EUR")
+                        + "\n\n");
     }
 
     @ParameterizedTest

@@ -145,25 +145,26 @@ class ActivityStreamContractTest {
     }
 
     @Test
-    void noGeneratorExecutionReadsTheStreamDocument() throws Exception {
+    void theStreamDocumentGeneratesModelsOnly() throws Exception {
         Document pom = DocumentBuilderFactory.newInstance()
                 .newDocumentBuilder()
                 .parse(Path.of(System.getProperty("user.dir"), "pom.xml").toFile());
-        List<String> inputSpecs = new ArrayList<>();
-        NodeList plugins = pom.getElementsByTagName("plugin");
-        for (int i = 0; i < plugins.getLength(); i++) {
-            Element plugin = (Element) plugins.item(i);
-            if (!"openapi-generator-maven-plugin".equals(text(plugin, "artifactId"))) {
-                continue;
-            }
-            NodeList specs = plugin.getElementsByTagName("inputSpec");
-            for (int j = 0; j < specs.getLength(); j++) {
-                inputSpecs.add(specs.item(j).getTextContent().trim());
+        Map<String, String> generateApisBySpec = new LinkedHashMap<>();
+        NodeList executions = pom.getElementsByTagName("execution");
+        for (int i = 0; i < executions.getLength(); i++) {
+            Element execution = (Element) executions.item(i);
+            String inputSpec = text(execution, "inputSpec");
+            if (inputSpec != null) {
+                generateApisBySpec.put(inputSpec, String.valueOf(text(execution, "generateApis")));
             }
         }
 
-        assertThat(inputSpecs)
-                .isEqualTo(List.of("${project.basedir}/src/main/resources/openapi/transfer-service.openapi.yaml"));
+        assertThat(generateApisBySpec)
+                .isEqualTo(Map.of(
+                        "${project.basedir}/src/main/resources/openapi/transfer-service.openapi.yaml",
+                        "null",
+                        "${project.basedir}/src/main/resources/openapi/activity-stream.openapi.yaml",
+                        "false"));
     }
 
     private static String text(Element parent, String child) {

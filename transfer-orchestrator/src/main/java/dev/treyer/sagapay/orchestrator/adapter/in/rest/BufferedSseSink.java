@@ -4,12 +4,9 @@ import dev.treyer.sagapay.orchestrator.application.port.in.OpenActivityStreamUse
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.MediaType;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -51,7 +48,7 @@ final class BufferedSseSink implements OpenActivityStreamUseCase.Sink {
 
     @Override
     public void push(TransferEvent event) {
-        enqueue(frameOf(event));
+        enqueue(ActivityStreamFrameFactory.sseEventFromTransferEvent(event));
     }
 
     /** Called at a fixed interval once {@link #startHeartbeat} has run. */
@@ -125,29 +122,5 @@ final class BufferedSseSink implements OpenActivityStreamUseCase.Sink {
         if (task != null) {
             task.cancel(false);
         }
-    }
-
-    /** Written as {@code activity-stream.openapi.yaml} has it. */
-    private static SseEmitter.SseEventBuilder frameOf(TransferEvent event) {
-        return SseEmitter.event()
-                .id(event.eventId().toString())
-                .name(ActivityStreamEventName.of(event.outcome()).wireName())
-                .data(dataOf(event), MediaType.APPLICATION_JSON);
-    }
-
-    private static Map<String, Object> dataOf(TransferEvent event) {
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("transferId", event.transferId().toString());
-        data.put("senderId", event.senderId().toString());
-        data.put("recipientId", event.recipientId().toString());
-        data.put("amount", event.amount().toPlainString());
-        data.put("currency", event.currency());
-        if (event.reason() != null) {
-            data.put("cause", event.reason().name());
-        }
-        if (event.confirmationDeadline() != null) {
-            data.put("confirmationDeadline", event.confirmationDeadline().toString());
-        }
-        return data;
     }
 }

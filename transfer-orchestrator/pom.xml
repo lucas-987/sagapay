@@ -204,6 +204,7 @@
 					<excludes>
 						<exclude>dev/treyer/sagapay/transfer/api/**</exclude>
 						<exclude>dev/treyer/sagapay/transfer/model/**</exclude>
+						<exclude>dev/treyer/sagapay/activity/model/**</exclude>
 					</excludes>
 				</configuration>
 			</plugin>
@@ -232,6 +233,36 @@
 								<documentationProvider>none</documentationProvider>
 								<annotationLibrary>none</annotationLibrary>
 								<openApiNullable>false</openApiNullable>
+							</configOptions>
+						</configuration>
+					</execution>
+					<!-- Models only: the stream's endpoint stays written by hand (ADR 0031). Instants stay
+					     Instant, so that a deadline is written as the outbox writes it, and an absent field
+					     is left out as the contract has it. -->
+					<execution>
+						<id>activity-stream-models</id>
+						<goals>
+							<goal>generate</goal>
+						</goals>
+						<configuration>
+							<inputSpec>${project.basedir}/src/main/resources/openapi/activity-stream.openapi.yaml</inputSpec>
+							<output>${project.build.directory}/generated-sources/openapi-activity-stream</output>
+							<generatorName>spring</generatorName>
+							<modelPackage>dev.treyer.sagapay.activity.model</modelPackage>
+							<generateApis>false</generateApis>
+							<generateSupportingFiles>false</generateSupportingFiles>
+							<typeMappings>
+								<typeMapping>DateTime=Instant</typeMapping>
+							</typeMappings>
+							<importMappings>
+								<importMapping>Instant=java.time.Instant</importMapping>
+							</importMappings>
+							<configOptions>
+								<useSpringBoot3>true</useSpringBoot3>
+								<documentationProvider>none</documentationProvider>
+								<annotationLibrary>none</annotationLibrary>
+								<openApiNullable>false</openApiNullable>
+								<additionalModelTypeAnnotations>@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)</additionalModelTypeAnnotations>
 							</configOptions>
 						</configuration>
 					</execution>

@@ -5,11 +5,11 @@ info:
   description: >-
     Server-sent events pushed to a signed-in user about the transfers they send or receive.
     Served by the transfer orchestrator, exposed via api-gateway under `/v1`. The document is
-    hand-written and no code is generated from it. No event carries a balance (the client
-    reads `GET /v1/wallet` again after `transfer.posted` and `transfer.failed`), and none
-    carries the fraud decision, score or reasons. The stream replays nothing: it declares no
-    `Last-Event-ID` header. Every error is a problem document (RFC 9457) whose code is
-    narrowed to the codes its status carries.
+    hand-written; the models of its events are generated from it, the endpoint is not. No
+    event carries a balance (the client reads `GET /v1/wallet` again after `transfer.posted`
+    and `transfer.failed`), and none carries the fraud decision, score or reasons. The
+    stream replays nothing: it declares no `Last-Event-ID` header. Every error is a problem
+    document (RFC 9457) whose code is narrowed to the codes its status carries.
 servers:
   - url: https://api.sagapay.treyer.dev
 security:
@@ -83,7 +83,7 @@ components:
       description: The transfer is settled.
       required: [event, id, data]
       properties:
-        event: { const: transfer.posted }
+        event: { type: string, const: transfer.posted }
         id: { $ref: '#/components/schemas/EventId' }
         data: { $ref: '#/components/schemas/TransferPostedData' }
     TransferBlockedEvent:
@@ -91,7 +91,7 @@ components:
       description: The transfer is held and waits for the sender's confirmation.
       required: [event, id, data]
       properties:
-        event: { const: transfer.blocked }
+        event: { type: string, const: transfer.blocked }
         id: { $ref: '#/components/schemas/EventId' }
         data: { $ref: '#/components/schemas/TransferBlockedData' }
     TransferFailedEvent:
@@ -99,7 +99,7 @@ components:
       description: The transfer is refused or abandoned.
       required: [event, id, data]
       properties:
-        event: { const: transfer.failed }
+        event: { type: string, const: transfer.failed }
         id: { $ref: '#/components/schemas/EventId' }
         data: { $ref: '#/components/schemas/TransferFailedData' }
     EventId:

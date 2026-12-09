@@ -10,7 +10,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.io.IOException;
 import java.util.UUID;
 
-/** Its contract, {@code activity-stream.openapi.yaml}, is written by hand: nothing is generated. */
+/** Written by hand (ADR 0031): only the frames of {@code activity-stream.openapi.yaml} are generated. */
 @RestController
 public class ActivityStreamController {
 

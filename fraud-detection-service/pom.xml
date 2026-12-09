@@ -147,6 +147,24 @@
 			<artifactId>archunit-junit5</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<!-- Validates the outgoing events against their AsyncAPI schemas. -->
+		<dependency>
+			<groupId>com.networknt</groupId>
+			<artifactId>json-schema-validator</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!-- For events.asyncapi.yaml only: the gRPC libraries its stubs need stay off the classpath. -->
+		<dependency>
+			<groupId>dev.treyer.sagapay</groupId>
+			<artifactId>contracts</artifactId>
+			<scope>test</scope>
+			<exclusions>
+				<exclusion>
+					<groupId>*</groupId>
+					<artifactId>*</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
 		<dependency>
 			<groupId>org.testcontainers</groupId>
 			<artifactId>testcontainers-kafka</artifactId>

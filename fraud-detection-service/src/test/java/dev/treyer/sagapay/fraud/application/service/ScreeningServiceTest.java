@@ -7,20 +7,21 @@ import ch.qos.logback.core.read.ListAppender;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.fraud.application.port.out.FraudCasePort;
 import dev.treyer.sagapay.fraud.application.port.out.OutboxPort;
+import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent;
+import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent.TransferCleared;
+import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent.TransferFlagged;
 import dev.treyer.sagapay.fraud.application.port.out.ProcessedEventPort;
 import dev.treyer.sagapay.fraud.application.port.out.SenderHistoryPort;
 import dev.treyer.sagapay.fraud.domain.FraudCase;
 import dev.treyer.sagapay.fraud.domain.FraudRule;
 import dev.treyer.sagapay.fraud.domain.FraudRuleSettings;
 import dev.treyer.sagapay.fraud.domain.FraudScorer;
-import dev.treyer.sagapay.fraud.domain.OutboxMessage;
 import dev.treyer.sagapay.fraud.domain.ReservedTransfer;
 import dev.treyer.sagapay.fraud.domain.SenderActivity;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -47,7 +48,7 @@ class ScreeningServiceTest {
 
     private final List<String> calls = new ArrayList<>();
     private final List<FraudCase> openedCases = new ArrayList<>();
-    private final List<OutboxMessage> savedMessages = new ArrayList<>();
+    private final List<OutgoingFraudResultEvent> savedResults = new ArrayList<>();
     private SenderActivity history = new SenderActivity(1, Set.of(KNOWN_RECIPIENT));
     private boolean alreadyProcessed;
     private RuntimeException outboxFailure;
@@ -84,12 +85,12 @@ class ScreeningServiceTest {
         calls.add("case.open");
         openedCases.add(fraudCase);
     };
-    private final OutboxPort outboxPort = message -> {
-        calls.add("outbox.save " + message.eventType());
+    private final OutboxPort outboxPort = result -> {
+        calls.add("outbox.save " + result.getClass().getSimpleName());
         if (outboxFailure != null) {
             throw outboxFailure;
         }
-        savedMessages.add(message);
+        savedResults.add(result);
     };
 
     private final ScreeningService service = new ScreeningService(
@@ -103,12 +104,7 @@ class ScreeningServiceTest {
                     new BigDecimal("100"),
                     new BigDecimal("0.70"),
                     "rules-v1")),
-            new DecisionWriter(
-                    processedPort,
-                    casePort,
-                    outboxPort,
-                    JsonMapper.builder().build(),
-                    Clock.fixed(NOW, ZoneOffset.UTC)));
+            new DecisionWriter(processedPort, casePort, outboxPort, Clock.fixed(NOW, ZoneOffset.UTC)));
 
     private static ReservedTransfer reserved(UUID recipient, String amount) {
         return new ReservedTransfer(EVENT_ID, TRANSFER, SENDER, recipient, Money.of(amount, "EUR"));
@@ -168,15 +164,9 @@ class ScreeningServiceTest {
         service.screen(reserved(KNOWN_RECIPIENT, "20.00"));
 
         assertThat(openedCases).isEmpty();
-        assertThat(savedMessages).hasSize(1);
-        OutboxMessage message = savedMessages.getFirst();
-        assertThat(message.aggregateType()).isEqualTo("Transfer");
-        assertThat(message.aggregateId()).isEqualTo(TRANSFER);
-        assertThat(message.eventType()).isEqualTo("TransferCleared");
-        assertThat(message.payload())
-                .isEqualTo("{\"transferId\":\"" + TRANSFER + "\",\"senderId\":\"" + SENDER
-                        + "\",\"decision\":\"CLEARED\",\"score\":0,\"reasons\":[],\"modelVersion\":\"rules-v1\","
-                        + "\"ts\":\"2026-03-01T10:15:30Z\"}");
+        assertThat(savedResults)
+                .containsExactly(
+                        new TransferCleared(TRANSFER, SENDER, new BigDecimal("0"), List.of(), "rules-v1", NOW));
     }
 
     @Test
@@ -199,14 +189,14 @@ class ScreeningServiceTest {
     void aFlaggedTransferPublishesAFlaggedResult() {
         service.screen(reserved(NEW_RECIPIENT, "500.00"));
 
-        assertThat(savedMessages).hasSize(1);
-        OutboxMessage message = savedMessages.getFirst();
-        assertThat(message.eventType()).isEqualTo("TransferFlagged");
-        assertThat(message.payload())
-                .isEqualTo("{\"transferId\":\"" + TRANSFER + "\",\"senderId\":\"" + SENDER
-                        + "\",\"decision\":\"FLAGGED\",\"score\":0.70,"
-                        + "\"reasons\":[\"NEW_RECIPIENT\",\"AMOUNT_ROUND\"],\"modelVersion\":\"rules-v1\","
-                        + "\"ts\":\"2026-03-01T10:15:30Z\"}");
+        assertThat(savedResults)
+                .containsExactly(new TransferFlagged(
+                        TRANSFER,
+                        SENDER,
+                        new BigDecimal("0.70"),
+                        List.of(FraudRule.NEW_RECIPIENT, FraudRule.AMOUNT_ROUND),
+                        "rules-v1",
+                        NOW));
     }
 
     @Test
@@ -215,10 +205,9 @@ class ScreeningServiceTest {
 
         service.screen(reserved(KNOWN_RECIPIENT, "20.00"));
 
-        assertThat(savedMessages.getFirst().payload())
-                .isEqualTo("{\"transferId\":\"" + TRANSFER + "\",\"senderId\":\"" + SENDER
-                        + "\",\"decision\":\"CLEARED\",\"score\":0.40,\"reasons\":[\"VELOCITY\"],"
-                        + "\"modelVersion\":\"rules-v1\",\"ts\":\"2026-03-01T10:15:30Z\"}");
+        assertThat(savedResults)
+                .containsExactly(new TransferCleared(
+                        TRANSFER, SENDER, new BigDecimal("0.40"), List.of(FraudRule.VELOCITY), "rules-v1", NOW));
     }
 
     // Attached to the service's logger: without a Spring context the JSON format is not
@@ -259,7 +248,7 @@ class ScreeningServiceTest {
 
         service.screen(reserved(NEW_RECIPIENT, "500.00"));
 
-        assertThat(savedMessages).hasSize(1);
+        assertThat(savedResults).hasSize(1);
         assertThat(logs.list)
                 .extracting(ILoggingEvent::getLevel, ILoggingEvent::getMessage, ScreeningServiceTest::fieldsOf)
                 .containsExactly(

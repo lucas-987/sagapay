@@ -2,9 +2,11 @@ package dev.treyer.sagapay.fraud.adapter.out.persistence;
 
 import dev.treyer.sagapay.fraud.application.port.out.OutboxPort;
 import dev.treyer.sagapay.fraud.application.port.out.OutboxRelayPort;
+import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent;
 import dev.treyer.sagapay.fraud.domain.OutboxMessage;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
 import java.util.UUID;
@@ -15,23 +17,29 @@ class JdbcOutboxAdapter implements OutboxPort, OutboxRelayPort {
     // Each service has its own database, so this only has to differ from its other advisory locks.
     private static final long PUBLISHER_LOCK = 1;
 
-    private final JdbcClient jdbc;
+    private static final String TRANSFER_AGGREGATE = "Transfer";
 
-    JdbcOutboxAdapter(JdbcClient jdbc) {
+    private final JdbcClient jdbc;
+    private final JsonMapper jsonMapper;
+
+    JdbcOutboxAdapter(JdbcClient jdbc, JsonMapper jsonMapper) {
         this.jdbc = jdbc;
+        this.jsonMapper = jsonMapper;
     }
 
     @Override
-    public void save(OutboxMessage message) {
+    public void save(OutgoingFraudResultEvent result) {
         jdbc.sql("""
                         insert into outbox (id, aggregate_type, aggregate_id, event_type, payload)
                         values (:id, :aggregateType, :aggregateId, :eventType, cast(:payload as jsonb))
                         """)
-                .param("id", message.id())
-                .param("aggregateType", message.aggregateType())
-                .param("aggregateId", message.aggregateId())
-                .param("eventType", message.eventType())
-                .param("payload", message.payload())
+                .param("id", UUID.randomUUID())
+                .param("aggregateType", TRANSFER_AGGREGATE)
+                .param("aggregateId", result.transferId())
+                .param(
+                        "eventType",
+                        FraudResultData.getFraudResultEventType(result).wireName())
+                .param("payload", jsonMapper.writeValueAsString(FraudResultData.fromOutgoingFraudResultEvent(result)))
                 .update();
     }
 

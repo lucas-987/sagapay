@@ -1,8 +1,7 @@
 package dev.treyer.sagapay.fraud.application.port.out;
 
-import dev.treyer.sagapay.fraud.domain.OutboxMessage;
-
+/** Records a fraud result to publish, in the transaction of the decision it reports. */
 public interface OutboxPort {
 
-    void save(OutboxMessage message);
+    void save(OutgoingFraudResultEvent result);
 }

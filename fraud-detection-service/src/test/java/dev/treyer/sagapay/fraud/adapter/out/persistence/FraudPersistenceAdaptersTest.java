@@ -2,9 +2,9 @@ package dev.treyer.sagapay.fraud.adapter.out.persistence;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.fraud.TestcontainersConfiguration;
+import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent.TransferFlagged;
 import dev.treyer.sagapay.fraud.domain.FraudCase;
 import dev.treyer.sagapay.fraud.domain.FraudRule;
-import dev.treyer.sagapay.fraud.domain.OutboxMessage;
 import dev.treyer.sagapay.fraud.domain.SenderActivity;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +15,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -90,21 +91,29 @@ class FraudPersistenceAdaptersTest {
     }
 
     @Test
-    void anOutboxMessageIsStoredUnpublishedWithItsPayload() {
-        UUID id = UUID.randomUUID();
-
-        new JdbcOutboxAdapter(jdbc())
-                .save(new OutboxMessage(id, "Transfer", TRANSFER, "TransferCleared", "{\"decision\":\"CLEARED\"}"));
+    void aFraudResultIsStoredUnpublishedUnderItsEventWithItsPayload() {
+        new JdbcOutboxAdapter(jdbc(), jsonMapper)
+                .save(new TransferFlagged(
+                        TRANSFER,
+                        SENDER,
+                        new BigDecimal("0.70"),
+                        List.of(FraudRule.NEW_RECIPIENT, FraudRule.AMOUNT_ROUND),
+                        "rules-v1",
+                        Instant.parse("2026-03-01T10:15:30Z")));
 
         Map<String, Object> row = jdbcTemplate.queryForMap(
                 "select id, aggregate_type, aggregate_id, event_type, payload::text as payload,"
                         + " headers::text as headers, published_at from outbox");
-        assertThat(row.get("id")).isEqualTo(id);
+        // The id is drawn at random: only its presence is checked.
+        assertThat(row.get("id")).isNotNull();
         assertThat(row.get("aggregate_type")).isEqualTo("Transfer");
         assertThat(row.get("aggregate_id")).isEqualTo(TRANSFER);
-        assertThat(row.get("event_type")).isEqualTo("TransferCleared");
+        assertThat(row.get("event_type")).isEqualTo("TransferFlagged");
         assertThat(jsonMapper.readTree((String) row.get("payload")))
-                .isEqualTo(jsonMapper.readTree("{\"decision\":\"CLEARED\"}"));
+                .isEqualTo(jsonMapper.readTree("{\"transferId\":\"" + TRANSFER + "\",\"senderId\":\"" + SENDER
+                        + "\",\"decision\":\"FLAGGED\",\"score\":0.70,"
+                        + "\"reasons\":[\"NEW_RECIPIENT\",\"AMOUNT_ROUND\"],\"modelVersion\":\"rules-v1\","
+                        + "\"ts\":\"2026-03-01T10:15:30Z\"}"));
         assertThat(row.get("headers")).isEqualTo("{}");
         assertThat(row.get("published_at")).isNull();
     }

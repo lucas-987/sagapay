@@ -20,6 +20,17 @@ class FakeLedgerPort implements LedgerPort {
     private final List<UUID> releasedReservations = new ArrayList<>();
     private UUID reservedRecipient;
     private UUID postedRecipient;
+    private Runnable beforeReservationAnswer = () -> {};
+    private Runnable beforePostAnswer = () -> {};
+
+    /** Runs while the call is in flight, before the ledger answers: another actor acting on the transfer. */
+    void beforeReservationAnswer(Runnable action) {
+        this.beforeReservationAnswer = action;
+    }
+
+    void beforePostAnswer(Runnable action) {
+        this.beforePostAnswer = action;
+    }
 
     void willReserve(ReservationResult result) {
         this.reservationResult = result;
@@ -47,6 +58,8 @@ class FakeLedgerPort implements LedgerPort {
         releasedReservations.clear();
         reservedRecipient = null;
         postedRecipient = null;
+        beforeReservationAnswer = () -> {};
+        beforePostAnswer = () -> {};
     }
 
     UUID reservedRecipient() {
@@ -69,6 +82,7 @@ class FakeLedgerPort implements LedgerPort {
     @Override
     public ReservationResult checkAndReserve(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
         reservedRecipient = toAccountId;
+        beforeReservationAnswer.run();
         if (reservationFailure != null) {
             throw reservationFailure;
         }
@@ -79,6 +93,7 @@ class FakeLedgerPort implements LedgerPort {
     public void postTransfer(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
         postTransferCallCount++;
         postedRecipient = toAccountId;
+        beforePostAnswer.run();
         if (postFailure != null) {
             throw postFailure;
         }

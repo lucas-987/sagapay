@@ -605,6 +605,36 @@ class SagaServiceTest {
     }
 
     @Test
+    void aReservationRefusedAfterAnotherActorMovedTheTransferIsIgnored(CapturedOutput output) {
+        fakeLedgerPort.willFailReserve(new LedgerRejectedException("NOT_FOUND", "unknown account", null));
+        Transfer transfer = initiate(UUID.randomUUID());
+        fakeLedgerPort.beforeReservationAnswer(() -> jdbcTemplate.update(
+                "update transfers set status = 'FAILED', failure_reason = 'RESERVE_REJECTED' where id = ?",
+                transfer.getId()));
+
+        sagaService.advance(transfer.getId());
+
+        assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated");
+        assertThat(stepsFor(transfer.getId())).isEmpty();
+        assertThat(output.getAll()).doesNotContain("transfer failed, reservation refused by the ledger");
+    }
+
+    @Test
+    void aPostRefusedAfterAnotherActorMovedTheTransferIsIgnoredAndReleasesNothing(CapturedOutput output) {
+        fakeLedgerPort.willFailPost(new LedgerRejectedException("NOT_FOUND", "no matching reservation", null));
+        Transfer transfer = clearedTransfer();
+        fakeLedgerPort.beforePostAnswer(() -> jdbcTemplate.update(
+                "update transfers set status = 'FAILED', failure_reason = 'POST_REJECTED' where id = ?",
+                transfer.getId()));
+
+        sagaService.postCleared(transfer.getId());
+
+        assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN OK");
+        assertThat(fakeLedgerPort.releaseCalls()).isEmpty();
+        assertThat(output.getAll()).doesNotContain("transfer failed, post refused by the ledger");
+    }
+
+    @Test
     void insufficientFundsDoNothingWhenAnotherActorMovedTheTransferFirst() {
         Transfer transfer = clearedTransfer();
         sagaService.postCleared(transfer.getId()); // POSTED

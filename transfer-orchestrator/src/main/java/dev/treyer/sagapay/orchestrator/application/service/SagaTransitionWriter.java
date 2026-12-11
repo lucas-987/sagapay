@@ -126,7 +126,7 @@ class SagaTransitionWriter {
         }
         sagaSteps.save(
                 new SagaStep.Confirm.Opened(result.transferId(), now, deadline, result.score(), result.reasons()));
-        outbox.save(new OutgoingTransferEvent.TransferBlocked(transfer, deadline, now));
+        outbox.save(new OutgoingTransferEvent.TransferBlocked(transfer, now, deadline));
         return deadline.equals(windowEnd) ? FlagOutcome.BLOCKED : FlagOutcome.BLOCKED_SHORTENED;
     }
 
@@ -137,7 +137,7 @@ class SagaTransitionWriter {
             return FlagOutcome.SKIPPED;
         }
         sagaSteps.save(new SagaStep.Screen.FlaggedTooLate(transferId, now, result.score(), result.reasons()));
-        outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, FailureReason.VERIFICATION_EXPIRED, now));
+        outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, now, FailureReason.VERIFICATION_EXPIRED));
         recordReleasePending(transferId);
         return FlagOutcome.EXPIRED;
     }
@@ -175,7 +175,7 @@ class SagaTransitionWriter {
             return false;
         }
         sagaSteps.save(new SagaStep.Reserve.Rejected(transferId, clock.instant(), null));
-        outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, failureReason, clock.instant()));
+        outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, clock.instant(), failureReason));
         return true;
     }
 
@@ -248,7 +248,7 @@ class SagaTransitionWriter {
         if (updated == 0) {
             return false;
         }
-        outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, failureReason, clock.instant()));
+        outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, clock.instant(), failureReason));
         return true;
     }
 

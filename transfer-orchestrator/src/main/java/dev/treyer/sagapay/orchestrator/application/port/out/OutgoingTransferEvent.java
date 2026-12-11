@@ -35,7 +35,7 @@ public sealed interface OutgoingTransferEvent {
     }
 
     /** {@code confirmationDeadline}: the instant by which the sender must confirm the transfer. */
-    record TransferBlocked(Transfer transfer, Instant confirmationDeadline, Instant occurredAt)
+    record TransferBlocked(Transfer transfer, Instant occurredAt, Instant confirmationDeadline)
             implements OutgoingTransferEvent {
         public TransferBlocked {
             Objects.requireNonNull(transfer, "transfer");
@@ -44,7 +44,7 @@ public sealed interface OutgoingTransferEvent {
         }
     }
 
-    record TransferFailed(Transfer transfer, FailureReason reason, Instant occurredAt)
+    record TransferFailed(Transfer transfer, Instant occurredAt, FailureReason reason)
             implements OutgoingTransferEvent {
         public TransferFailed {
             Objects.requireNonNull(transfer, "transfer");

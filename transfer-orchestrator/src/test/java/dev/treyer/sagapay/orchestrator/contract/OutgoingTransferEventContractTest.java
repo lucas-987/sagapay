@@ -67,11 +67,11 @@ class OutgoingTransferEventContractTest {
                 event(
                         "TransferBlocked",
                         transfer -> new OutgoingTransferEvent.TransferBlocked(
-                                transfer, Instant.parse("2026-12-01T10:02:00.123400Z"), AT)));
+                                transfer, AT, Instant.parse("2026-12-01T10:02:00.123400Z"))));
         Stream<Arguments> failures = Arrays.stream(FailureReason.values())
                 .map(reason -> event(
                         "TransferFailed for " + reason,
-                        transfer -> new OutgoingTransferEvent.TransferFailed(transfer, reason, AT)));
+                        transfer -> new OutgoingTransferEvent.TransferFailed(transfer, AT, reason)));
         return Stream.concat(each, failures);
     }
 

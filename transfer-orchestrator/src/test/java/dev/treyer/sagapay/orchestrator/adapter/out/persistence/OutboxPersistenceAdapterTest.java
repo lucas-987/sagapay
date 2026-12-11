@@ -63,13 +63,13 @@ class OutboxPersistenceAdapterTest {
                 Arguments.argumentSet(
                         "TransferBlocked",
                         new OutgoingTransferEvent.TransferBlocked(
-                                TRANSFER, Instant.parse("2026-12-01T10:02:00.123400Z"), AT),
+                                TRANSFER, AT, Instant.parse("2026-12-01T10:02:00.123400Z")),
                         "TransferBlocked",
                         "{" + COMMON_FIELDS
                                 + ",\"eventType\":\"TransferBlocked\",\"confirmationDeadline\":\"2026-12-01T10:02:00.123400Z\"}"),
                 Arguments.argumentSet(
                         "TransferFailed",
-                        new OutgoingTransferEvent.TransferFailed(TRANSFER, FailureReason.VERIFICATION_EXPIRED, AT),
+                        new OutgoingTransferEvent.TransferFailed(TRANSFER, AT, FailureReason.VERIFICATION_EXPIRED),
                         "TransferFailed",
                         "{" + COMMON_FIELDS
                                 + ",\"eventType\":\"TransferFailed\",\"reason\":\"VERIFICATION_EXPIRED\"}"));

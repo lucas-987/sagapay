@@ -74,7 +74,7 @@ class TransferEventPayloadTest {
         Instant deadline = Instant.parse("2026-12-01T10:02:00.123456Z");
 
         assertThat(TransferEventPayload.fromOutgoingTransferEvent(
-                        new OutgoingTransferEvent.TransferBlocked(TRANSFER, deadline, AT)))
+                        new OutgoingTransferEvent.TransferBlocked(TRANSFER, AT, deadline)))
                 .isEqualTo(new TransferBlockedPayload(TRANSFER_ID, SENDER_ID, RECIPIENT_ID, "25.0000", "EUR", deadline))
                 .extracting(TransferEventPayload::eventType)
                 .isEqualTo("TransferBlocked");
@@ -84,7 +84,7 @@ class TransferEventPayloadTest {
     @DisplayName("A failed transfer maps to the common fields and the code of its reason")
     void aFailedTransferCarriesItsReason() {
         assertThat(TransferEventPayload.fromOutgoingTransferEvent(
-                        new OutgoingTransferEvent.TransferFailed(TRANSFER, FailureReason.SCREENING_TIMEOUT, AT)))
+                        new OutgoingTransferEvent.TransferFailed(TRANSFER, AT, FailureReason.SCREENING_TIMEOUT)))
                 .isEqualTo(new TransferFailedPayload(
                         TRANSFER_ID, SENDER_ID, RECIPIENT_ID, "25.0000", "EUR", "SCREENING_TIMEOUT"))
                 .extracting(TransferEventPayload::eventType)

@@ -201,7 +201,7 @@ class SagaTransitionWriterFlagTest {
         verify(transfers).setReleasePending(transferId, true);
         verify(outbox)
                 .save(new OutgoingTransferEvent.TransferFailed(
-                        transfers.findById(transferId).orElseThrow(), FailureReason.VERIFICATION_EXPIRED, NOW));
+                        transfers.findById(transferId).orElseThrow(), NOW, FailureReason.VERIFICATION_EXPIRED));
         assertThat(savedSteps(2))
                 .containsExactly(
                         new SagaStep.Screen.FlaggedTooLate(transferId, NOW, SCORE, REASONS),

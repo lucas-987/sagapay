@@ -63,27 +63,27 @@ class OutgoingTransferEventTest {
                         "occurredAt"),
                 Arguments.argumentSet(
                         "TransferBlocked without its transfer",
-                        (ThrowingCallable) () -> new TransferBlocked(null, AT.plusSeconds(120), AT),
+                        (ThrowingCallable) () -> new TransferBlocked(null, AT, AT.plusSeconds(120)),
                         "transfer"),
                 Arguments.argumentSet(
                         "TransferBlocked without its confirmation deadline",
-                        (ThrowingCallable) () -> new TransferBlocked(TRANSFER, null, AT),
+                        (ThrowingCallable) () -> new TransferBlocked(TRANSFER, AT, null),
                         "confirmationDeadline"),
                 Arguments.argumentSet(
                         "TransferBlocked without its instant",
-                        (ThrowingCallable) () -> new TransferBlocked(TRANSFER, AT.plusSeconds(120), null),
+                        (ThrowingCallable) () -> new TransferBlocked(TRANSFER, null, AT.plusSeconds(120)),
                         "occurredAt"),
                 Arguments.argumentSet(
                         "TransferFailed without its transfer",
-                        (ThrowingCallable) () -> new TransferFailed(null, FailureReason.INSUFFICIENT_FUNDS, AT),
+                        (ThrowingCallable) () -> new TransferFailed(null, AT, FailureReason.INSUFFICIENT_FUNDS),
                         "transfer"),
                 Arguments.argumentSet(
                         "TransferFailed without its reason",
-                        (ThrowingCallable) () -> new TransferFailed(TRANSFER, null, AT),
+                        (ThrowingCallable) () -> new TransferFailed(TRANSFER, AT, null),
                         "reason"),
                 Arguments.argumentSet(
                         "TransferFailed without its instant",
-                        (ThrowingCallable) () -> new TransferFailed(TRANSFER, FailureReason.INSUFFICIENT_FUNDS, null),
+                        (ThrowingCallable) () -> new TransferFailed(TRANSFER, null, FailureReason.INSUFFICIENT_FUNDS),
                         "occurredAt"));
     }
 

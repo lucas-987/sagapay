@@ -137,7 +137,9 @@ public class TransferRestAdapter implements V1Api {
                 .failureReason(toRestFailureReason(transfer, userId))
                 .updatedAt(transfer.getUpdatedAt().atOffset(ZoneOffset.UTC))
                 .confirmationDeadline(toRestInstant(result.confirmationDeadline()))
-                .steps(result.steps().stream().map(this::restSagaStepFromSagaStep).toList());
+                .steps(result.steps().stream()
+                        .map(this::restSagaStepFromSagaStep)
+                        .toList());
         return ResponseEntity.ok(detail);
     }
 
@@ -217,7 +219,9 @@ public class TransferRestAdapter implements V1Api {
     private dev.treyer.sagapay.transfer.model.SagaStep restSagaStepFromSagaStep(SagaStep step) {
         return new dev.treyer.sagapay.transfer.model.SagaStep()
                 .at(step.at().atOffset(ZoneOffset.UTC))
-                .step(step.step().name())
-                .outcome(step.outcome().name());
+                .step(dev.treyer.sagapay.transfer.model.SagaStepName.valueOf(
+                        step.step().name()))
+                .outcome(dev.treyer.sagapay.transfer.model.SagaStepOutcome.valueOf(
+                        step.outcome().name()));
     }
 }

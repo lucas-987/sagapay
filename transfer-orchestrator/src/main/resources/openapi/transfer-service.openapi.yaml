@@ -257,8 +257,15 @@ components:
       type: object
       properties:
         at: { type: string, format: date-time }
-        step: { type: string, examples: [RESERVE, SCREEN, CONFIRM, POST, RELEASE, REVERSE] }
-        outcome: { type: string, examples: [OK, RETRY, FAILED, COMPENSATED] }
+        step: { $ref: '#/components/schemas/SagaStepName' }
+        outcome: { $ref: '#/components/schemas/SagaStepOutcome' }
+    SagaStepName:
+      type: string
+      enum: [RESERVE, SCREEN, CONFIRM, POST, RELEASE, REVERSE]
+    SagaStepOutcome:
+      type: string
+      description: 'RETRY: the step is still open, waiting for a verdict, a confirmation or a release.'
+      enum: [OK, FAILED, RETRY, COMPENSATED]
     TransferDetail:
       allOf:
         - $ref: '#/components/schemas/Transfer'

@@ -1,0 +1,28 @@
+package dev.treyer.sagapay.orchestrator.contract;
+
+import dev.treyer.sagapay.orchestrator.domain.SagaStepName;
+import dev.treyer.sagapay.orchestrator.domain.SagaStepOutcome;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** The REST adapter maps a step by name: a value the contract lacks would fail the transfer's detail at runtime. */
+class SagaStepContractTest {
+
+    @ParameterizedTest
+    @EnumSource(SagaStepName.class)
+    void everyStepHasItsValueInTheContract(SagaStepName name) {
+        assertThat(dev.treyer.sagapay.transfer.model.SagaStepName.valueOf(name.name())
+                        .getValue())
+                .isEqualTo(name.name());
+    }
+
+    @ParameterizedTest
+    @EnumSource(SagaStepOutcome.class)
+    void everyOutcomeHasItsValueInTheContract(SagaStepOutcome outcome) {
+        assertThat(dev.treyer.sagapay.transfer.model.SagaStepOutcome.valueOf(outcome.name())
+                        .getValue())
+                .isEqualTo(outcome.name());
+    }
+}

@@ -102,7 +102,6 @@ class OutboxPollerTest {
                 senderId.toString(),
                 "TransferInitiated",
                 payload,
-                null,
                 Instant.now()));
     }
 

@@ -93,7 +93,6 @@ class OutboxPersistenceAdapterTest {
                         OutboxRow::getPartitionKey,
                         OutboxRow::getEventType,
                         OutboxRow::getPayload,
-                        OutboxRow::getHeaders,
                         OutboxRow::getCreatedAt,
                         OutboxRow::getPublishedAt)
                 .containsExactly(
@@ -102,7 +101,6 @@ class OutboxPersistenceAdapterTest {
                         "0a1b2c3d-0000-4000-8000-000000000003",
                         eventType,
                         payload,
-                        "{}",
                         AT,
                         null);
     }

@@ -36,7 +36,6 @@ class OutboxPersistenceAdapter implements OutboxPort, OutboxRelayPort {
                 payload.senderId().toString(),
                 payload.eventType(),
                 jsonMapper.writeValueAsString(payload),
-                null,
                 event.occurredAt()));
     }
 

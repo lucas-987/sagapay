@@ -41,12 +41,11 @@ class OutboxRepositoryTest {
                 key,
                 eventType,
                 JSON.writeValueAsString(java.util.Map.of("transferId", aggregateId.toString())),
-                null,
                 createdAt));
     }
 
     @Test
-    void saveAndFindByIdRoundTripsJsonbPayloadAndDefaultsHeadersToEmptyObject() {
+    void saveAndFindByIdRoundTripsJsonbPayload() {
         UUID aggregateId = UUID.randomUUID();
         OutboxRow saved = save(aggregateId, "TransferInitiated");
         entityManager.clear();
@@ -55,7 +54,6 @@ class OutboxRepositoryTest {
 
         assertThat(JSON.readTree(found.getPayload()).get("transferId").asString())
                 .isEqualTo(aggregateId.toString());
-        assertThat(JSON.readTree(found.getHeaders())).isEqualTo(JSON.readTree("{}"));
         assertThat(found.getPublishedAt()).isNull();
     }
 

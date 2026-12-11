@@ -11,7 +11,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-/** {@code payload} and {@code headers} hold JSON already serialized by the caller. */
+/** {@code payload} holds JSON already serialized by the caller. */
 @Entity
 @Table(name = "outbox")
 public class OutboxRow {
@@ -36,10 +36,6 @@ public class OutboxRow {
     @Column(name = "payload", nullable = false, updatable = false, columnDefinition = "jsonb")
     private String payload;
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "headers", nullable = false, columnDefinition = "jsonb")
-    private String headers;
-
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -55,7 +51,6 @@ public class OutboxRow {
             String partitionKey,
             String eventType,
             String payload,
-            String headers,
             Instant createdAt) {
         this.id = Objects.requireNonNull(id, "id");
         this.aggregateType = Objects.requireNonNull(aggregateType, "aggregateType");
@@ -63,7 +58,6 @@ public class OutboxRow {
         this.partitionKey = Objects.requireNonNull(partitionKey, "partitionKey");
         this.eventType = Objects.requireNonNull(eventType, "eventType");
         this.payload = Objects.requireNonNull(payload, "payload");
-        this.headers = headers == null ? "{}" : headers;
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
     }
 
@@ -89,10 +83,6 @@ public class OutboxRow {
 
     public String getPayload() {
         return payload;
-    }
-
-    public String getHeaders() {
-        return headers;
     }
 
     public Instant getCreatedAt() {

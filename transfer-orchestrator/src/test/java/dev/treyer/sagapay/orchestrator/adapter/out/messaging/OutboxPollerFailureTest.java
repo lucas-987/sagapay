@@ -59,14 +59,7 @@ class OutboxPollerFailureTest {
 
     private static OutboxRow row(String key, String payload) {
         return new OutboxRow(
-                UUID.randomUUID(),
-                "Transfer",
-                UUID.randomUUID(),
-                key,
-                "TransferInitiated",
-                payload,
-                null,
-                Instant.now());
+                UUID.randomUUID(), "Transfer", UUID.randomUUID(), key, "TransferInitiated", payload, Instant.now());
     }
 
     private static ArgumentMatcher<ProducerRecord<String, String>> keyedBy(String key) {

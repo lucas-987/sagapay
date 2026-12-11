@@ -18,7 +18,6 @@ import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepositor
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.OutboxRow;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
@@ -54,7 +53,6 @@ import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The real ledger client and the real saga, against an in-process ledger and an identity provider
@@ -154,7 +152,7 @@ class LedgerCredentialFailureSagaTest {
         Transfer transfer = initiate();
         credential.breaks(breakage);
 
-        assertThatThrownBy(() -> sagaService.advance(transfer.getId())).isInstanceOf(LedgerUnavailableException.class);
+        sagaService.advance(transfer.getId());
 
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.INITIATED);
         assertThat(eventTypes(transfer)).containsExactly("TransferInitiated");

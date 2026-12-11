@@ -4,7 +4,7 @@ import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
-import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
 import dev.treyer.sagapay.orchestrator.security.LedgerContainer;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;

@@ -2,7 +2,7 @@ package dev.treyer.sagapay.orchestrator.adapter.in.scheduler;
 
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
-import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;

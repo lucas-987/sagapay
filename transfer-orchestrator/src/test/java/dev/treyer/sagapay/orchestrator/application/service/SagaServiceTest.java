@@ -6,13 +6,13 @@ import dev.treyer.sagapay.orchestrator.adapter.out.persistence.OutboxRepository;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
 import dev.treyer.sagapay.orchestrator.domain.IdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
-import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.OutboxRow;
 import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
@@ -544,8 +544,7 @@ class SagaServiceTest {
 
         Transfer transfer = clearedTransfer();
 
-        assertThatThrownBy(() -> sagaService.postCleared(transfer.getId()))
-                .isInstanceOf(LedgerUnavailableException.class);
+        sagaService.postCleared(transfer.getId());
         assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getStatus())
                 .isEqualTo(TransferStatus.FAILED);
         assertThat(eventTypesFor(transfer.getId())).containsOnlyOnce("TransferFailed");
@@ -658,7 +657,7 @@ class SagaServiceTest {
 
         Transfer transfer = initiate(UUID.randomUUID());
 
-        assertThatThrownBy(() -> sagaService.advance(transfer.getId())).isInstanceOf(LedgerUnavailableException.class);
+        sagaService.advance(transfer.getId());
         assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getStatus())
                 .isEqualTo(TransferStatus.INITIATED);
         assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated");

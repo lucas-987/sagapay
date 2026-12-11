@@ -14,6 +14,7 @@ import dev.treyer.sagapay.orchestrator.application.port.in.SweepReprisePendingTr
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaMetricsPort;
@@ -24,7 +25,6 @@ import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
 import dev.treyer.sagapay.orchestrator.domain.IdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
-import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
 import dev.treyer.sagapay.orchestrator.domain.SenderOnlyDetails;
@@ -156,6 +156,15 @@ public class SagaService
 
     @Override
     public void advance(UUID transferId) {
+        try {
+            reserve(transferId);
+        } catch (LedgerUnavailableException e) {
+            log.warn("ledger unavailable, transfer left for the reprise poller", kv("transfer.id", transferId), e);
+        }
+    }
+
+    /** @throws LedgerUnavailableException when the ledger does not answer, so that a sweep can stop. */
+    private void reserve(UUID transferId) {
         Transfer transfer = requireTransfer(transferId);
         if (transfer.getStatus() != TransferStatus.INITIATED) {
             // The eager path and the reprise poller may race on a transfer.
@@ -207,7 +216,7 @@ public class SagaService
         }
         log.info("transfer cleared by fraud screening", kv("transfer.id", result.transferId()));
         try {
-            postCleared(result.transferId());
+            post(result.transferId());
         } catch (LedgerUnavailableException e) {
             // CLEARED is durable: the reprise poller posts it once the ledger is back.
             log.warn(
@@ -245,6 +254,18 @@ public class SagaService
 
     @Override
     public void postCleared(UUID transferId) {
+        try {
+            post(transferId);
+        } catch (LedgerUnavailableException e) {
+            log.warn(
+                    "ledger unavailable, cleared transfer left for the reprise poller",
+                    kv("transfer.id", transferId),
+                    e);
+        }
+    }
+
+    /** @throws LedgerUnavailableException when the ledger does not answer, so that a sweep can stop. */
+    private void post(UUID transferId) {
         Transfer transfer = requireTransfer(transferId);
         if (transfer.getStatus() != TransferStatus.CLEARED) {
             return;
@@ -283,11 +304,11 @@ public class SagaService
                 new Reprise(
                         () -> transfers.findByStatusAndUpdatedAtBefore(
                                 TransferStatus.INITIATED, cutoff, repriseBatchSize),
-                        transfer -> advance(transfer.getId())),
+                        transfer -> reserve(transfer.getId())),
                 new Reprise(
                         () -> transfers.findByStatusAndUpdatedAtBefore(
                                 TransferStatus.CLEARED, cutoff, repriseBatchSize),
-                        transfer -> postCleared(transfer.getId())),
+                        transfer -> post(transfer.getId())),
                 new Reprise(
                         () -> transfers.findFailedWithPendingRelease(cutoff, repriseBatchSize),
                         this::releaseReservation));

@@ -13,7 +13,6 @@ import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundExcep
 import dev.treyer.sagapay.orchestrator.config.ResourceServerSecurityConfig;
 import dev.treyer.sagapay.orchestrator.domain.IdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
-import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferNotBlockedException;
@@ -444,18 +443,6 @@ class TransferRestAdapterTest {
         confirm(transfer.getId())
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.failureReason").value("VERIFICATION_EXPIRED"));
-    }
-
-    @Test
-    void aLedgerUnavailableWhilePostingDoesNotChangeTheAcceptedAnswer() throws Exception {
-        Transfer transfer = newTransfer(UUID.randomUUID(), UUID.randomUUID());
-        when(confirmTransferUseCase.confirmTransfer(transfer.getId(), CALLER_ID, "tok"))
-                .thenReturn(transfer);
-        org.mockito.Mockito.doThrow(new LedgerUnavailableException(new RuntimeException("down")))
-                .when(postClearedTransferUseCase)
-                .postCleared(transfer.getId());
-
-        confirm(transfer.getId()).andExpect(status().isAccepted());
     }
 
     @Test

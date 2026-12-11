@@ -8,7 +8,6 @@ import dev.treyer.sagapay.orchestrator.application.port.in.InitiateTransferUseCa
 import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.PostClearedTransferUseCase;
 import dev.treyer.sagapay.orchestrator.domain.FailureReason;
-import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferCursor;
@@ -17,8 +16,6 @@ import dev.treyer.sagapay.transfer.model.ConfirmBlockedTransferRequest;
 import dev.treyer.sagapay.transfer.model.CreateTransferRequest;
 import dev.treyer.sagapay.transfer.model.ListTransfers200Response;
 import dev.treyer.sagapay.transfer.model.TransferDetail;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
@@ -30,14 +27,10 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 
-import static net.logstash.logback.argument.StructuredArguments.kv;
-
 /** The caller is the subject of the validated token. A user id is also its account id: the ledger has no
  * separate user entity. */
 @RestController
 public class TransferRestAdapter implements V1Api {
-
-    private static final Logger log = LoggerFactory.getLogger(TransferRestAdapter.class);
 
     private final InitiateTransferUseCase initiateTransferUseCase;
     private final AdvanceSagaUseCase advanceSagaUseCase;
@@ -77,18 +70,7 @@ public class TransferRestAdapter implements V1Api {
         if (result.created()) {
             // The 202 does not wait for the ledger.
             UUID transferId = result.transfer().getId();
-            executor.execute(() -> {
-                try {
-                    advanceSagaUseCase.advance(transferId);
-                } catch (LedgerUnavailableException e) {
-                    // Nobody to report to: the reprise poller picks the transfer up
-                    // again, whether it is still in flight or a release is pending.
-                    log.warn(
-                            "ledger unavailable, transfer left for the reprise poller",
-                            kv("transfer.id", transferId),
-                            e);
-                }
-            });
+            executor.execute(() -> advanceSagaUseCase.advance(transferId));
         }
 
         return ResponseEntity.accepted().body(toRestTransfer(result.transfer(), senderId));
@@ -150,13 +132,7 @@ public class TransferRestAdapter implements V1Api {
         Transfer transfer = confirmTransferUseCase.confirmTransfer(id, senderId, request.getVerificationToken());
         // The 202 means the transfer will be posted: it is CLEARED already, and the
         // reprise poller posts it if this task is lost.
-        executor.execute(() -> {
-            try {
-                postClearedTransferUseCase.postCleared(id);
-            } catch (LedgerUnavailableException e) {
-                log.warn("ledger unavailable, cleared transfer left for the reprise poller", kv("transfer.id", id), e);
-            }
-        });
+        executor.execute(() -> postClearedTransferUseCase.postCleared(id));
         return ResponseEntity.accepted().body(toRestTransfer(transfer, senderId));
     }
 

@@ -5,13 +5,13 @@ import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.OutboxRepository;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
 import dev.treyer.sagapay.orchestrator.domain.IdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
-import dev.treyer.sagapay.orchestrator.domain.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.OutboxRow;
 import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
@@ -473,7 +473,8 @@ class SagaServiceTest {
 
     @Test
     void reserveRejectedByTheLedgerFailsTheTransferInsteadOfLeavingItInitiated() {
-        fakeLedgerPort.willFailReserve(new LedgerRejectedException("NOT_FOUND", "unknown account", null));
+        fakeLedgerPort.willFailReserve(
+                new LedgerRejectedException(new SagaStep.Rejection("NOT_FOUND", "unknown account"), null));
 
         Transfer transfer = initiate(UUID.randomUUID());
         sagaService.advance(transfer.getId());
@@ -505,7 +506,8 @@ class SagaServiceTest {
         UUID reservationId = UUID.randomUUID();
         fakeLedgerPort.willReserve(
                 new ReservationResult.Ok(reservationId, Instant.now().plusSeconds(300)));
-        fakeLedgerPort.willFailPost(new LedgerRejectedException("NOT_FOUND", "no matching reservation", null));
+        fakeLedgerPort.willFailPost(
+                new LedgerRejectedException(new SagaStep.Rejection("NOT_FOUND", "no matching reservation"), null));
         Transfer transfer = clearedTransfer();
 
         sagaService.postCleared(transfer.getId());
@@ -536,7 +538,8 @@ class SagaServiceTest {
 
     @Test
     void releaseUnavailableLeavesTheFailedTransferWithAPendingRelease() {
-        fakeLedgerPort.willFailPost(new LedgerRejectedException("NOT_FOUND", "no matching reservation", null));
+        fakeLedgerPort.willFailPost(
+                new LedgerRejectedException(new SagaStep.Rejection("NOT_FOUND", "no matching reservation"), null));
         fakeLedgerPort.willFailRelease(new LedgerUnavailableException(new RuntimeException("deadline exceeded")));
 
         Transfer transfer = clearedTransfer();
@@ -551,8 +554,10 @@ class SagaServiceTest {
 
     @Test
     void releaseRefusedEndsTheStepWithTheLedgersAnswer() {
-        fakeLedgerPort.willFailPost(new LedgerRejectedException("NOT_FOUND", "no matching reservation", null));
-        fakeLedgerPort.willFailRelease(new LedgerRejectedException("INVALID_ARGUMENT", "bad reservation id", null));
+        fakeLedgerPort.willFailPost(
+                new LedgerRejectedException(new SagaStep.Rejection("NOT_FOUND", "no matching reservation"), null));
+        fakeLedgerPort.willFailRelease(
+                new LedgerRejectedException(new SagaStep.Rejection("INVALID_ARGUMENT", "bad reservation id"), null));
 
         Transfer transfer = clearedTransfer();
         sagaService.postCleared(transfer.getId());
@@ -580,7 +585,7 @@ class SagaServiceTest {
                 transfer,
                 TransferStatus.CLEARED,
                 FailureReason.POST_REJECTED,
-                new LedgerRejectedException("NOT_FOUND", "gone", null));
+                new SagaStep.Rejection("NOT_FOUND", "gone"));
 
         assertThat(applied).isFalse();
         assertThat(eventTypesFor(transfer.getId())).doesNotContain("TransferFailed");
@@ -597,7 +602,7 @@ class SagaServiceTest {
                 transfer,
                 TransferStatus.INITIATED,
                 FailureReason.RESERVE_REJECTED,
-                new LedgerRejectedException("NOT_FOUND", "gone", null));
+                new SagaStep.Rejection("NOT_FOUND", "gone"));
 
         assertThat(applied).isFalse();
         assertThat(eventTypesFor(transfer.getId())).doesNotContain("TransferFailed");
@@ -606,7 +611,8 @@ class SagaServiceTest {
 
     @Test
     void aReservationRefusedAfterAnotherActorMovedTheTransferIsIgnored(CapturedOutput output) {
-        fakeLedgerPort.willFailReserve(new LedgerRejectedException("NOT_FOUND", "unknown account", null));
+        fakeLedgerPort.willFailReserve(
+                new LedgerRejectedException(new SagaStep.Rejection("NOT_FOUND", "unknown account"), null));
         Transfer transfer = initiate(UUID.randomUUID());
         fakeLedgerPort.beforeReservationAnswer(() -> jdbcTemplate.update(
                 "update transfers set status = 'FAILED', failure_reason = 'RESERVE_REJECTED' where id = ?",
@@ -621,7 +627,8 @@ class SagaServiceTest {
 
     @Test
     void aPostRefusedAfterAnotherActorMovedTheTransferIsIgnoredAndReleasesNothing(CapturedOutput output) {
-        fakeLedgerPort.willFailPost(new LedgerRejectedException("NOT_FOUND", "no matching reservation", null));
+        fakeLedgerPort.willFailPost(
+                new LedgerRejectedException(new SagaStep.Rejection("NOT_FOUND", "no matching reservation"), null));
         Transfer transfer = clearedTransfer();
         fakeLedgerPort.beforePostAnswer(() -> jdbcTemplate.update(
                 "update transfers set status = 'FAILED', failure_reason = 'POST_REJECTED' where id = ?",
@@ -824,7 +831,8 @@ class SagaServiceTest {
 
     @Test
     void releaseRefusedAfterATimeoutEndsTheReleaseStepWithTheLedgersAnswer() {
-        fakeLedgerPort.willFailRelease(new LedgerRejectedException("NOT_FOUND", "reservation expired", null));
+        fakeLedgerPort.willFailRelease(
+                new LedgerRejectedException(new SagaStep.Rejection("NOT_FOUND", "reservation expired"), null));
         Transfer transfer = screeningTransferWithDeadline(UUID.randomUUID(), -1);
 
         sagaService.sweepOverdueTransfers();

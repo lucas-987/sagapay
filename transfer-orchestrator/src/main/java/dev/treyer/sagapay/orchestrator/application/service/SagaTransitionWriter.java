@@ -7,7 +7,6 @@ import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferPort;
 import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
@@ -186,11 +185,11 @@ class SagaTransitionWriter {
             Transfer transfer,
             TransferStatus fromStatus,
             FailureReason failureReason,
-            LedgerRejectedException rejection) {
+            SagaStep.Rejection rejection) {
         if (!tryFail(transferId, transfer, fromStatus, failureReason)) {
             return false;
         }
-        sagaSteps.save(new SagaStep.Reserve.Rejected(transferId, clock.instant(), rejectionOf(rejection)));
+        sagaSteps.save(new SagaStep.Reserve.Rejected(transferId, clock.instant(), rejection));
         return true;
     }
 
@@ -202,11 +201,11 @@ class SagaTransitionWriter {
             Transfer transfer,
             TransferStatus fromStatus,
             FailureReason failureReason,
-            LedgerRejectedException rejection) {
+            SagaStep.Rejection rejection) {
         if (!tryFail(transferId, transfer, fromStatus, failureReason)) {
             return false;
         }
-        sagaSteps.save(new SagaStep.Post.Rejected(transferId, clock.instant(), rejectionOf(rejection)));
+        sagaSteps.save(new SagaStep.Post.Rejected(transferId, clock.instant(), rejection));
         recordReleasePending(transferId);
         return true;
     }
@@ -230,8 +229,8 @@ class SagaTransitionWriter {
     }
 
     @Transactional
-    void recordReleaseRefused(UUID transferId, LedgerRejectedException rejection) {
-        sagaSteps.save(new SagaStep.Release.Rejected(transferId, clock.instant(), rejectionOf(rejection)));
+    void recordReleaseRefused(UUID transferId, SagaStep.Rejection rejection) {
+        sagaSteps.save(new SagaStep.Release.Rejected(transferId, clock.instant(), rejection));
         transfers.setReleasePending(transferId, false);
     }
 
@@ -250,9 +249,5 @@ class SagaTransitionWriter {
         }
         outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, clock.instant(), failureReason));
         return true;
-    }
-
-    private static SagaStep.Rejection rejectionOf(LedgerRejectedException rejection) {
-        return new SagaStep.Rejection(rejection.ledgerStatus(), rejection.getMessage());
     }
 }

@@ -13,6 +13,7 @@ import dev.treyer.sagapay.orchestrator.application.port.in.SweepOverdueTransfers
 import dev.treyer.sagapay.orchestrator.application.port.in.SweepReprisePendingTransfersUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaMetricsPort;
@@ -23,7 +24,6 @@ import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
 import dev.treyer.sagapay.orchestrator.domain.IdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
-import dev.treyer.sagapay.orchestrator.domain.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
@@ -171,11 +171,11 @@ public class SagaService
                     Money.of(transfer.getAmount(), transfer.getCurrency()));
         } catch (LedgerRejectedException e) {
             if (writer.tryApplyReservationRejected(
-                    transferId, transfer, TransferStatus.INITIATED, FailureReason.RESERVE_REJECTED, e)) {
+                    transferId, transfer, TransferStatus.INITIATED, FailureReason.RESERVE_REJECTED, e.rejection())) {
                 log.warn(
                         "transfer failed, reservation refused by the ledger",
                         kv("transfer.id", transferId),
-                        kv("ledger.status", e.ledgerStatus()),
+                        kv("ledger.status", e.rejection().ledgerStatus()),
                         e);
             }
             return;
@@ -260,11 +260,11 @@ public class SagaService
             // Typically an expired reservation: the ledger will never post it, and
             // a refused postTransfer moved no money, so FAILED is the outcome.
             if (writer.tryApplyPostingRejected(
-                    transferId, transfer, TransferStatus.CLEARED, FailureReason.POST_REJECTED, e)) {
+                    transferId, transfer, TransferStatus.CLEARED, FailureReason.POST_REJECTED, e.rejection())) {
                 log.warn(
                         "transfer failed, post refused by the ledger",
                         kv("transfer.id", transferId),
-                        kv("ledger.status", e.ledgerStatus()),
+                        kv("ledger.status", e.rejection().ledgerStatus()),
                         e);
                 releaseReservation(transfer);
             }
@@ -363,12 +363,12 @@ public class SagaService
         try {
             ledger.releaseReservation(transferId.toString(), transfer.getReservationId());
         } catch (LedgerRejectedException e) {
-            writer.recordReleaseRefused(transferId, e);
+            writer.recordReleaseRefused(transferId, e.rejection());
             // Not retried: the money stays held until the reservation expires.
             log.error(
                     "reservation release refused by the ledger",
                     kv("transfer.id", transferId),
-                    kv("ledger.status", e.ledgerStatus()),
+                    kv("ledger.status", e.rejection().ledgerStatus()),
                     e);
             return;
         }

@@ -4,10 +4,11 @@ import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.domain.FailureReason;
-import dev.treyer.sagapay.orchestrator.domain.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.SagaStep;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.junit.jupiter.api.BeforeEach;
@@ -153,7 +154,8 @@ class SagaReprisePollerTest {
     @Test
     void pollerFailsAClearedTransferTheLedgerRefusesToPost() {
         UUID transferId = forceTransferInto(TransferStatus.CLEARED);
-        fakeLedgerPort.willFailPost(new LedgerRejectedException("NOT_FOUND", "no matching reservation", null));
+        fakeLedgerPort.willFailPost(
+                new LedgerRejectedException(new SagaStep.Rejection("NOT_FOUND", "no matching reservation"), null));
 
         reprisePoller.sweep();
 
@@ -219,7 +221,8 @@ class SagaReprisePollerTest {
     @Test
     void pollerDoesNotRetryAReleaseTheLedgerRefused() {
         UUID transferId = forceFailedTransferWithRelease("RETRY");
-        fakeLedgerPort.willFailRelease(new LedgerRejectedException("INVALID_ARGUMENT", "bad id", null));
+        fakeLedgerPort.willFailRelease(
+                new LedgerRejectedException(new SagaStep.Rejection("INVALID_ARGUMENT", "bad id"), null));
 
         reprisePoller.sweep();
         reprisePoller.sweep();

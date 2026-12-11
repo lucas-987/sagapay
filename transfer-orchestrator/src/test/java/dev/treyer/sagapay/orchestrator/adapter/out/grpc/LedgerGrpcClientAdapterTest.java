@@ -6,9 +6,10 @@ import dev.treyer.sagapay.ledger.v1.CheckAndReserveRequest;
 import dev.treyer.sagapay.ledger.v1.CheckAndReserveResponse;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
 import dev.treyer.sagapay.ledger.v1.ReleaseReservationRequest;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.config.LedgerProperties;
-import dev.treyer.sagapay.orchestrator.domain.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.SagaStep;
 import dev.treyer.sagapay.orchestrator.security.LedgerContainer;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
@@ -132,7 +133,7 @@ class LedgerGrpcClientAdapterTest {
                         UUID.randomUUID().toString(), bobAccountId, tomaszAccountId, Money.of("1.00", "EUR")))
                 .isInstanceOfSatisfying(
                         LedgerRejectedException.class,
-                        e -> assertThat(e.ledgerStatus()).isEqualTo("NOT_FOUND"));
+                        e -> assertThat(e.rejection().ledgerStatus()).isEqualTo("NOT_FOUND"));
     }
 
     @Test
@@ -185,8 +186,7 @@ class LedgerGrpcClientAdapterTest {
             assertThatThrownBy(
                             () -> refusing.releaseReservation(UUID.randomUUID().toString(), UUID.randomUUID()))
                     .isInstanceOfSatisfying(LedgerRejectedException.class, e -> {
-                        assertThat(e.ledgerStatus()).isEqualTo(code.name());
-                        assertThat(e.getMessage()).isEqualTo("refused");
+                        assertThat(e.rejection()).isEqualTo(new SagaStep.Rejection(code.name(), "refused"));
                     });
         } finally {
             inProcess.shutdownNow();

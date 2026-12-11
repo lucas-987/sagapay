@@ -8,10 +8,11 @@ import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
 import dev.treyer.sagapay.ledger.v1.PostTransferRequest;
 import dev.treyer.sagapay.ledger.v1.ReleaseReservationRequest;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.config.LedgerProperties;
-import dev.treyer.sagapay.orchestrator.domain.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.SagaStep;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.grpc.Channel;
 import io.grpc.Metadata;
@@ -160,7 +161,8 @@ public class LedgerGrpcClientAdapter implements LedgerPort {
     private RuntimeException classify(StatusRuntimeException e) {
         Status.Code code = e.getStatus().getCode();
         if (REJECTION_CODES.contains(code)) {
-            return new LedgerRejectedException(code.name(), e.getStatus().getDescription(), e);
+            return new LedgerRejectedException(
+                    new SagaStep.Rejection(code.name(), e.getStatus().getDescription()), e);
         }
         if (code == Status.Code.UNAUTHENTICATED) {
             // Another attempt with the same token would be refused the same way.

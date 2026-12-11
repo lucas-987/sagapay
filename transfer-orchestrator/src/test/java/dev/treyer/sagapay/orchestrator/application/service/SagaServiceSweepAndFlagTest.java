@@ -7,6 +7,7 @@ import ch.qos.logback.core.read.ListAppender;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaMetricsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
@@ -14,8 +15,8 @@ import dev.treyer.sagapay.orchestrator.application.port.out.TransferPort;
 import dev.treyer.sagapay.orchestrator.application.service.SagaTransitionWriter.FlagOutcome;
 import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.domain.LedgerUnavailableException;
+import dev.treyer.sagapay.orchestrator.domain.SagaStep;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.junit.jupiter.api.AfterEach;
@@ -217,7 +218,7 @@ class SagaServiceSweepAndFlagTest {
         when(transfers.findById(id)).thenReturn(Optional.of(transfer));
         FraudResult result = flagged(id);
         when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
-        doThrow(new LedgerRejectedException("NOT_FOUND", "no reservation", null))
+        doThrow(new LedgerRejectedException(new SagaStep.Rejection("NOT_FOUND", "no reservation"), null))
                 .when(ledger)
                 .releaseReservation(any(), any());
 
@@ -241,7 +242,7 @@ class SagaServiceSweepAndFlagTest {
     void aRefusedPostIsAWarningNamingTheLedgerStatus() {
         UUID id = UUID.randomUUID();
         cleared(id);
-        doThrow(new LedgerRejectedException("NOT_FOUND", "expired", null))
+        doThrow(new LedgerRejectedException(new SagaStep.Rejection("NOT_FOUND", "expired"), null))
                 .when(ledger)
                 .postTransfer(any(), any(), any(), any(Money.class));
         when(writer.tryApplyPostingRejected(eq(id), any(), any(), any(), any())).thenReturn(true);

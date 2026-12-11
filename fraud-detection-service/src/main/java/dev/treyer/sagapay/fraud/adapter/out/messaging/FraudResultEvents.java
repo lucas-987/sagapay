@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.fraud.adapter.out.messaging;
 
 import dev.treyer.sagapay.common.event.CloudEvent;
-import dev.treyer.sagapay.fraud.domain.FraudResultEventType;
+import dev.treyer.sagapay.fraud.adapter.out.FraudResultEventType;
 import dev.treyer.sagapay.fraud.domain.OutboxMessage;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;

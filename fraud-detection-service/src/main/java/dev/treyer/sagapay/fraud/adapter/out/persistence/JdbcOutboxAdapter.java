@@ -29,6 +29,7 @@ class JdbcOutboxAdapter implements OutboxPort, OutboxRelayPort {
 
     @Override
     public void save(OutgoingFraudResultEvent result) {
+        FraudResultPayload payload = FraudResultPayload.fromOutgoingFraudResultEvent(result);
         jdbc.sql("""
                         insert into outbox (id, aggregate_type, aggregate_id, event_type, payload)
                         values (:id, :aggregateType, :aggregateId, :eventType, cast(:payload as jsonb))
@@ -36,10 +37,8 @@ class JdbcOutboxAdapter implements OutboxPort, OutboxRelayPort {
                 .param("id", UUID.randomUUID())
                 .param("aggregateType", TRANSFER_AGGREGATE)
                 .param("aggregateId", result.transferId())
-                .param(
-                        "eventType",
-                        FraudResultData.getFraudResultEventType(result).wireName())
-                .param("payload", jsonMapper.writeValueAsString(FraudResultData.fromOutgoingFraudResultEvent(result)))
+                .param("eventType", payload.eventType().wireName())
+                .param("payload", jsonMapper.writeValueAsString(payload))
                 .update();
     }
 

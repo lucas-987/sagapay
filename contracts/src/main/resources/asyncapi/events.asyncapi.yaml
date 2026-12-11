@@ -121,7 +121,7 @@ components:
           - $ref: '#/components/schemas/CloudEvent'
           - properties:
               type: { const: TransferCleared.v1 }
-              data: { $ref: '#/components/schemas/FraudResultData' }
+              data: { $ref: '#/components/schemas/TransferClearedPayload' }
     TransferFlagged:
       name: TransferFlagged
       title: TransferFlagged
@@ -132,7 +132,7 @@ components:
           - $ref: '#/components/schemas/CloudEvent'
           - properties:
               type: { const: TransferFlagged.v1 }
-              data: { $ref: '#/components/schemas/FraudResultData' }
+              data: { $ref: '#/components/schemas/TransferFlaggedPayload' }
   schemas:
     CloudEvent:
       type: object
@@ -200,8 +200,9 @@ components:
               type: string
               description: Code of `transfers.failure_reason`.
               enum: [INSUFFICIENT_FUNDS, RESERVE_REJECTED, POST_REJECTED, SCREENING_TIMEOUT, VERIFICATION_EXPIRED]
-    FraudResultData:
+    FraudResultPayload:
       type: object
+      description: The fields every payload of `payments.fraud.results` carries.
       required: [transferId, senderId, decision, score, reasons, modelVersion, ts]
       properties:
         transferId: { type: string, format: uuid }
@@ -213,3 +214,15 @@ components:
           items: { type: string, enum: [VELOCITY, NEW_RECIPIENT, AMOUNT_ROUND] }
         modelVersion: { type: string }
         ts: { type: string, format: date-time }
+    TransferClearedPayload:
+      allOf:
+        - $ref: '#/components/schemas/FraudResultPayload'
+        - type: object
+          properties:
+            decision: { const: CLEARED }
+    TransferFlaggedPayload:
+      allOf:
+        - $ref: '#/components/schemas/FraudResultPayload'
+        - type: object
+          properties:
+            decision: { const: FLAGGED }

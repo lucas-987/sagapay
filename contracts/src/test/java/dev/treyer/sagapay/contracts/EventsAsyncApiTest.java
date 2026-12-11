@@ -124,8 +124,8 @@ class EventsAsyncApiTest {
         "TransferPosted, TransferPostedPayload",
         "TransferBlocked, TransferBlockedPayload",
         "TransferFailed, TransferFailedPayload",
-        "TransferCleared, FraudResultData",
-        "TransferFlagged, FraudResultData"
+        "TransferCleared, TransferClearedPayload",
+        "TransferFlagged, TransferFlaggedPayload"
     })
     void messageHasItsTypeAndItsDataSchema(String message, String dataSchema) {
         Map<String, Object> envelope = envelope(message);
@@ -190,9 +190,18 @@ class EventsAsyncApiTest {
                         "VERIFICATION_EXPIRED"));
     }
 
+    @ParameterizedTest(name = "the payload of {0} fixes decision to {1}")
+    @CsvSource({"TransferCleared, CLEARED", "TransferFlagged, FLAGGED"})
+    void eachFraudPayloadFixesItsDecision(String message, String decision) {
+        Map<String, Object> extension =
+                castMap(((List<?>) schema(message + "Payload").get("allOf")).get(1));
+
+        assertThat(map(map(extension, "properties"), "decision")).isEqualTo(Map.of("const", decision));
+    }
+
     @Test
     void fraudResultRequiresItsSevenFields() {
-        assertThat(schema("FraudResultData").get("required"))
+        assertThat(schema("FraudResultPayload").get("required"))
                 .isEqualTo(List.of("transferId", "senderId", "decision", "score", "reasons", "modelVersion", "ts"));
     }
 
@@ -243,7 +252,7 @@ class EventsAsyncApiTest {
     }
 
     private static Map<String, Object> fraudProperty(String name) {
-        return map(map(schema("FraudResultData"), "properties"), name);
+        return map(map(schema("FraudResultPayload"), "properties"), name);
     }
 
     private static Map<String, Object> envelope(String messageName) {

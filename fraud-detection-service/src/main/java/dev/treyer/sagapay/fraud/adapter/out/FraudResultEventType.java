@@ -1,6 +1,6 @@
-package dev.treyer.sagapay.fraud.domain;
+package dev.treyer.sagapay.fraud.adapter.out;
 
-/** The events of {@code payments.fraud.results}. */
+/** The names the event contract gives the events of {@code payments.fraud.results}, shared by the adapter that stores them and the one that publishes them. */
 public enum FraudResultEventType {
     TRANSFER_CLEARED("TransferCleared"),
     TRANSFER_FLAGGED("TransferFlagged");

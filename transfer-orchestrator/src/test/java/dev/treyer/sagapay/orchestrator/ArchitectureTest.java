@@ -56,6 +56,20 @@ class ArchitectureTest {
             .dependOnClassesThat()
             .resideInAnyPackage("jakarta.persistence..", "org.hibernate..");
 
+    /** The classes generated from the contracts are the wire format: only an adapter translates them. */
+    @ArchTest
+    static final ArchRule onlyAdaptersUseTheGeneratedContractClasses = noClasses()
+            .that()
+            .resideInAnyPackage("..orchestrator.domain..", "..orchestrator.application..", "..orchestrator.config..")
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage(
+                    "dev.treyer.sagapay.transfer.api..",
+                    "dev.treyer.sagapay.transfer.model..",
+                    "dev.treyer.sagapay.activity.model..",
+                    "dev.treyer.sagapay.ledger.v1..",
+                    "dev.treyer.sagapay.common.v1..");
+
     @ArchTest
     static final ArchRule inboundAdaptersDoNotCallOutboundAdapters = noClasses()
             .that()

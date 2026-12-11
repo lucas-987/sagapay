@@ -42,6 +42,19 @@ class ArchitectureTest {
                     "io.grpc..",
                     "jakarta.servlet..");
 
+    /** The classes generated from the contracts are the wire format: only an adapter translates them. */
+    @ArchTest
+    static final ArchRule onlyAdaptersUseTheGeneratedContractClasses = noClasses()
+            .that()
+            .resideInAnyPackage("..ledger.domain..", "..ledger.application..", "..ledger.config..")
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage(
+                    "dev.treyer.sagapay.ledger.api..",
+                    "dev.treyer.sagapay.ledger.model..",
+                    "dev.treyer.sagapay.ledger.v1..",
+                    "dev.treyer.sagapay.common.v1..");
+
     @ArchTest
     static final ArchRule inboundAdaptersDoNotCallOutboundAdapters = noClasses()
             .that()

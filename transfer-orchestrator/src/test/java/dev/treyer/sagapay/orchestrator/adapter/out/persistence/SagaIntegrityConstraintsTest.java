@@ -52,6 +52,18 @@ class SagaIntegrityConstraintsTest {
         jdbc.update("update transfers set failure_reason = ? where id = ?", reason, newTransfer());
     }
 
+    @Test
+    void anOutboxRowWithoutAPartitionKeyIsRefused() {
+        assertThatThrownBy(() -> jdbc.update(
+                        "insert into outbox (id, aggregate_type, aggregate_id, partition_key, event_type, payload)"
+                                + " values (?, 'Transfer', ?, '', 'TransferInitiated', '{}'::jsonb)",
+                        UUID.randomUUID(),
+                        UUID.randomUUID()))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .rootCause()
+                .hasMessageContaining("chk_outbox_partition_key");
+    }
+
     @ParameterizedTest
     @EnumSource(SagaStepName.class)
     void everyStepNameIsAccepted(SagaStepName step) {

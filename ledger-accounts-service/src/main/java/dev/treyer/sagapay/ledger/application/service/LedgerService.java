@@ -21,7 +21,6 @@ import dev.treyer.sagapay.ledger.application.port.out.ReservationPort;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.domain.AccountLookup;
 import dev.treyer.sagapay.ledger.domain.CheckAndReserveResult;
-import dev.treyer.sagapay.ledger.domain.CurrencyMismatchException;
 import dev.treyer.sagapay.ledger.domain.IdempotencyConflictException;
 import dev.treyer.sagapay.ledger.domain.InvalidAmountException;
 import dev.treyer.sagapay.ledger.domain.LedgerIdempotencyId;
@@ -99,8 +98,8 @@ public class LedgerService
         // be posted, and the sender learns of it before the fraud check.
         Account toAccount = accounts.findById(toAccountId).orElseThrow(() -> new AccountNotFoundException(toAccountId));
 
-        requireSameCurrency(account, amount);
-        requireSameCurrency(toAccount, amount);
+        account.requireSameCurrency(amount);
+        toAccount.requireSameCurrency(amount);
         BigDecimal requestedAmount = amount.amount();
         if (requestedAmount.signum() <= 0) {
             // A non-positive amount would pass the funds check and only fail on the
@@ -109,7 +108,7 @@ public class LedgerService
         }
 
         BigDecimal held = heldAmount(fromAccountId);
-        BigDecimal available = account.getBalance().subtract(held);
+        BigDecimal available = account.computeAvailableBalance(held);
 
         UUID reservationId = UUID.randomUUID();
         Instant expiresAt = Instant.now().plusMillis(reservationTtlMs);
@@ -178,8 +177,8 @@ public class LedgerService
             }
         }
 
-        requireSameCurrency(fromAccount, amount);
-        requireSameCurrency(toAccount, amount);
+        fromAccount.requireSameCurrency(amount);
+        toAccount.requireSameCurrency(amount);
 
         // A concurrent replay may have committed since the lock-free check.
         memoized = existingPostResult(transferId, fromAccountId, toAccountId, requestedAmount);
@@ -247,7 +246,7 @@ public class LedgerService
     public WalletSnapshot getWallet(UUID accountId) {
         Account account = requireAccount(accountId);
         BigDecimal held = heldAmount(accountId);
-        BigDecimal available = account.getBalance().subtract(held);
+        BigDecimal available = account.computeAvailableBalance(held);
         String currency = account.getCurrency();
         return new WalletSnapshot(
                 Money.of(account.getBalance(), currency), Money.of(available, currency), Money.of(held, currency));
@@ -293,13 +292,6 @@ public class LedgerService
 
     private BigDecimal heldAmount(UUID accountId) {
         return reservations.sumAmountByAccountIdAndStatus(accountId, ReservationStatus.ACTIVE);
-    }
-
-    private static void requireSameCurrency(Account account, Money amount) {
-        if (!amount.hasCurrencyCode(account.getCurrency())) {
-            throw new CurrencyMismatchException("currency mismatch: account " + account.getId() + " is "
-                    + account.getCurrency() + ", amount is " + amount.currency().getCurrencyCode());
-        }
     }
 
     private Optional<Boolean> existingPostResult(

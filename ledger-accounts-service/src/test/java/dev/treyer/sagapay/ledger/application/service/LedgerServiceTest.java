@@ -269,6 +269,18 @@ class LedgerServiceTest {
     }
 
     @Test
+    void checkAndReserveRejectsCurrencyMismatchOnSenderAccount() {
+        Account from = newAccount("USD", "100.0000");
+        Account to = newAccount("EUR", "0.0000");
+        String transferId = UUID.randomUUID().toString();
+        Money amount = Money.of("30.00", "EUR");
+
+        assertThatThrownBy(() -> checkAndReserveUseCase.checkAndReserve(transferId, from.getId(), to.getId(), amount))
+                .isExactlyInstanceOf(CurrencyMismatchException.class)
+                .hasMessage("currency mismatch: account " + from.getId() + " is USD, amount is EUR");
+    }
+
+    @Test
     void checkAndReserveRejectsCurrencyMismatchOnDestinationAccount() {
         Account from = newAccount("EUR", "100.0000");
         Account to = newAccount("USD", "0.0000");
@@ -295,6 +307,18 @@ class LedgerServiceTest {
 
         assertThatThrownBy(() -> postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount))
                 .isInstanceOf(CurrencyMismatchException.class);
+    }
+
+    @Test
+    void postTransferRejectsCurrencyMismatchOnSenderAccount() {
+        Account from = newAccount("USD", "100.0000");
+        Account to = newAccount("EUR", "0.0000");
+        String transferId = UUID.randomUUID().toString();
+        Money amount = Money.of("30.00", "EUR");
+
+        assertThatThrownBy(() -> postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount))
+                .isExactlyInstanceOf(CurrencyMismatchException.class)
+                .hasMessage("currency mismatch: account " + from.getId() + " is USD, amount is EUR");
     }
 
     @Test

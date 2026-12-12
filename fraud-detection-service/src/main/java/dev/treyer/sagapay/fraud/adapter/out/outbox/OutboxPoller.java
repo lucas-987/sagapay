@@ -1,9 +1,7 @@
-package dev.treyer.sagapay.fraud.adapter.out.messaging;
+package dev.treyer.sagapay.fraud.adapter.out.outbox;
 
 import dev.treyer.sagapay.common.event.CloudEvent;
-import dev.treyer.sagapay.fraud.application.port.out.OutboxRelayPort;
 import dev.treyer.sagapay.fraud.config.OutboxProperties;
-import dev.treyer.sagapay.fraud.domain.OutboxMessage;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.TraceContext;
 import io.micrometer.tracing.Tracer;
@@ -38,7 +36,7 @@ class OutboxPoller {
 
     private static final String TRACEPARENT_VERSION = "00";
 
-    private final OutboxRelayPort outbox;
+    private final OutboxTable outbox;
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final JsonMapper jsonMapper;
     private final Tracer tracer;
@@ -46,7 +44,7 @@ class OutboxPoller {
     private final String topic;
 
     OutboxPoller(
-            OutboxRelayPort outbox,
+            OutboxTable outbox,
             KafkaTemplate<String, String> kafkaTemplate,
             JsonMapper jsonMapper,
             Tracer tracer,
@@ -70,7 +68,7 @@ class OutboxPoller {
             return;
         }
         Set<UUID> quarantined = new HashSet<>();
-        for (OutboxMessage message : outbox.findPublishable(batchSize)) {
+        for (PublishableEvent message : outbox.findPublishable(batchSize)) {
             UUID key = message.aggregateId();
             if (quarantined.contains(key)) {
                 continue;
@@ -100,7 +98,7 @@ class OutboxPoller {
         }
     }
 
-    private void publish(OutboxMessage message) {
+    private void publish(PublishableEvent message) {
         CloudEvent<JsonNode> event = FraudResultEvents.of(message, jsonMapper);
 
         // A new span per publish: the scheduler thread has no trace to inherit. The W3C header is

@@ -12,6 +12,8 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 @AnalyzeClasses(packages = "dev.treyer.sagapay.fraud", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
 
+    private static final String OUTBOX_ROW_TYPE = ".*\\.(OutboxRow|PublishableEvent)(\\$.*)?";
+
     @ArchTest
     static final ArchRule domainDependsOnNoOtherLayer = noClasses()
             .that()
@@ -36,6 +38,20 @@ class ArchitectureTest {
                     "jakarta.servlet..",
                     "tools.jackson..",
                     "com.fasterxml.jackson..");
+
+    /**
+     * A row of the outbox belongs to the adapters that write and read the table: the domain and the
+     * application record an event, never a row.
+     */
+    @ArchTest
+    static final ArchRule noOutboxRowTypeInTheDomainOrTheApplication = noClasses()
+            .that()
+            .resideInAnyPackage("..fraud.domain..", "..fraud.application..")
+            .should()
+            .haveNameMatching(OUTBOX_ROW_TYPE)
+            .orShould()
+            .dependOnClassesThat()
+            .haveNameMatching(OUTBOX_ROW_TYPE);
 
     @ArchTest
     static final ArchRule inboundAdaptersDoNotCallOutboundAdapters = noClasses()

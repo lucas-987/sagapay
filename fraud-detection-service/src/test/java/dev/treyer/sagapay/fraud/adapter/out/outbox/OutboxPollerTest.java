@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.fraud.adapter.out.messaging;
+package dev.treyer.sagapay.fraud.adapter.out.outbox;
 
 import dev.treyer.sagapay.fraud.FraudResultsTopic;
 import dev.treyer.sagapay.fraud.TestcontainersConfiguration;

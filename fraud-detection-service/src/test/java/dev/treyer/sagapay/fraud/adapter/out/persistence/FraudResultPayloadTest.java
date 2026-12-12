@@ -1,6 +1,5 @@
 package dev.treyer.sagapay.fraud.adapter.out.persistence;
 
-import dev.treyer.sagapay.fraud.adapter.out.FraudResultEventType;
 import dev.treyer.sagapay.fraud.adapter.out.persistence.FraudResultPayload.TransferClearedPayload;
 import dev.treyer.sagapay.fraud.adapter.out.persistence.FraudResultPayload.TransferFlaggedPayload;
 import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent.TransferCleared;

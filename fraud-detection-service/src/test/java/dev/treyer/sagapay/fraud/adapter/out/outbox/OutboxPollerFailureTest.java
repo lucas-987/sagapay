@@ -1,8 +1,6 @@
-package dev.treyer.sagapay.fraud.adapter.out.messaging;
+package dev.treyer.sagapay.fraud.adapter.out.outbox;
 
-import dev.treyer.sagapay.fraud.application.port.out.OutboxRelayPort;
 import dev.treyer.sagapay.fraud.config.OutboxProperties;
-import dev.treyer.sagapay.fraud.domain.OutboxMessage;
 import io.micrometer.tracing.Tracer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.errors.RecordTooLargeException;
@@ -35,7 +33,7 @@ import static org.mockito.Mockito.when;
 /** What a run does when a row cannot be sent; the queries themselves are tested on a real database. */
 class OutboxPollerFailureTest {
 
-    private final OutboxRelayPort outbox = mock(OutboxRelayPort.class);
+    private final OutboxTable outbox = mock(OutboxTable.class);
 
     @SuppressWarnings("unchecked")
     private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
@@ -52,8 +50,8 @@ class OutboxPollerFailureTest {
     private static final UUID KEY_2 = UUID.randomUUID();
     private static final UUID KEY_3 = UUID.randomUUID();
 
-    private static OutboxMessage row(UUID key) {
-        return new OutboxMessage(UUID.randomUUID(), "Transfer", key, "TransferCleared", "{}");
+    private static PublishableEvent row(UUID key) {
+        return new PublishableEvent(UUID.randomUUID(), key, "TransferCleared", "{}");
     }
 
     private static ArgumentMatcher<ProducerRecord<String, String>> keyedBy(UUID key) {
@@ -70,11 +68,11 @@ class OutboxPollerFailureTest {
         when(kafka.send(argThat(keyedBy(key)))).thenReturn(CompletableFuture.failedFuture(failure));
     }
 
-    private void rows(OutboxMessage... rows) {
+    private void rows(PublishableEvent... rows) {
         when(outbox.findPublishable(100)).thenReturn(List.of(rows));
     }
 
-    private static UUID idOf(OutboxMessage row) {
+    private static UUID idOf(PublishableEvent row) {
         return row.id();
     }
 
@@ -101,9 +99,9 @@ class OutboxPollerFailureTest {
     @Tag("M3-S53")
     @DisplayName("A Kafka outage quarantines nothing and keeps the order")
     void aTemporaryFailureStopsTheRunKeepsWhatWasSentAndQuarantinesNothing() {
-        OutboxMessage sent = row(KEY_1);
-        OutboxMessage failing = row(KEY_2);
-        OutboxMessage after = row(KEY_3);
+        PublishableEvent sent = row(KEY_1);
+        PublishableEvent failing = row(KEY_2);
+        PublishableEvent after = row(KEY_3);
         rows(sent, failing, after);
         sendFailsFor(KEY_2, new IllegalStateException("broker down"));
 
@@ -120,9 +118,9 @@ class OutboxPollerFailureTest {
     @Tag("M3-S52")
     @DisplayName("A row that cannot be published blocks only its own key")
     void aMessageTooLargeQuarantinesItsKeyAndTheOtherKeysGoOn() {
-        OutboxMessage tooLarge = row(KEY_1);
-        OutboxMessage sameKey = row(KEY_1);
-        OutboxMessage otherKey = row(KEY_2);
+        PublishableEvent tooLarge = row(KEY_1);
+        PublishableEvent sameKey = row(KEY_1);
+        PublishableEvent otherKey = row(KEY_2);
         rows(tooLarge, sameKey, otherKey);
         sendFailsFor(KEY_1, new KafkaProducerException(null, "send failed", new RecordTooLargeException("too large")));
 
@@ -140,9 +138,8 @@ class OutboxPollerFailureTest {
     @DisplayName("A row that cannot be published blocks only its own key")
     @SuppressWarnings("unchecked")
     void aPayloadThatIsNotJsonQuarantinesItsKeyWithoutSendingIt() {
-        OutboxMessage malformed =
-                new OutboxMessage(UUID.randomUUID(), "Transfer", KEY_1, "TransferCleared", "not json");
-        OutboxMessage otherKey = row(KEY_2);
+        PublishableEvent malformed = new PublishableEvent(UUID.randomUUID(), KEY_1, "TransferCleared", "not json");
+        PublishableEvent otherKey = row(KEY_2);
         rows(malformed, otherKey);
 
         assertThatCode(poller::drain).doesNotThrowAnyException();
@@ -154,8 +151,8 @@ class OutboxPollerFailureTest {
 
     @Test
     void theRowsOfAKeyAreSentInTheOrderTheyWereRead() {
-        OutboxMessage first = row(KEY_1);
-        OutboxMessage second = row(KEY_1);
+        PublishableEvent first = row(KEY_1);
+        PublishableEvent second = row(KEY_1);
         rows(first, second);
 
         poller.drain();

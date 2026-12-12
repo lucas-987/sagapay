@@ -1,8 +1,6 @@
-package dev.treyer.sagapay.fraud.adapter.out.messaging;
+package dev.treyer.sagapay.fraud.adapter.out.outbox;
 
-import dev.treyer.sagapay.fraud.application.port.out.OutboxRelayPort;
 import dev.treyer.sagapay.fraud.config.OutboxProperties;
-import dev.treyer.sagapay.fraud.domain.OutboxMessage;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.TraceContext;
 import io.micrometer.tracing.Tracer;
@@ -31,7 +29,7 @@ class OutboxPollerTraceparentTest {
     private static final String TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
     private static final String SPAN_ID = "00f067aa0ba902b7";
 
-    private final OutboxRelayPort outbox = mock(OutboxRelayPort.class);
+    private final OutboxTable outbox = mock(OutboxTable.class);
 
     @SuppressWarnings("unchecked")
     private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
@@ -57,8 +55,8 @@ class OutboxPollerTraceparentTest {
         when(context.spanId()).thenReturn(SPAN_ID);
         when(outbox.tryLockPublisher()).thenReturn(true);
         when(outbox.findPublishable(100))
-                .thenReturn(List.of(
-                        new OutboxMessage(UUID.randomUUID(), "Transfer", UUID.randomUUID(), "TransferCleared", "{}")));
+                .thenReturn(
+                        List.of(new PublishableEvent(UUID.randomUUID(), UUID.randomUUID(), "TransferCleared", "{}")));
     }
 
     @ParameterizedTest(name = "sampled={0}")

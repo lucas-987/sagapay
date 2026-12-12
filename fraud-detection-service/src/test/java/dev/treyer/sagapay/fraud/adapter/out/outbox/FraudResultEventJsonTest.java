@@ -1,6 +1,5 @@
-package dev.treyer.sagapay.fraud.adapter.out.messaging;
+package dev.treyer.sagapay.fraud.adapter.out.outbox;
 
-import dev.treyer.sagapay.fraud.domain.OutboxMessage;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.json.JsonTest;
@@ -30,8 +29,7 @@ class FraudResultEventJsonTest {
                 "ts":"2026-03-01T10:15:30Z"}""".formatted(transfer, sender);
 
         String json = jsonMapper.writeValueAsString(FraudResultEvents.of(
-                new OutboxMessage(rowId, "Transfer", UUID.fromString(transfer), "TransferFlagged", payload),
-                jsonMapper));
+                new PublishableEvent(rowId, UUID.fromString(transfer), "TransferFlagged", payload), jsonMapper));
 
         ObjectNode event = (ObjectNode) jsonMapper.readTree(json);
         JsonNode time = event.remove("time");

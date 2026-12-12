@@ -1,6 +1,5 @@
-package dev.treyer.sagapay.fraud.adapter.out.messaging;
+package dev.treyer.sagapay.fraud.adapter.out.outbox;
 
-import dev.treyer.sagapay.fraud.application.port.out.OutboxRelayPort;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.stereotype.Component;
@@ -10,11 +9,11 @@ import org.springframework.stereotype.Component;
 @Component
 class OutboxMetrics {
 
-    OutboxMetrics(MeterRegistry registry, OutboxRelayPort outbox) {
-        Gauge.builder("outbox.oldest.unpublished.age", outbox, OutboxRelayPort::oldestPublishableAgeSeconds)
+    OutboxMetrics(MeterRegistry registry, OutboxTable outbox) {
+        Gauge.builder("outbox.oldest.unpublished.age", outbox, OutboxTable::oldestPublishableAgeSeconds)
                 .baseUnit("seconds")
                 .register(registry);
-        Gauge.builder("outbox.quarantined.keys", outbox, OutboxRelayPort::countQuarantinedKeys)
+        Gauge.builder("outbox.quarantined.keys", outbox, OutboxTable::countQuarantinedKeys)
                 .register(registry);
     }
 }

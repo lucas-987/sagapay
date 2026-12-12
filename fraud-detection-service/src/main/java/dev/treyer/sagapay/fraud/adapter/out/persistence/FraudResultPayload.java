@@ -3,7 +3,6 @@ package dev.treyer.sagapay.fraud.adapter.out.persistence;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
-import dev.treyer.sagapay.fraud.adapter.out.FraudResultEventType;
 import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent;
 import dev.treyer.sagapay.fraud.domain.FraudDecision;
 import dev.treyer.sagapay.fraud.domain.FraudRule;

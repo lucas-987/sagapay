@@ -1,10 +1,7 @@
-package dev.treyer.sagapay.orchestrator.adapter.out.messaging;
+package dev.treyer.sagapay.orchestrator.adapter.out.outbox;
 
 import dev.treyer.sagapay.common.event.CloudEvent;
-import dev.treyer.sagapay.common.event.TransferEventType;
-import dev.treyer.sagapay.orchestrator.application.port.out.OutboxRelayPort;
 import dev.treyer.sagapay.orchestrator.config.OutboxProperties;
-import dev.treyer.sagapay.orchestrator.domain.OutboxRow;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.TraceContext;
 import io.micrometer.tracing.Tracer;
@@ -32,22 +29,21 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
  * after it keep their order; a permanent one sets its key aside, and the other keys go on.
  */
 @Component
-public class OutboxPoller {
+class OutboxPoller {
 
     private static final Logger log = LoggerFactory.getLogger(OutboxPoller.class);
 
-    private static final String SOURCE = "transfer-orchestrator";
     private static final String TRACEPARENT_VERSION = "00";
 
-    private final OutboxRelayPort outbox;
+    private final OutboxTable outbox;
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final JsonMapper jsonMapper;
     private final Tracer tracer;
     private final int batchSize;
     private final String topic;
 
-    public OutboxPoller(
-            OutboxRelayPort outbox,
+    OutboxPoller(
+            OutboxTable outbox,
             KafkaTemplate<String, String> kafkaTemplate,
             JsonMapper jsonMapper,
             Tracer tracer,
@@ -68,8 +64,8 @@ public class OutboxPoller {
             return;
         }
         Set<String> quarantined = new HashSet<>();
-        for (OutboxRow row : outbox.findPublishable(batchSize)) {
-            String key = row.getPartitionKey();
+        for (PublishableEvent row : outbox.findPublishable(batchSize)) {
+            String key = row.partitionKey();
             if (quarantined.contains(key)) {
                 continue;
             }
@@ -80,31 +76,22 @@ public class OutboxPoller {
                 if (permanent.isEmpty()) {
                     log.warn(
                             "outbox publish failed, retrying on the next run",
-                            kv("outbox.id", row.getId()),
-                            kv("event.type", row.getEventType()),
+                            kv("outbox.id", row.id()),
+                            kv("event.type", row.eventType()),
                             e);
                     return;
                 }
-                log.error(
-                        "outbox key quarantined",
-                        kv("outbox.id", row.getId()),
-                        kv("event.type", row.getEventType()),
-                        e);
-                outbox.quarantine(key, row.getId(), permanent.get().toString());
+                log.error("outbox key quarantined", kv("outbox.id", row.id()), kv("event.type", row.eventType()), e);
+                outbox.quarantine(key, row.id(), permanent.get().toString());
                 quarantined.add(key);
                 continue;
             }
-            outbox.markPublished(row.getId());
+            outbox.markPublished(row.id());
         }
     }
 
-    private void publish(OutboxRow row) {
-        CloudEvent<JsonNode> event = CloudEvent.of(
-                row.getId(),
-                SOURCE,
-                TransferEventType.cloudEventType(row.getEventType()),
-                row.getAggregateId().toString(),
-                jsonMapper.readTree(row.getPayload()));
+    private void publish(PublishableEvent row) {
+        CloudEvent<JsonNode> event = TransferEvents.of(row, jsonMapper);
 
         // A new span per publish: the scheduler thread has no trace to inherit.
         // The W3C header is built by hand because the auto-configured Propagator
@@ -116,7 +103,7 @@ public class OutboxPoller {
             String traceparent = TRACEPARENT_VERSION + "-" + context.traceId() + "-" + context.spanId() + "-" + flags;
 
             ProducerRecord<String, String> record =
-                    new ProducerRecord<>(topic, row.getPartitionKey(), jsonMapper.writeValueAsString(event));
+                    new ProducerRecord<>(topic, row.partitionKey(), jsonMapper.writeValueAsString(event));
             record.headers().add("traceparent", traceparent.getBytes(StandardCharsets.UTF_8));
             kafkaTemplate.send(record).join();
         } catch (RuntimeException e) {

@@ -1,20 +1,27 @@
-package dev.treyer.sagapay.orchestrator.domain;
+package dev.treyer.sagapay.orchestrator.adapter.out.persistence;
 
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-/** {@code payload} holds JSON already serialized by the caller. */
+/**
+ * A row of {@code outbox}, built only from the event it records: the payload column holds that
+ * event's payload record and nothing else.
+ */
 @Entity
 @Table(name = "outbox")
-public class OutboxRow {
+class OutboxRow {
+
+    private static final String TRANSFER_AGGREGATE = "Transfer";
 
     @Id
     @Column(name = "id", nullable = false, updatable = false)
@@ -39,12 +46,9 @@ public class OutboxRow {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    @Column(name = "published_at")
-    private Instant publishedAt;
-
     protected OutboxRow() {}
 
-    public OutboxRow(
+    private OutboxRow(
             UUID id,
             String aggregateType,
             UUID aggregateId,
@@ -61,35 +65,44 @@ public class OutboxRow {
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
     }
 
-    public UUID getId() {
+    /** The id is the CloudEvent {@code id} of the publication, so a row republished after a crash keeps it. */
+    static OutboxRow fromOutgoingTransferEvent(OutgoingTransferEvent event, JsonMapper jsonMapper) {
+        TransferEventPayload payload = TransferEventPayload.fromOutgoingTransferEvent(event);
+        return new OutboxRow(
+                UUID.randomUUID(),
+                TRANSFER_AGGREGATE,
+                event.transfer().getId(),
+                payload.senderId().toString(),
+                payload.eventType(),
+                jsonMapper.writeValueAsString(payload),
+                event.occurredAt());
+    }
+
+    UUID getId() {
         return id;
     }
 
-    public String getAggregateType() {
+    String getAggregateType() {
         return aggregateType;
     }
 
-    public UUID getAggregateId() {
+    UUID getAggregateId() {
         return aggregateId;
     }
 
-    public String getPartitionKey() {
+    String getPartitionKey() {
         return partitionKey;
     }
 
-    public String getEventType() {
+    String getEventType() {
         return eventType;
     }
 
-    public String getPayload() {
+    String getPayload() {
         return payload;
     }
 
-    public Instant getCreatedAt() {
+    Instant getCreatedAt() {
         return createdAt;
-    }
-
-    public Instant getPublishedAt() {
-        return publishedAt;
     }
 }

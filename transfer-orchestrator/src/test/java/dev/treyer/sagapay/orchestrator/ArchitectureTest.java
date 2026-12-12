@@ -20,6 +20,8 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 @AnalyzeClasses(packages = "dev.treyer.sagapay.orchestrator", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
 
+    private static final String OUTBOX_ROW_TYPE = ".*\\.(OutboxRow|PublishableEvent)(\\$.*)?";
+
     @ArchTest
     static final ArchRule domainDependsOnNoOtherLayer = noClasses()
             .that()
@@ -55,6 +57,20 @@ class ArchitectureTest {
             .should()
             .dependOnClassesThat()
             .resideInAnyPackage("jakarta.persistence..", "org.hibernate..");
+
+    /**
+     * A row of the outbox belongs to the adapters that write and read the table: the domain and the
+     * application record an event, never a row.
+     */
+    @ArchTest
+    static final ArchRule noOutboxRowTypeInTheDomainOrTheApplication = noClasses()
+            .that()
+            .resideInAnyPackage("..orchestrator.domain..", "..orchestrator.application..")
+            .should()
+            .haveNameMatching(OUTBOX_ROW_TYPE)
+            .orShould()
+            .dependOnClassesThat()
+            .haveNameMatching(OUTBOX_ROW_TYPE);
 
     /** The classes generated from the contracts are the wire format: only an adapter translates them. */
     @ArchTest

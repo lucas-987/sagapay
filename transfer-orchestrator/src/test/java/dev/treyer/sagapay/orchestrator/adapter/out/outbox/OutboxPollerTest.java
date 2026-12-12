@@ -1,8 +1,7 @@
-package dev.treyer.sagapay.orchestrator.adapter.out.messaging;
+package dev.treyer.sagapay.orchestrator.adapter.out.outbox;
 
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.adapter.out.persistence.OutboxRepository;
-import dev.treyer.sagapay.orchestrator.domain.OutboxRow;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
@@ -20,12 +19,12 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.kafka.KafkaContainer;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -47,9 +46,6 @@ class OutboxPollerTest {
     private OutboxPoller outboxPoller;
 
     @Autowired
-    private OutboxRepository outboxRepository;
-
-    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
@@ -57,6 +53,9 @@ class OutboxPollerTest {
 
     @Autowired
     private DataSource dataSource;
+
+    @Autowired
+    private MeterRegistry meters;
 
     // Not the bootstrap-servers property: @ServiceConnection bypasses it, so it
     // still holds the static default address.
@@ -93,16 +92,21 @@ class OutboxPollerTest {
         consumer.close();
     }
 
-    private OutboxRow newUnpublishedRow(UUID senderId) {
-        String payload = "{\"senderId\":\"" + senderId + "\"}";
-        return outboxRepository.saveAndFlush(new OutboxRow(
-                UUID.randomUUID(),
-                "Transfer",
+    private UUID newUnpublishedRow(UUID senderId) {
+        UUID id = UUID.randomUUID();
+        jdbcTemplate.update(
+                "insert into outbox (id, aggregate_type, aggregate_id, partition_key, event_type, payload)"
+                        + " values (?, 'Transfer', ?, ?, 'TransferInitiated', cast(? as jsonb))",
+                id,
                 UUID.randomUUID(),
                 senderId.toString(),
-                "TransferInitiated",
-                payload,
-                Instant.now()));
+                "{\"senderId\":\"" + senderId + "\"}");
+        return id;
+    }
+
+    private boolean isPublished(UUID rowId) {
+        return jdbcTemplate.queryForObject(
+                "select published_at is not null from outbox where id = ?", Boolean.class, rowId);
     }
 
     /** Polls for the whole timeout: stopping at the expected count would hide a
@@ -124,14 +128,39 @@ class OutboxPollerTest {
     @Test
     void drainPublishesAnUnpublishedRowAndMarksItPublished() {
         UUID senderId = UUID.randomUUID();
-        OutboxRow row = newUnpublishedRow(senderId);
+        UUID rowId = newUnpublishedRow(senderId);
 
         outboxPoller.drain();
 
         List<ConsumerRecord<String, String>> found = pollFor(Set.of(senderId.toString()), Duration.ofSeconds(15));
         assertThat(found).hasSize(1);
-        assertThat(outboxRepository.findById(row.getId()).orElseThrow().getPublishedAt())
-                .isNotNull();
+        assertThat(isPublished(rowId)).isTrue();
+    }
+
+    @Test
+    void aRowIsPublishedAsACloudEventKeyedBySenderAboutItsTransfer() {
+        UUID senderId = UUID.randomUUID();
+        UUID transferId = UUID.randomUUID();
+        UUID rowId = UUID.randomUUID();
+        jdbcTemplate.update(
+                "insert into outbox (id, aggregate_type, aggregate_id, partition_key, event_type, payload)"
+                        + " values (?, 'Transfer', ?, ?, 'FundsReserved', cast(? as jsonb))",
+                rowId,
+                transferId,
+                senderId.toString(),
+                "{\"senderId\":\"" + senderId + "\"}");
+
+        outboxPoller.drain();
+
+        ConsumerRecord<String, String> record =
+                pollFor(Set.of(senderId.toString()), Duration.ofSeconds(15)).getFirst();
+        ObjectNode event = (ObjectNode) jsonMapper.readTree(record.value());
+        // The envelope time is drawn at each publish: it is the only field left out of the comparison.
+        assertThat(event.remove("time")).isNotNull();
+        assertThat(event)
+                .isEqualTo(jsonMapper.readTree(
+                        "{\"id\":\"%s\",\"source\":\"transfer-orchestrator\",\"type\":\"FundsReserved.v1\",\"subject\":\"%s\",\"traceparent\":null,\"data\":{\"senderId\":\"%s\"}}"
+                                .formatted(rowId, transferId, senderId)));
     }
 
     @Test
@@ -154,10 +183,10 @@ class OutboxPollerTest {
     @Test
     void aRowPublishedTwiceCarriesTheSameCloudEventIdEqualToTheRowId() {
         UUID senderId = UUID.randomUUID();
-        OutboxRow row = newUnpublishedRow(senderId);
+        UUID rowId = newUnpublishedRow(senderId);
 
         outboxPoller.drain();
-        jdbcTemplate.update("update outbox set published_at = null where id = ?", row.getId());
+        jdbcTemplate.update("update outbox set published_at = null where id = ?", rowId);
         outboxPoller.drain();
 
         List<ConsumerRecord<String, String>> found = pollFor(Set.of(senderId.toString()), Duration.ofSeconds(15));
@@ -165,7 +194,7 @@ class OutboxPollerTest {
         assertThat(found)
                 .allSatisfy(record -> assertThat(
                                 jsonMapper.readTree(record.value()).get("id").asString())
-                        .isEqualTo(row.getId().toString()));
+                        .isEqualTo(rowId.toString()));
     }
 
     @Test
@@ -199,23 +228,43 @@ class OutboxPollerTest {
     @DisplayName("Only one instance publishes at a time")
     void nothingIsPublishedWhileAnotherInstanceHoldsThePublisherLock() throws Exception {
         UUID senderId = UUID.randomUUID();
-        OutboxRow row;
+        UUID rowId;
         try (Connection otherInstance = dataSource.getConnection()) {
             otherInstance.setAutoCommit(false);
             try (Statement statement = otherInstance.createStatement()) {
                 statement.execute("select pg_advisory_xact_lock(1)");
             }
-            row = newUnpublishedRow(senderId);
+            rowId = newUnpublishedRow(senderId);
 
             outboxPoller.drain();
 
-            assertThat(outboxRepository.findById(row.getId()).orElseThrow().getPublishedAt())
-                    .isNull();
+            assertThat(isPublished(rowId)).isFalse();
             otherInstance.rollback();
         }
 
         outboxPoller.drain();
 
         assertThat(pollFor(Set.of(senderId.toString()), Duration.ofSeconds(10))).hasSize(1);
+    }
+
+    @Test
+    void theGaugesGiveTheAgeOfTheOldestPublishableRowAndTheNumberOfQuarantinedKeys() {
+        // The outbox is shared by the tests of this class, and both gauges count every row.
+        jdbcTemplate.update("delete from outbox_quarantine");
+        jdbcTemplate.update("update outbox set published_at = now() where published_at is null");
+        UUID senderId = UUID.randomUUID();
+        UUID rowId = newUnpublishedRow(senderId);
+        jdbcTemplate.update("update outbox set created_at = now() - interval '1 hour' where id = ?", rowId);
+
+        assertThat(meters.get("outbox.oldest.unpublished.age").gauge().value()).isBetween(3600.0, 3660.0);
+        assertThat(meters.get("outbox.quarantined.keys").gauge().value()).isZero();
+
+        jdbcTemplate.update(
+                "insert into outbox_quarantine (partition_key, outbox_id, reason) values (?, ?, 'too large')",
+                senderId.toString(),
+                rowId);
+
+        assertThat(meters.get("outbox.oldest.unpublished.age").gauge().value()).isZero();
+        assertThat(meters.get("outbox.quarantined.keys").gauge().value()).isEqualTo(1);
     }
 }

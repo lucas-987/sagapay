@@ -13,12 +13,10 @@ import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.in.scheduler.SagaReprisePoller;
 import dev.treyer.sagapay.orchestrator.adapter.out.grpc.LedgerTokenProvider;
 import dev.treyer.sagapay.orchestrator.adapter.out.grpc.LedgerTokenUnavailableException;
-import dev.treyer.sagapay.orchestrator.adapter.out.persistence.OutboxRepository;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.OutboxRow;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
@@ -87,9 +85,6 @@ class LedgerCredentialFailureSagaTest {
     private TransferRepository transferRepository;
 
     @Autowired
-    private OutboxRepository outboxRepository;
-
-    @Autowired
     private SagaStepPort sagaSteps;
 
     @Autowired
@@ -134,9 +129,10 @@ class LedgerCredentialFailureSagaTest {
     }
 
     private List<String> eventTypes(Transfer transfer) {
-        return outboxRepository.findByAggregateIdOrderByCreatedAt(transfer.getId()).stream()
-                .map(OutboxRow::getEventType)
-                .toList();
+        return jdbcTemplate.queryForList(
+                "select event_type from outbox where aggregate_id = ? order by created_at",
+                String.class,
+                transfer.getId());
     }
 
     private List<String> steps(Transfer transfer) {

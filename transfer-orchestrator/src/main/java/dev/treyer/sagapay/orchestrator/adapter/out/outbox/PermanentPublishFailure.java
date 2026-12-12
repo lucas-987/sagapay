@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.orchestrator.adapter.out.messaging;
+package dev.treyer.sagapay.orchestrator.adapter.out.outbox;
 
 import org.apache.kafka.common.errors.RecordTooLargeException;
 import tools.jackson.core.JacksonException;

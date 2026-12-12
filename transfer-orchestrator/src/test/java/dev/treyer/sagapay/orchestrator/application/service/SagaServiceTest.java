@@ -2,7 +2,6 @@ package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.adapter.out.persistence.OutboxRepository;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
@@ -13,7 +12,6 @@ import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
 import dev.treyer.sagapay.orchestrator.domain.IdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
-import dev.treyer.sagapay.orchestrator.domain.OutboxRow;
 import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
@@ -59,9 +57,6 @@ class SagaServiceTest {
 
     @Autowired
     private TransferRepository transferRepository;
-
-    @Autowired
-    private OutboxRepository outboxRepository;
 
     @Autowired
     private SagaStepPort sagaSteps;
@@ -116,18 +111,18 @@ class SagaServiceTest {
 
     /** Parsed, not matched as text: Postgres reformats jsonb. */
     private String failedEventReasonFor(UUID transferId) {
-        String payload = outboxRepository.findByAggregateIdOrderByCreatedAt(transferId).stream()
-                .filter(row -> row.getEventType().equals("TransferFailed"))
-                .map(OutboxRow::getPayload)
-                .findFirst()
-                .orElseThrow();
+        String payload = jdbcTemplate
+                .queryForList(
+                        "select payload::text from outbox where aggregate_id = ? and event_type = 'TransferFailed'",
+                        String.class,
+                        transferId)
+                .getFirst();
         return jsonMapper.readTree(payload).get("reason").asString();
     }
 
     private List<String> eventTypesFor(UUID transferId) {
-        return outboxRepository.findByAggregateIdOrderByCreatedAt(transferId).stream()
-                .map(OutboxRow::getEventType)
-                .toList();
+        return jdbcTemplate.queryForList(
+                "select event_type from outbox where aggregate_id = ? order by created_at", String.class, transferId);
     }
 
     @Test

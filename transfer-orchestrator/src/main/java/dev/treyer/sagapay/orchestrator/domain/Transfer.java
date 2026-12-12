@@ -171,6 +171,11 @@ public class Transfer {
         return SenderOnlyDetails.failureReason(failureReason, senderId, viewer);
     }
 
+    /** Whether the transfer ended {@code FAILED} because the sender did not confirm in time. */
+    public boolean hasFailedForExpiredConfirmation() {
+        return status == TransferStatus.FAILED && failureReason == FailureReason.VERIFICATION_EXPIRED;
+    }
+
     public FraudDecision getFraudDecision() {
         return fraudDecision;
     }

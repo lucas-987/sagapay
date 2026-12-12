@@ -6,6 +6,7 @@ import dev.treyer.sagapay.orchestrator.application.port.out.ProcessedEventPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferPort;
 import dev.treyer.sagapay.orchestrator.domain.FailureReason;
+import dev.treyer.sagapay.orchestrator.domain.FlaggedTransferDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
@@ -14,8 +15,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 /**
@@ -42,9 +43,9 @@ class SagaTransitionWriter {
     private final OutboxPort outbox;
     private final ProcessedEventPort processedEvents;
     private final Clock clock;
-    private final long screeningTimeoutMs;
-    private final long confirmationWindowMs;
-    private final long reservationMarginMs;
+    private final Duration screeningTimeout;
+    private final Duration confirmationWindow;
+    private final Duration reservationMargin;
 
     SagaTransitionWriter(
             TransferPort transfers,
@@ -58,9 +59,9 @@ class SagaTransitionWriter {
         this.outbox = outbox;
         this.processedEvents = processedEvents;
         this.clock = clock;
-        this.screeningTimeoutMs = settings.screeningTimeoutMs();
-        this.confirmationWindowMs = settings.confirmationWindowMs();
-        this.reservationMarginMs = settings.reservationMarginMs();
+        this.screeningTimeout = Duration.ofMillis(settings.screeningTimeoutMs());
+        this.confirmationWindow = Duration.ofMillis(settings.confirmationWindowMs());
+        this.reservationMargin = Duration.ofMillis(settings.reservationMarginMs());
     }
 
     /** @return false when a concurrent caller already moved the transfer on. */
@@ -74,8 +75,7 @@ class SagaTransitionWriter {
         Instant now = clock.instant();
         sagaSteps.save(new SagaStep.Reserve.Reserved(transferId, now));
         outbox.save(new OutgoingTransferEvent.FundsReserved(transfer, now));
-        sagaSteps.save(new SagaStep.Screen.Opened(
-                transferId, clock.instant(), clock.instant().plusMillis(screeningTimeoutMs)));
+        sagaSteps.save(SagaStep.Screen.Opened.withTimeout(transferId, now, screeningTimeout));
         return true;
     }
 
@@ -110,32 +110,34 @@ class SagaTransitionWriter {
             return FlagOutcome.SKIPPED;
         }
         Instant now = clock.instant();
-        // The column keeps microseconds: the event must carry the value the step reads back.
-        Instant windowEnd = now.plusMillis(confirmationWindowMs).truncatedTo(ChronoUnit.MICROS);
-        Instant latestDeadline = transfer.getReservationExpiresAt()
-                .minusMillis(reservationMarginMs)
-                .truncatedTo(ChronoUnit.MICROS);
-        Instant deadline = windowEnd.isBefore(latestDeadline) ? windowEnd : latestDeadline;
-        if (!deadline.isAfter(now)) {
-            return tryExpireFlagged(transfer, result, now);
-        }
-        int updated = transfers.transitionToBlocked(result.transferId(), result.score(), result.reasons(), now);
+        return switch (FlaggedTransferDecision.decide(
+                result, now, transfer.getReservationExpiresAt(), confirmationWindow, reservationMargin)) {
+            case FlaggedTransferDecision.AwaitConfirmation await -> tryBlock(transfer, result, await);
+            case FlaggedTransferDecision.FailAtOnce fail -> tryExpireFlagged(transfer, result, fail.step());
+        };
+    }
+
+    private FlagOutcome tryBlock(
+            Transfer transfer, FraudResult result, FlaggedTransferDecision.AwaitConfirmation decision) {
+        SagaStep.Confirm.Opened confirmation = decision.step();
+        int updated =
+                transfers.transitionToBlocked(result.transferId(), result.score(), result.reasons(), confirmation.at());
         if (updated == 0) {
             return FlagOutcome.SKIPPED;
         }
-        sagaSteps.save(
-                new SagaStep.Confirm.Opened(result.transferId(), now, deadline, result.score(), result.reasons()));
-        outbox.save(new OutgoingTransferEvent.TransferBlocked(transfer, now, deadline));
-        return deadline.equals(windowEnd) ? FlagOutcome.BLOCKED : FlagOutcome.BLOCKED_SHORTENED;
+        sagaSteps.save(confirmation);
+        outbox.save(new OutgoingTransferEvent.TransferBlocked(transfer, confirmation.at(), confirmation.deadline()));
+        return decision.isShortened() ? FlagOutcome.BLOCKED_SHORTENED : FlagOutcome.BLOCKED;
     }
 
-    private FlagOutcome tryExpireFlagged(Transfer transfer, FraudResult result, Instant now) {
+    private FlagOutcome tryExpireFlagged(Transfer transfer, FraudResult result, SagaStep.Screen.FlaggedTooLate step) {
         UUID transferId = transfer.getId();
+        Instant now = step.at();
         int updated = transfers.transitionFlaggedToExpired(transferId, result.score(), result.reasons(), now);
         if (updated == 0) {
             return FlagOutcome.SKIPPED;
         }
-        sagaSteps.save(new SagaStep.Screen.FlaggedTooLate(transferId, now, result.score(), result.reasons()));
+        sagaSteps.save(step);
         outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, now, FailureReason.VERIFICATION_EXPIRED));
         recordReleasePending(transferId);
         return FlagOutcome.EXPIRED;

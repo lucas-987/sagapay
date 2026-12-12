@@ -436,7 +436,7 @@ public class SagaService
                 || !transfer.getSenderId().equals(userId)) {
             return null;
         }
-        return openConfirmationDeadline(transfer, steps);
+        return openConfirmation(transfer, steps).deadline();
     }
 
     @Override
@@ -466,31 +466,25 @@ public class SagaService
      * confirmation won. Still BLOCKED means the deadline passed after the read. */
     private RuntimeException lostConfirmation(UUID transferId) {
         Transfer current = requireTransfer(transferId);
-        if (failedAsExpired(current) || current.getStatus() == TransferStatus.BLOCKED) {
+        if (current.hasFailedForExpiredConfirmation() || current.getStatus() == TransferStatus.BLOCKED) {
             return new VerificationExpiredException(transferId);
         }
         return new TransferNotBlockedException(transferId);
     }
 
-    private static boolean failedAsExpired(Transfer transfer) {
-        return transfer.getStatus() == TransferStatus.FAILED
-                && transfer.getFailureReason() == FailureReason.VERIFICATION_EXPIRED;
-    }
-
     private boolean isExpired(Transfer transfer) {
-        if (failedAsExpired(transfer)) {
+        if (transfer.hasFailedForExpiredConfirmation()) {
             return true;
         }
         if (transfer.getStatus() != TransferStatus.BLOCKED) {
             return false;
         }
-        return openConfirmationDeadline(transfer, sagaSteps.findByTransferId(transfer.getId()))
-                .isBefore(clock.instant());
+        return openConfirmation(transfer, sagaSteps.findByTransferId(transfer.getId()))
+                .isPastDeadline(clock.instant());
     }
 
-    private static Instant openConfirmationDeadline(Transfer transfer, List<SagaStep> steps) {
+    private static SagaStep.Confirm.Opened openConfirmation(Transfer transfer, List<SagaStep> steps) {
         return SagaStep.confirmationOpenedIn(steps)
-                .map(SagaStep.Confirm.Opened::deadline)
                 .orElseThrow(() -> new IllegalStateException(
                         "blocked transfer " + transfer.getId() + " has no open confirmation window"));
     }

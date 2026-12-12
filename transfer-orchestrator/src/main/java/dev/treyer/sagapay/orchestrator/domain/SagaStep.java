@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.orchestrator.domain;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -120,6 +121,13 @@ public sealed interface SagaStep
                 Objects.requireNonNull(deadline, "deadline");
             }
 
+            /** A screening that waits for the fraud verdict for {@code timeout} from the instant it opens. */
+            public static Opened withTimeout(UUID transferId, Instant openedAt, Duration timeout) {
+                Objects.requireNonNull(openedAt, "openedAt");
+                Objects.requireNonNull(timeout, "timeout");
+                return new Opened(transferId, openedAt, openedAt.plus(timeout));
+            }
+
             @Override
             public SagaStepOutcome outcome() {
                 return SagaStepOutcome.RETRY;
@@ -186,6 +194,11 @@ public sealed interface SagaStep
                 Objects.requireNonNull(deadline, "deadline");
                 Objects.requireNonNull(score, "score");
                 reasons = copyOfReasons(reasons);
+            }
+
+            /** A deadline equal to {@code now} has not expired yet: the sender may still confirm at that instant. */
+            public boolean isPastDeadline(Instant now) {
+                return deadline.isBefore(now);
             }
 
             @Override

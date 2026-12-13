@@ -183,9 +183,8 @@ class LedgerServiceTest {
         Money amount = Money.newInstance("30.00", "EUR");
 
         reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), amount);
-        boolean posted = postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
+        postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
 
-        assertThat(posted).isTrue();
         List<Posting> rows = postings.findAll().stream()
                 .filter(p -> p.getTransferId().equals(transferId))
                 .collect(Collectors.toList());
@@ -238,11 +237,9 @@ class LedgerServiceTest {
         Money amount = Money.newInstance("20.00", "EUR");
         reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), amount);
 
-        boolean first = postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
-        boolean second = postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
+        postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
+        postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
 
-        assertThat(first).isTrue();
-        assertThat(second).isTrue();
         Account reloaded = accounts.findById(from.getId()).orElseThrow();
         assertThat(reloaded.getBalance()).isEqualByComparingTo("30.0000");
     }
@@ -366,9 +363,8 @@ class LedgerServiceTest {
         Money amount = Money.newInstance("30.00", "EUR");
         reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), amount);
 
-        boolean posted = postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
+        postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
 
-        assertThat(posted).isTrue();
         assertThat(reservations.findByTransferId(transferId).orElseThrow().getStatus())
                 .isEqualTo(ReservationStatus.CONSUMED);
         assertThat(accounts.findById(from.getId()).orElseThrow().getBalance()).isEqualByComparingTo("70.0000");

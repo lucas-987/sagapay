@@ -1,9 +1,6 @@
 package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
-import dev.treyer.sagapay.ledger.domain.LedgerIdempotency;
-import dev.treyer.sagapay.ledger.domain.LedgerIdempotencyId;
-import dev.treyer.sagapay.ledger.domain.LedgerOperation;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -43,10 +40,10 @@ class LedgerIdempotencyJpaRepositoryTest {
         String transferId = UUID.randomUUID().toString();
 
         int reserveInsert = idempotency.insertIfAbsent(transferId, LedgerOperation.RESERVE.name(), "{}");
-        int releaseInsert = idempotency.insertIfAbsent(transferId, LedgerOperation.RELEASE.name(), "{}");
+        int postInsert = idempotency.insertIfAbsent(transferId, LedgerOperation.POST.name(), "{}");
 
         assertThat(reserveInsert).isEqualTo(1);
-        assertThat(releaseInsert).isEqualTo(1); // the key includes the operation
+        assertThat(postInsert).isEqualTo(1); // the key includes the operation
     }
 
     @Test

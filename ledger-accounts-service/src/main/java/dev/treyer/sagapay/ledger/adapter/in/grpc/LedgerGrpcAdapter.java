@@ -61,14 +61,14 @@ class LedgerGrpcAdapter extends LedgerServiceGrpc.LedgerServiceImplBase {
 
     @Override
     public void postTransfer(PostTransferRequest request, StreamObserver<PostTransferResponse> responseObserver) {
-        var result = postTransferUseCase.postTransfer(
+        postTransferUseCase.postTransfer(
                 request.getTransferId(),
                 parseUuid("fromAccountId", request.getFromAccountId()),
                 parseUuid("toAccountId", request.getToAccountId()),
                 toMoney(request.getAmount()));
 
         PostTransferResponse response =
-                PostTransferResponse.newBuilder().setPosted(result).build();
+                PostTransferResponse.newBuilder().setPosted(true).build();
         responseObserver.onNext(response);
         responseObserver.onCompleted();
     }

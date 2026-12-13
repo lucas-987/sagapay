@@ -1,7 +1,5 @@
 package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
-import dev.treyer.sagapay.ledger.domain.LedgerIdempotency;
-import dev.treyer.sagapay.ledger.domain.LedgerIdempotencyId;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;

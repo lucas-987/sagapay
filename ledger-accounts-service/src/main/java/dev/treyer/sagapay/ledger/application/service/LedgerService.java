@@ -15,21 +15,21 @@ import dev.treyer.sagapay.ledger.application.port.in.ReleaseReservationUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ReserveFundsUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.UnknownHandleException;
 import dev.treyer.sagapay.ledger.application.port.out.AccountPort;
-import dev.treyer.sagapay.ledger.application.port.out.LedgerIdempotencyPort;
+import dev.treyer.sagapay.ledger.application.port.out.LedgerReplayPort;
 import dev.treyer.sagapay.ledger.application.port.out.PostingPort;
 import dev.treyer.sagapay.ledger.application.port.out.ReservationPort;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.domain.AccountLookup;
 import dev.treyer.sagapay.ledger.domain.IdempotencyConflictException;
 import dev.treyer.sagapay.ledger.domain.InvalidAmountException;
-import dev.treyer.sagapay.ledger.domain.LedgerIdempotencyId;
-import dev.treyer.sagapay.ledger.domain.LedgerOperation;
 import dev.treyer.sagapay.ledger.domain.NoMatchingReservationException;
 import dev.treyer.sagapay.ledger.domain.Posting;
 import dev.treyer.sagapay.ledger.domain.PostingCursor;
 import dev.treyer.sagapay.ledger.domain.PostingLeg;
 import dev.treyer.sagapay.ledger.domain.PostingPage;
+import dev.treyer.sagapay.ledger.domain.PostingRecord;
 import dev.treyer.sagapay.ledger.domain.Reservation;
+import dev.treyer.sagapay.ledger.domain.ReservationRecord;
 import dev.treyer.sagapay.ledger.domain.ReservationResult;
 import dev.treyer.sagapay.ledger.domain.ReservationStatus;
 import dev.treyer.sagapay.ledger.domain.WalletSnapshot;
@@ -37,12 +37,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -67,22 +65,19 @@ public class LedgerService
     private final AccountPort accounts;
     private final ReservationPort reservations;
     private final PostingPort postings;
-    private final LedgerIdempotencyPort idempotency;
-    private final JsonMapper jsonMapper;
+    private final LedgerReplayPort replays;
     private final long reservationTtlMs;
 
     public LedgerService(
             AccountPort accounts,
             ReservationPort reservations,
             PostingPort postings,
-            LedgerIdempotencyPort idempotency,
-            JsonMapper jsonMapper,
+            LedgerReplayPort replays,
             ReservationSettings reservationSettings) {
         this.accounts = accounts;
         this.reservations = reservations;
         this.postings = postings;
-        this.idempotency = idempotency;
-        this.jsonMapper = jsonMapper;
+        this.replays = replays;
         this.reservationTtlMs = reservationSettings.ttlMs();
     }
 
@@ -115,26 +110,18 @@ public class LedgerService
                 ? new ReservationResult.Ok(reservationId, expiresAt)
                 : new ReservationResult.InsufficientFunds();
 
-        int inserted = idempotency.insertIfAbsent(
-                transferId,
-                LedgerOperation.RESERVE.name(),
-                toResultJson(result, fromAccountId, toAccountId, requestedAmount));
-        if (inserted == 0) {
-            // Safety net behind the lock: a concurrent replay stored its result
+        boolean recorded = replays.tryRegister(
+                new ReservationRecord(transferId, fromAccountId, toAccountId, requestedAmount, result));
+        if (!recorded) {
+            // Safety net behind the lock: a concurrent replay recorded its result
             // first. Return it only if it was the same call.
-            ResultJson previous = jsonMapper.readValue(
-                    idempotency
-                            .findById(new LedgerIdempotencyId(transferId, LedgerOperation.RESERVE))
-                            .orElseThrow(() -> new IllegalStateException("idempotency row vanished for " + transferId))
-                            .getResultJson(),
-                    ResultJson.class);
-            if (!previous.fromAccountId().equals(fromAccountId)
-                    || !Objects.equals(previous.toAccountId(), toAccountId)
-                    || previous.amount().compareTo(requestedAmount) != 0) {
+            ReservationRecord previous = replays.findReservationRecord(transferId)
+                    .orElseThrow(() -> new IllegalStateException("idempotency row vanished for " + transferId));
+            if (!previous.isSameRequest(fromAccountId, toAccountId, requestedAmount)) {
                 log.warn("reservation replayed with other parameters", kv("transfer.id", transferId));
                 throw new IdempotencyConflictException(transferId, fromAccountId, toAccountId, requestedAmount);
             }
-            return reservationResultFromResultJson(previous);
+            return previous.result();
         }
 
         if (result instanceof ReservationResult.Ok) {
@@ -155,11 +142,10 @@ public class LedgerService
     // the result is the mutation itself.
     @Override
     @Transactional
-    public boolean postTransfer(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
+    public void postTransfer(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
         BigDecimal requestedAmount = amount.amount();
-        Optional<Boolean> memoized = existingPostResult(transferId, fromAccountId, toAccountId, requestedAmount);
-        if (memoized.isPresent()) {
-            return memoized.get();
+        if (hasAlreadyPosted(transferId, fromAccountId, toAccountId, requestedAmount)) {
+            return;
         }
 
         // Locks taken in ascending id order, so two opposite transfers cannot
@@ -180,9 +166,8 @@ public class LedgerService
         toAccount.requireSameCurrency(amount);
 
         // A concurrent replay may have committed since the lock-free check.
-        memoized = existingPostResult(transferId, fromAccountId, toAccountId, requestedAmount);
-        if (memoized.isPresent()) {
-            return memoized.get();
+        if (hasAlreadyPosted(transferId, fromAccountId, toAccountId, requestedAmount)) {
+            return;
         }
 
         int consumed = reservations.consumeIfMatching(
@@ -208,12 +193,8 @@ public class LedgerService
         UUID entryGroup = UUID.randomUUID();
         postings.save(new Posting(entryGroup, fromAccountId, transferId, PostingLeg.DEBIT, requestedAmount));
         postings.save(new Posting(entryGroup, toAccountId, transferId, PostingLeg.CREDIT, requestedAmount));
-        idempotency.insertIfAbsent(
-                transferId,
-                LedgerOperation.POST.name(),
-                toPostResultJson(posted, fromAccountId, toAccountId, requestedAmount));
+        replays.tryRegister(new PostingRecord(transferId, fromAccountId, toAccountId, requestedAmount));
         log.info("transfer posted", kv("transfer.id", transferId), kv("posting.entry_group", entryGroup));
-        return posted;
     }
 
     @Override
@@ -295,54 +276,12 @@ public class LedgerService
         return reservations.sumAmountByAccountIdAndStatus(accountId, ReservationStatus.ACTIVE);
     }
 
-    private Optional<Boolean> existingPostResult(
-            String transferId, UUID fromAccountId, UUID toAccountId, BigDecimal amount) {
-        Optional<PostResultJson> previous = idempotency
-                .findById(new LedgerIdempotencyId(transferId, LedgerOperation.POST))
-                .map(row -> jsonMapper.readValue(row.getResultJson(), PostResultJson.class));
-        if (previous.isEmpty()) {
-            return Optional.empty();
-        }
-        PostResultJson dto = previous.get();
-        if (!dto.fromAccountId().equals(fromAccountId)
-                || !dto.toAccountId().equals(toAccountId)
-                || dto.amount().compareTo(amount) != 0) {
+    private boolean hasAlreadyPosted(String transferId, UUID fromAccountId, UUID toAccountId, BigDecimal amount) {
+        Optional<PostingRecord> previous = replays.findPostingRecord(transferId);
+        if (previous.isPresent() && !previous.get().isSameRequest(fromAccountId, toAccountId, amount)) {
             log.warn("post replayed with other parameters", kv("transfer.id", transferId));
             throw new IdempotencyConflictException(transferId, fromAccountId, toAccountId, amount);
         }
-        return Optional.of(dto.posted());
-    }
-
-    // Flat records rather than the sealed result type: no polymorphic Jackson setup.
-    // They keep the call's parameters so a replay can be checked against them.
-
-    private record ResultJson(
-            String status,
-            UUID reservationId,
-            Instant expiresAt,
-            UUID fromAccountId,
-            UUID toAccountId,
-            BigDecimal amount) {}
-
-    private record PostResultJson(boolean posted, UUID fromAccountId, UUID toAccountId, BigDecimal amount) {}
-
-    private String toResultJson(ReservationResult result, UUID fromAccountId, UUID toAccountId, BigDecimal amount) {
-        ResultJson dto = switch (result) {
-            case ReservationResult.Ok ok ->
-                new ResultJson("OK", ok.reservationId(), ok.expiresAt(), fromAccountId, toAccountId, amount);
-            case ReservationResult.InsufficientFunds ignored ->
-                new ResultJson("INSUFFICIENT_FUNDS", null, null, fromAccountId, toAccountId, amount);
-        };
-        return jsonMapper.writeValueAsString(dto);
-    }
-
-    private static ReservationResult reservationResultFromResultJson(ResultJson dto) {
-        return "OK".equals(dto.status())
-                ? new ReservationResult.Ok(dto.reservationId(), dto.expiresAt())
-                : new ReservationResult.InsufficientFunds();
-    }
-
-    private String toPostResultJson(boolean posted, UUID fromAccountId, UUID toAccountId, BigDecimal amount) {
-        return jsonMapper.writeValueAsString(new PostResultJson(posted, fromAccountId, toAccountId, amount));
+        return previous.isPresent();
     }
 }

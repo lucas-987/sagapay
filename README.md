@@ -35,7 +35,8 @@ config/
 
 Dependencies point inwards only: adapters depend on the application, the application on
 the domain. JPA entities live in `domain/` and are not duplicated as pure domain classes
-behind a mapper.
+behind a mapper. A row that is only a storage format, such as the record the ledger keeps to
+answer a replay, stays in its persistence adapter.
 
 ## Contracts
 

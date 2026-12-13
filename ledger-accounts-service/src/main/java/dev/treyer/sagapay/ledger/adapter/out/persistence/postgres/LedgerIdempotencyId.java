@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.ledger.domain;
+package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;

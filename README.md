@@ -1,7 +1,8 @@
 # SagaPay — peer-to-peer payments
 
 Maven multi-module: `common`, `contracts`, `ledger-accounts-service`,
-`transfer-orchestrator`, `fraud-detection-service`, `api-gateway`.
+`transfer-orchestrator`, `fraud-detection-service`, `api-gateway`, and `build-rules`, the
+checks of the build that the other modules share in test scope.
 
 ## Repository
 

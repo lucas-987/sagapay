@@ -31,6 +31,7 @@ import dev.treyer.sagapay.ledger.domain.ReservationNotMatchedException;
 import dev.treyer.sagapay.ledger.domain.ReservationRecord;
 import dev.treyer.sagapay.ledger.domain.ReservationResult;
 import dev.treyer.sagapay.ledger.domain.TransferReplayMismatchException;
+import dev.treyer.sagapay.ledger.domain.TransferRequest;
 import dev.treyer.sagapay.ledger.domain.WalletSnapshot;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -109,14 +110,14 @@ public class LedgerService
                 ? new ReservationResult.Ok(reservationId, expiresAt)
                 : new ReservationResult.InsufficientFunds();
 
-        boolean recorded = replays.tryRegister(
-                new ReservationRecord(transferId, fromAccountId, toAccountId, requestedAmount, result));
+        TransferRequest request = new TransferRequest(fromAccountId, toAccountId, requestedAmount);
+        boolean recorded = replays.tryRegister(new ReservationRecord(transferId, request, result));
         if (!recorded) {
             // Safety net behind the lock: a concurrent replay recorded its result
             // first. Return it only if it was the same call.
             ReservationRecord previous = replays.findReservationRecord(transferId)
                     .orElseThrow(() -> new IllegalStateException("idempotency row vanished for " + transferId));
-            if (!previous.isSameRequest(fromAccountId, toAccountId, requestedAmount)) {
+            if (!previous.isSameRequest(request)) {
                 log.warn("reservation replayed with other parameters", kv("transfer.id", transferId));
                 throw new TransferReplayMismatchException(transferId, fromAccountId, toAccountId, requestedAmount);
             }
@@ -143,9 +144,8 @@ public class LedgerService
     @Transactional
     public void postTransfer(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
         BigDecimal requestedAmount = amount.amount();
-        Optional<PostingRecord> posted = replays.findPostingRecord(transferId);
-        if (posted.isPresent()) {
-            requireSameRequest(posted.get(), fromAccountId, toAccountId, requestedAmount);
+        TransferRequest request = new TransferRequest(fromAccountId, toAccountId, requestedAmount);
+        if (findPostingRequiringSameRequest(transferId, request).isPresent()) {
             return;
         }
 
@@ -167,9 +167,7 @@ public class LedgerService
         toAccount.requireSameCurrency(amount);
 
         // A concurrent replay may have committed since the lock-free check.
-        posted = replays.findPostingRecord(transferId);
-        if (posted.isPresent()) {
-            requireSameRequest(posted.get(), fromAccountId, toAccountId, requestedAmount);
+        if (findPostingRequiringSameRequest(transferId, request).isPresent()) {
             return;
         }
 
@@ -188,7 +186,7 @@ public class LedgerService
         UUID entryGroup = UUID.randomUUID();
         postings.post(new Posting(entryGroup, fromAccountId, transferId, PostingLeg.DEBIT, requestedAmount));
         postings.post(new Posting(entryGroup, toAccountId, transferId, PostingLeg.CREDIT, requestedAmount));
-        replays.tryRegister(new PostingRecord(transferId, fromAccountId, toAccountId, requestedAmount));
+        replays.tryRegister(new PostingRecord(transferId, request));
         log.info("transfer posted", kv("transfer.id", transferId), kv("posting.entry_group", entryGroup));
     }
 
@@ -265,10 +263,13 @@ public class LedgerService
         return accounts.find(accountId).orElseThrow(() -> new AccountNotFoundException(accountId));
     }
 
-    private void requireSameRequest(PostingRecord posted, UUID fromAccountId, UUID toAccountId, BigDecimal amount) {
-        if (!posted.isSameRequest(fromAccountId, toAccountId, amount)) {
-            log.warn("post replayed with other parameters", kv("transfer.id", posted.transferId()));
-            throw new TransferReplayMismatchException(posted.transferId(), fromAccountId, toAccountId, amount);
+    private Optional<PostingRecord> findPostingRequiringSameRequest(String transferId, TransferRequest request) {
+        Optional<PostingRecord> posted = replays.findPostingRecord(transferId);
+        if (posted.isPresent() && !posted.get().isSameRequest(request)) {
+            log.warn("post replayed with other parameters", kv("transfer.id", transferId));
+            throw new TransferReplayMismatchException(
+                    transferId, request.fromAccountId(), request.toAccountId(), request.amount());
         }
+        return posted;
     }
 }

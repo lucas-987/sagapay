@@ -4,6 +4,7 @@ import dev.treyer.sagapay.ledger.application.port.out.LedgerReplayPort;
 import dev.treyer.sagapay.ledger.domain.PostingRecord;
 import dev.treyer.sagapay.ledger.domain.ReservationRecord;
 import dev.treyer.sagapay.ledger.domain.ReservationResult;
+import dev.treyer.sagapay.ledger.domain.TransferRequest;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -47,8 +48,9 @@ class LedgerReplayPostgresAdapter implements LedgerReplayPort {
     @Override
     public Optional<PostingRecord> findPostingRecord(String transferId) {
         return findStored(transferId, LedgerOperation.POST, StoredPosting.class)
-                .map(stored ->
-                        new PostingRecord(transferId, stored.fromAccountId(), stored.toAccountId(), stored.amount()));
+                .map(stored -> new PostingRecord(
+                        transferId,
+                        new TransferRequest(stored.fromAccountId(), stored.toAccountId(), stored.amount())));
     }
 
     private boolean tryInsert(String transferId, LedgerOperation operation, Object stored) {
@@ -67,7 +69,8 @@ class LedgerReplayPostgresAdapter implements LedgerReplayPort {
             case OK -> new ReservationResult.Ok(stored.reservationId(), stored.expiresAt());
             case INSUFFICIENT_FUNDS -> new ReservationResult.InsufficientFunds();
         };
-        return new ReservationRecord(transferId, stored.fromAccountId(), stored.toAccountId(), stored.amount(), result);
+        TransferRequest request = new TransferRequest(stored.fromAccountId(), stored.toAccountId(), stored.amount());
+        return new ReservationRecord(transferId, request, result);
     }
 
     // Its own names for the outcomes: renaming a domain type must not change what is stored.
@@ -86,9 +89,9 @@ class LedgerReplayPostgresAdapter implements LedgerReplayPort {
             BigDecimal amount) {
 
         static StoredReservation fromReservationRecord(ReservationRecord reservationRecord) {
-            UUID from = reservationRecord.fromAccountId();
-            UUID to = reservationRecord.toAccountId();
-            BigDecimal amount = reservationRecord.amount();
+            UUID from = reservationRecord.request().fromAccountId();
+            UUID to = reservationRecord.request().toAccountId();
+            BigDecimal amount = reservationRecord.request().amount();
             return switch (reservationRecord.result()) {
                 case ReservationResult.Ok ok ->
                     new StoredReservation(
@@ -103,8 +106,8 @@ class LedgerReplayPostgresAdapter implements LedgerReplayPort {
     private record StoredPosting(boolean posted, UUID fromAccountId, UUID toAccountId, BigDecimal amount) {
 
         static StoredPosting fromPostingRecord(PostingRecord postingRecord) {
-            return new StoredPosting(
-                    true, postingRecord.fromAccountId(), postingRecord.toAccountId(), postingRecord.amount());
+            TransferRequest request = postingRecord.request();
+            return new StoredPosting(true, request.fromAccountId(), request.toAccountId(), request.amount());
         }
     }
 }

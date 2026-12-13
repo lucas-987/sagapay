@@ -5,6 +5,7 @@ import dev.treyer.sagapay.ledger.application.port.out.LedgerReplayPort;
 import dev.treyer.sagapay.ledger.domain.PostingRecord;
 import dev.treyer.sagapay.ledger.domain.ReservationRecord;
 import dev.treyer.sagapay.ledger.domain.ReservationResult;
+import dev.treyer.sagapay.ledger.domain.TransferRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -61,7 +62,7 @@ class LedgerReplayPostgresAdapterTest {
     private final String transferId = UUID.randomUUID().toString();
 
     private ReservationRecord reservation(ReservationResult result) {
-        return new ReservationRecord(transferId, FROM, TO, AMOUNT, result);
+        return new ReservationRecord(transferId, new TransferRequest(FROM, TO, AMOUNT), result);
     }
 
     private ReservationRecord accepted() {
@@ -69,7 +70,7 @@ class LedgerReplayPostgresAdapterTest {
     }
 
     private PostingRecord posting() {
-        return new PostingRecord(transferId, FROM, TO, AMOUNT);
+        return new PostingRecord(transferId, new TransferRequest(FROM, TO, AMOUNT));
     }
 
     private String storedJson(String operation) {

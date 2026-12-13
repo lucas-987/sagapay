@@ -56,10 +56,10 @@ class LocalAccountSeeder implements CommandLineRunner {
                     "00000000-0000-4000-a000-000000000019", "krzysztof", "Krzysztof Wiśniewski", "GBP", "1800.00"),
             new SeedAccount("00000000-0000-4000-a000-000000000020", "tara", "Tara Wilson", "GBP", "64200.00"));
 
-    private final AccountStorePort accounts;
+    private final AccountStorePort accountStore;
 
-    LocalAccountSeeder(AccountStorePort accounts) {
-        this.accounts = accounts;
+    LocalAccountSeeder(AccountStorePort accountStore) {
+        this.accountStore = accountStore;
     }
 
     @Override
@@ -68,11 +68,11 @@ class LocalAccountSeeder implements CommandLineRunner {
         for (SeedAccount seed : ACCOUNTS) {
             // The local database survives restarts and handle is unique:
             // re-inserting would make startup fail.
-            if (accounts.lookupByHandle(seed.handle()).isPresent()) {
+            if (accountStore.lookupByHandle(seed.handle()).isPresent()) {
                 log.info("sample account already seeded, skipped", kv("account.handle", seed.handle()));
                 continue;
             }
-            Account account = accounts.register(new Account(
+            Account account = accountStore.register(new Account(
                     UUID.fromString(seed.id()),
                     seed.handle(),
                     seed.displayName(),

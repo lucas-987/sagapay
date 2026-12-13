@@ -62,22 +62,22 @@ public class LedgerService
 
     private static final Logger log = LoggerFactory.getLogger(LedgerService.class);
 
-    private final AccountStorePort accounts;
-    private final ReservationStorePort reservations;
-    private final PostingStorePort postings;
-    private final LedgerReplayPort replays;
+    private final AccountStorePort accountStore;
+    private final ReservationStorePort reservationStore;
+    private final PostingStorePort postingStore;
+    private final LedgerReplayPort ledgerReplay;
     private final long reservationTtlMs;
 
     public LedgerService(
-            AccountStorePort accounts,
-            ReservationStorePort reservations,
-            PostingStorePort postings,
-            LedgerReplayPort replays,
+            AccountStorePort accountStore,
+            ReservationStorePort reservationStore,
+            PostingStorePort postingStore,
+            LedgerReplayPort ledgerReplay,
             ReservationSettings reservationSettings) {
-        this.accounts = accounts;
-        this.reservations = reservations;
-        this.postings = postings;
-        this.replays = replays;
+        this.accountStore = accountStore;
+        this.reservationStore = reservationStore;
+        this.postingStore = postingStore;
+        this.ledgerReplay = ledgerReplay;
         this.reservationTtlMs = reservationSettings.ttlMs();
     }
 
@@ -86,11 +86,12 @@ public class LedgerService
     public ReservationResult reserveFunds(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
         // The lock serializes replays of the same transferId, so the result can be
         // computed before the idempotent write.
-        Account account =
-                accounts.findForTransfer(fromAccountId).orElseThrow(() -> new AccountNotFoundException(fromAccountId));
+        Account account = accountStore
+                .findForTransfer(fromAccountId)
+                .orElseThrow(() -> new AccountNotFoundException(fromAccountId));
         // Refused here rather than at the post: no hold is placed for a transfer that cannot
         // be posted, and the sender learns of it before the fraud check.
-        Account toAccount = accounts.find(toAccountId).orElseThrow(() -> new AccountNotFoundException(toAccountId));
+        Account toAccount = accountStore.find(toAccountId).orElseThrow(() -> new AccountNotFoundException(toAccountId));
 
         account.requireSameCurrency(amount);
         toAccount.requireSameCurrency(amount);
@@ -101,7 +102,7 @@ public class LedgerService
             throw new AmountNotPositiveException(requestedAmount);
         }
 
-        BigDecimal held = reservations.computeHeldAmount(fromAccountId);
+        BigDecimal held = reservationStore.computeHeldAmount(fromAccountId);
         BigDecimal available = account.computeAvailableBalance(held);
 
         UUID reservationId = UUID.randomUUID();
@@ -111,11 +112,12 @@ public class LedgerService
                 : new ReservationResult.InsufficientFunds();
 
         TransferRequest request = new TransferRequest(fromAccountId, toAccountId, requestedAmount);
-        boolean recorded = replays.tryRegister(new ReservationRecord(transferId, request, result));
+        boolean recorded = ledgerReplay.tryRegister(new ReservationRecord(transferId, request, result));
         if (!recorded) {
             // Safety net behind the lock: a concurrent replay recorded its result
             // first. Return it only if it was the same call.
-            ReservationRecord previous = replays.findReservationRecord(transferId)
+            ReservationRecord previous = ledgerReplay
+                    .findReservationRecord(transferId)
                     .orElseThrow(() -> new IllegalStateException("idempotency row vanished for " + transferId));
             if (!previous.isSameRequest(request)) {
                 log.warn("reservation replayed with other parameters", kv("transfer.id", transferId));
@@ -125,7 +127,7 @@ public class LedgerService
         }
 
         if (result instanceof ReservationResult.Ok) {
-            reservations.reserve(
+            reservationStore.reserve(
                     new Reservation(reservationId, fromAccountId, toAccountId, transferId, requestedAmount, expiresAt));
             log.info(
                     "funds reserved",
@@ -154,7 +156,7 @@ public class LedgerService
         Account fromAccount = null;
         Account toAccount = null;
         for (UUID id : Stream.of(fromAccountId, toAccountId).sorted().toList()) {
-            Account locked = accounts.findForTransfer(id).orElseThrow(() -> new AccountNotFoundException(id));
+            Account locked = accountStore.findForTransfer(id).orElseThrow(() -> new AccountNotFoundException(id));
             if (id.equals(fromAccountId)) {
                 fromAccount = locked;
             }
@@ -171,29 +173,29 @@ public class LedgerService
             return;
         }
 
-        if (!reservations.tryPost(transferId, fromAccountId, toAccountId, requestedAmount)) {
+        if (!reservationStore.tryPost(transferId, fromAccountId, toAccountId, requestedAmount)) {
             log.warn("post refused, no matching reservation", kv("transfer.id", transferId));
             throw new ReservationNotMatchedException(transferId, fromAccountId, toAccountId, requestedAmount);
         }
 
-        if (!accounts.tryPostDebit(fromAccountId, requestedAmount)) {
+        if (!accountStore.tryPostDebit(fromAccountId, requestedAmount)) {
             // The reservation guaranteed the funds. Failing the transaction also
             // undoes the reservation consumption above.
             throw new IllegalStateException("reservation consumed but debit failed for transferId " + transferId
                     + " on account " + fromAccountId);
         }
-        accounts.postCredit(toAccountId, requestedAmount);
+        accountStore.postCredit(toAccountId, requestedAmount);
         UUID entryGroup = UUID.randomUUID();
-        postings.post(new Posting(entryGroup, fromAccountId, transferId, PostingLeg.DEBIT, requestedAmount));
-        postings.post(new Posting(entryGroup, toAccountId, transferId, PostingLeg.CREDIT, requestedAmount));
-        replays.tryRegister(new PostingRecord(transferId, request));
+        postingStore.post(new Posting(entryGroup, fromAccountId, transferId, PostingLeg.DEBIT, requestedAmount));
+        postingStore.post(new Posting(entryGroup, toAccountId, transferId, PostingLeg.CREDIT, requestedAmount));
+        ledgerReplay.tryRegister(new PostingRecord(transferId, request));
         log.info("transfer posted", kv("transfer.id", transferId), kv("posting.entry_group", entryGroup));
     }
 
     @Override
     @Transactional
     public void releaseReservation(String transferId, UUID reservationId) {
-        if (reservations.tryRelease(transferId, reservationId)) {
+        if (reservationStore.tryRelease(transferId, reservationId)) {
             log.info("reservation released", kv("transfer.id", transferId), kv("reservation.id", reservationId));
         }
     }
@@ -201,7 +203,7 @@ public class LedgerService
     @Override
     @Transactional
     public int expireOverdueReservations() {
-        return reservations.expireOverdue();
+        return reservationStore.expireOverdue();
     }
 
     @Override
@@ -216,7 +218,7 @@ public class LedgerService
     @Transactional(readOnly = true)
     public WalletSnapshot getWallet(UUID accountId) {
         Account account = requireAccount(accountId);
-        BigDecimal held = reservations.computeHeldAmount(accountId);
+        BigDecimal held = reservationStore.computeHeldAmount(accountId);
         BigDecimal available = account.computeAvailableBalance(held);
         String currency = account.getCurrency();
         return new WalletSnapshot(
@@ -233,7 +235,7 @@ public class LedgerService
             throw new PostingLimitOutOfBoundsException(limit, LIST_POSTINGS_MAX_LIMIT);
         }
         Account account = requireAccount(accountId);
-        List<Posting> rows = postings.listPage(accountId, from, after, limit + 1);
+        List<Posting> rows = postingStore.listPage(accountId, from, after, limit + 1);
         boolean hasMore = rows.size() > limit;
         List<Posting> items = hasMore ? rows.subList(0, limit) : rows;
         PostingCursor next = hasMore ? PostingCursor.fromPosting(items.get(items.size() - 1)) : null;
@@ -244,7 +246,7 @@ public class LedgerService
     @Override
     @Transactional(readOnly = true)
     public AccountLookup lookupAccount(String handle) {
-        Account account = accounts.lookupByHandle(handle).orElseThrow(() -> new HandleUnknownException(handle));
+        Account account = accountStore.lookupByHandle(handle).orElseThrow(() -> new HandleUnknownException(handle));
         return new AccountLookup(account.getId(), account.getDisplayName());
     }
 
@@ -254,17 +256,17 @@ public class LedgerService
         if (accountIds.isEmpty() || accountIds.size() > LOOKUP_ACCOUNT_NAMES_MAX_IDS) {
             throw new AccountIdsOutOfBoundsException();
         }
-        return accounts.list(accountIds).stream()
+        return accountStore.list(accountIds).stream()
                 .map(account -> new AccountLookup(account.getId(), account.getDisplayName()))
                 .toList();
     }
 
     private Account requireAccount(UUID accountId) {
-        return accounts.find(accountId).orElseThrow(() -> new AccountNotFoundException(accountId));
+        return accountStore.find(accountId).orElseThrow(() -> new AccountNotFoundException(accountId));
     }
 
     private Optional<PostingRecord> findPostingRequiringSameRequest(String transferId, TransferRequest request) {
-        Optional<PostingRecord> posted = replays.findPostingRecord(transferId);
+        Optional<PostingRecord> posted = ledgerReplay.findPostingRecord(transferId);
         if (posted.isPresent() && !posted.get().isSameRequest(request)) {
             log.warn("post replayed with other parameters", kv("transfer.id", transferId));
             throw new TransferReplayMismatchException(

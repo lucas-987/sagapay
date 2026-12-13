@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
-import dev.treyer.sagapay.ledger.application.port.out.LedgerReplayPort;
+import dev.treyer.sagapay.ledger.application.port.out.TransferIdempotencyPort;
 import dev.treyer.sagapay.ledger.domain.PostingRecord;
 import dev.treyer.sagapay.ledger.domain.ReservationRecord;
 import dev.treyer.sagapay.ledger.domain.ReservationResult;
@@ -24,9 +24,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** The stored format is written out here: records already in a database must stay readable. */
 @DataJpaTest
-@Import({TestcontainersConfiguration.class, LedgerReplayPostgresAdapter.class})
+@Import({TestcontainersConfiguration.class, TransferIdempotencyPostgresAdapter.class})
 @ImportAutoConfiguration(JacksonAutoConfiguration.class)
-class LedgerReplayPostgresAdapterTest {
+class TransferIdempotencyPostgresAdapterTest {
 
     private static final UUID FROM = UUID.fromString("00000000-0000-4000-a000-000000000001");
     private static final UUID TO = UUID.fromString("00000000-0000-4000-a000-000000000002");
@@ -54,7 +54,7 @@ class LedgerReplayPostgresAdapterTest {
             + "\"amount\":30.0000}";
 
     @Autowired
-    private LedgerReplayPort replays;
+    private TransferIdempotencyPort transferIdempotency;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -91,14 +91,14 @@ class LedgerReplayPostgresAdapterTest {
 
     @Test
     void writesAnAcceptedReservation() {
-        assertThat(replays.tryRegister(accepted())).isTrue();
+        assertThat(transferIdempotency.tryRegister(accepted())).isTrue();
 
         assertThat(storedJson("RESERVE")).isEqualTo(ACCEPTED_JSON);
     }
 
     @Test
     void writesARefusedReservation() {
-        assertThat(replays.tryRegister(reservation(new ReservationResult.InsufficientFunds())))
+        assertThat(transferIdempotency.tryRegister(reservation(new ReservationResult.InsufficientFunds())))
                 .isTrue();
 
         assertThat(storedJson("RESERVE")).isEqualTo(REFUSED_JSON);
@@ -106,7 +106,7 @@ class LedgerReplayPostgresAdapterTest {
 
     @Test
     void writesAPost() {
-        assertThat(replays.tryRegister(posting())).isTrue();
+        assertThat(transferIdempotency.tryRegister(posting())).isTrue();
 
         assertThat(storedJson("POST")).isEqualTo(POSTED_JSON);
     }
@@ -115,14 +115,14 @@ class LedgerReplayPostgresAdapterTest {
     void readsAnAcceptedReservation() {
         store("RESERVE", ACCEPTED_JSON);
 
-        assertThat(replays.findReservationRecord(transferId)).contains(accepted());
+        assertThat(transferIdempotency.findReservationRecord(transferId)).contains(accepted());
     }
 
     @Test
     void readsARefusedReservation() {
         store("RESERVE", REFUSED_JSON);
 
-        assertThat(replays.findReservationRecord(transferId))
+        assertThat(transferIdempotency.findReservationRecord(transferId))
                 .contains(reservation(new ReservationResult.InsufficientFunds()));
     }
 
@@ -130,7 +130,7 @@ class LedgerReplayPostgresAdapterTest {
     void readsAPost() {
         store("POST", POSTED_JSON);
 
-        assertThat(replays.findPostingRecord(transferId)).contains(posting());
+        assertThat(transferIdempotency.findPostingRecord(transferId)).contains(posting());
     }
 
     @Test
@@ -144,31 +144,31 @@ class LedgerReplayPostgresAdapterTest {
                         + "\"toAccountId\":\"00000000-0000-4000-a000-000000000002\","
                         + "\"amount\":30.0000}");
 
-        assertThatThrownBy(() -> replays.findReservationRecord(transferId))
+        assertThatThrownBy(() -> transferIdempotency.findReservationRecord(transferId))
                 .isExactlyInstanceOf(InvalidFormatException.class)
                 .hasMessageContaining("PENDING");
     }
 
     @Test
     void keepsTheFirstRecordOfATransfer() {
-        replays.tryRegister(accepted());
+        transferIdempotency.tryRegister(accepted());
 
-        assertThat(replays.tryRegister(reservation(new ReservationResult.InsufficientFunds())))
+        assertThat(transferIdempotency.tryRegister(reservation(new ReservationResult.InsufficientFunds())))
                 .isFalse();
         assertThat(storedJson("RESERVE")).isEqualTo(ACCEPTED_JSON);
     }
 
     @Test
     void keepsTheReservationAndThePostOfATransferApart() {
-        replays.tryRegister(accepted());
+        transferIdempotency.tryRegister(accepted());
 
-        assertThat(replays.findPostingRecord(transferId)).isEmpty();
-        assertThat(replays.tryRegister(posting())).isTrue();
+        assertThat(transferIdempotency.findPostingRecord(transferId)).isEmpty();
+        assertThat(transferIdempotency.tryRegister(posting())).isTrue();
     }
 
     @Test
     void findsNothingForAnUnknownTransfer() {
-        assertThat(replays.findReservationRecord(transferId)).isEmpty();
-        assertThat(replays.findPostingRecord(transferId)).isEmpty();
+        assertThat(transferIdempotency.findReservationRecord(transferId)).isEmpty();
+        assertThat(transferIdempotency.findPostingRecord(transferId)).isEmpty();
     }
 }

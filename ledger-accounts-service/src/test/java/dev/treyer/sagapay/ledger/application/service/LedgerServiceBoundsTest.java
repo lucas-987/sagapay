@@ -5,9 +5,9 @@ import dev.treyer.sagapay.ledger.application.port.in.ListPostingsQuery;
 import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesQuery;
 import dev.treyer.sagapay.ledger.application.port.in.PostingLimitOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
-import dev.treyer.sagapay.ledger.application.port.out.LedgerReplayPort;
 import dev.treyer.sagapay.ledger.application.port.out.PostingStorePort;
 import dev.treyer.sagapay.ledger.application.port.out.ReservationStorePort;
+import dev.treyer.sagapay.ledger.application.port.out.TransferIdempotencyPort;
 import dev.treyer.sagapay.ledger.domain.Account;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -37,7 +37,7 @@ class LedgerServiceBoundsTest {
             accounts,
             mock(ReservationStorePort.class),
             postings,
-            mock(LedgerReplayPort.class),
+            mock(TransferIdempotencyPort.class),
             new ReservationSettings(60_000));
 
     private static Set<UUID> ids(int count) {

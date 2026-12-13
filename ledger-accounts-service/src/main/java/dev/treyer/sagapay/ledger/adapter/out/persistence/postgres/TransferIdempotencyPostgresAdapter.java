@@ -1,6 +1,6 @@
 package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
-import dev.treyer.sagapay.ledger.application.port.out.LedgerReplayPort;
+import dev.treyer.sagapay.ledger.application.port.out.TransferIdempotencyPort;
 import dev.treyer.sagapay.ledger.domain.PostingRecord;
 import dev.treyer.sagapay.ledger.domain.ReservationRecord;
 import dev.treyer.sagapay.ledger.domain.ReservationResult;
@@ -15,12 +15,12 @@ import java.util.UUID;
 
 /** Keeps each record as JSON. The records already stored fix the names and order of the fields. */
 @Component
-class LedgerReplayPostgresAdapter implements LedgerReplayPort {
+class TransferIdempotencyPostgresAdapter implements TransferIdempotencyPort {
 
     private final LedgerIdempotencyJpaRepository repository;
     private final JsonMapper jsonMapper;
 
-    LedgerReplayPostgresAdapter(LedgerIdempotencyJpaRepository repository, JsonMapper jsonMapper) {
+    TransferIdempotencyPostgresAdapter(LedgerIdempotencyJpaRepository repository, JsonMapper jsonMapper) {
         this.repository = repository;
         this.jsonMapper = jsonMapper;
     }

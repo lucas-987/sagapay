@@ -15,9 +15,9 @@ import dev.treyer.sagapay.ledger.application.port.in.PostingLimitOutOfBoundsExce
 import dev.treyer.sagapay.ledger.application.port.in.ReleaseReservationUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ReserveFundsUseCase;
 import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
-import dev.treyer.sagapay.ledger.application.port.out.LedgerReplayPort;
 import dev.treyer.sagapay.ledger.application.port.out.PostingStorePort;
 import dev.treyer.sagapay.ledger.application.port.out.ReservationStorePort;
+import dev.treyer.sagapay.ledger.application.port.out.TransferIdempotencyPort;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.domain.AccountLookup;
 import dev.treyer.sagapay.ledger.domain.AmountNotPositiveException;
@@ -65,19 +65,19 @@ public class LedgerService
     private final AccountStorePort accountStore;
     private final ReservationStorePort reservationStore;
     private final PostingStorePort postingStore;
-    private final LedgerReplayPort ledgerReplay;
+    private final TransferIdempotencyPort transferIdempotency;
     private final long reservationTtlMs;
 
     public LedgerService(
             AccountStorePort accountStore,
             ReservationStorePort reservationStore,
             PostingStorePort postingStore,
-            LedgerReplayPort ledgerReplay,
+            TransferIdempotencyPort transferIdempotency,
             ReservationSettings reservationSettings) {
         this.accountStore = accountStore;
         this.reservationStore = reservationStore;
         this.postingStore = postingStore;
-        this.ledgerReplay = ledgerReplay;
+        this.transferIdempotency = transferIdempotency;
         this.reservationTtlMs = reservationSettings.ttlMs();
     }
 
@@ -112,11 +112,11 @@ public class LedgerService
                 : new ReservationResult.InsufficientFunds();
 
         TransferRequest request = new TransferRequest(fromAccountId, toAccountId, requestedAmount);
-        boolean recorded = ledgerReplay.tryRegister(new ReservationRecord(transferId, request, result));
+        boolean recorded = transferIdempotency.tryRegister(new ReservationRecord(transferId, request, result));
         if (!recorded) {
             // Safety net behind the lock: a concurrent replay recorded its result
             // first. Return it only if it was the same call.
-            ReservationRecord previous = ledgerReplay
+            ReservationRecord previous = transferIdempotency
                     .findReservationRecord(transferId)
                     .orElseThrow(() -> new IllegalStateException("idempotency row vanished for " + transferId));
             if (!previous.isSameRequest(request)) {
@@ -188,7 +188,7 @@ public class LedgerService
         UUID entryGroup = UUID.randomUUID();
         postingStore.post(new Posting(entryGroup, fromAccountId, transferId, PostingLeg.DEBIT, requestedAmount));
         postingStore.post(new Posting(entryGroup, toAccountId, transferId, PostingLeg.CREDIT, requestedAmount));
-        ledgerReplay.tryRegister(new PostingRecord(transferId, request));
+        transferIdempotency.tryRegister(new PostingRecord(transferId, request));
         log.info("transfer posted", kv("transfer.id", transferId), kv("posting.entry_group", entryGroup));
     }
 
@@ -266,7 +266,7 @@ public class LedgerService
     }
 
     private Optional<PostingRecord> findPostingRequiringSameRequest(String transferId, TransferRequest request) {
-        Optional<PostingRecord> posted = ledgerReplay.findPostingRecord(transferId);
+        Optional<PostingRecord> posted = transferIdempotency.findPostingRecord(transferId);
         if (posted.isPresent() && !posted.get().isSameRequest(request)) {
             log.warn("post replayed with other parameters", kv("transfer.id", transferId));
             throw new TransferReplayMismatchException(

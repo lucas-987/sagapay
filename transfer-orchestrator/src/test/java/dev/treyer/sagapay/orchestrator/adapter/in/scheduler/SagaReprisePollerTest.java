@@ -134,7 +134,7 @@ class SagaReprisePollerTest {
         assertThat(reload(cleared).getStatus()).isEqualTo(TransferStatus.POSTED);
         assertThat(reload(screening).getStatus()).isEqualTo(TransferStatus.SCREENING);
         assertThat(fakeLedgerPort.postedTransferIds()).containsExactly(cleared.toString());
-        assertThat(fakeLedgerPort.checkAndReserveCallCount()).isZero();
+        assertThat(fakeLedgerPort.reserveFundsCallCount()).isZero();
     }
 
     /** The eager call runs on a background task after the 202, so a crash can
@@ -146,7 +146,7 @@ class SagaReprisePollerTest {
         reprisePoller.sweep();
 
         assertThat(reload(transferId).getStatus()).isEqualTo(TransferStatus.SCREENING);
-        assertThat(fakeLedgerPort.checkAndReserveCallCount()).isEqualTo(1);
+        assertThat(fakeLedgerPort.reserveFundsCallCount()).isEqualTo(1);
         assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
     }
 
@@ -175,7 +175,7 @@ class SagaReprisePollerTest {
 
         reprisePoller.sweep();
 
-        assertThat(fakeLedgerPort.checkAndReserveCallCount()).isEqualTo(1);
+        assertThat(fakeLedgerPort.reserveFundsCallCount()).isEqualTo(1);
         assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
         assertThat(reload(first).getStatus()).isEqualTo(TransferStatus.INITIATED);
         assertThat(reload(second).getStatus()).isEqualTo(TransferStatus.INITIATED);
@@ -264,7 +264,7 @@ class SagaReprisePollerTest {
     static class FakeLedgerPort implements LedgerPort {
         private RuntimeException reserveFailure;
         private RuntimeException postFailure;
-        private int checkAndReserveCallCount = 0;
+        private int reserveFundsCallCount = 0;
         private final List<String> postedTransferIds = new ArrayList<>();
         private RuntimeException releaseFailure;
         private int releaseCallCount = 0;
@@ -290,12 +290,12 @@ class SagaReprisePollerTest {
             postFailure = null;
             releaseFailure = null;
             releaseCallCount = 0;
-            checkAndReserveCallCount = 0;
+            reserveFundsCallCount = 0;
             postedTransferIds.clear();
         }
 
-        int checkAndReserveCallCount() {
-            return checkAndReserveCallCount;
+        int reserveFundsCallCount() {
+            return reserveFundsCallCount;
         }
 
         int postTransferCallCount() {
@@ -307,9 +307,8 @@ class SagaReprisePollerTest {
         }
 
         @Override
-        public ReservationResult checkAndReserve(
-                String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
-            checkAndReserveCallCount++;
+        public ReservationResult reserveFunds(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
+            reserveFundsCallCount++;
             if (reserveFailure != null) {
                 throw reserveFailure;
             }

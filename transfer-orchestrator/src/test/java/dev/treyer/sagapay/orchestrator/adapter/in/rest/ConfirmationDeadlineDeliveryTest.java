@@ -64,7 +64,7 @@ class ConfirmationDeadlineDeliveryTest {
     private LedgerPort ledger;
 
     private UUID blockedTransfer(UUID sender, UUID recipient, Instant reservationExpiresAt) throws Exception {
-        when(ledger.checkAndReserve(anyString(), any(), any(), any(Money.class)))
+        when(ledger.reserveFunds(anyString(), any(), any(), any(Money.class)))
                 .thenReturn(new ReservationResult.Ok(UUID.randomUUID(), reservationExpiresAt));
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/v1/transfers"))
                 .POST(HttpRequest.BodyPublishers.ofString("""

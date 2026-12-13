@@ -8,9 +8,9 @@ import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.domain.ReservationStatus;
 import dev.treyer.sagapay.ledger.security.KeySetServer;
 import dev.treyer.sagapay.ledger.security.TestTokens;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveRequest;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveResponse;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
 import io.grpc.Metadata;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -82,14 +82,14 @@ class GrpcServiceTokenTest {
         return RECIPIENT;
     }
 
-    private CheckAndReserveResponse reserve(String transferId, UUID accountId, String authorization) {
+    private ReserveFundsResponse reserve(String transferId, UUID accountId, String authorization) {
         Metadata headers = new Metadata();
         if (authorization != null) {
             headers.put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), authorization);
         }
         return LedgerServiceGrpc.newBlockingStub(channelFactory.createChannel("test"))
                 .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
-                .checkAndReserve(CheckAndReserveRequest.newBuilder()
+                .reserveFunds(ReserveFundsRequest.newBuilder()
                         .setTransferId(transferId)
                         .setFromAccountId(accountId.toString())
                         .setToAccountId(existingRecipient())
@@ -209,9 +209,9 @@ class GrpcServiceTokenTest {
         UUID accountId = newAccount();
         String transferId = UUID.randomUUID().toString();
 
-        CheckAndReserveResponse response = reserve(transferId, accountId, authorization);
+        ReserveFundsResponse response = reserve(transferId, accountId, authorization);
 
-        assertThat(response.getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_OK);
+        assertThat(response.getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_OK);
         assertThat(reservations.findByTransferId(transferId)).isPresent();
     }
 

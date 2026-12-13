@@ -5,13 +5,13 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
 import dev.treyer.sagapay.common.domain.Money;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveRequest;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveResponse;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
 import dev.treyer.sagapay.ledger.v1.PostTransferRequest;
 import dev.treyer.sagapay.ledger.v1.PostTransferResponse;
 import dev.treyer.sagapay.ledger.v1.ReleaseReservationRequest;
 import dev.treyer.sagapay.ledger.v1.ReleaseReservationResponse;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.config.LedgerAuthProperties;
 import dev.treyer.sagapay.orchestrator.config.LedgerProperties;
@@ -75,8 +75,8 @@ class LedgerServiceCredentialsTest {
 
     /** One ledger call, by the RPC it makes. */
     private enum Rpc {
-        CHECK_AND_RESERVE(adapter ->
-                adapter.checkAndReserve("t-1", UUID.randomUUID(), UUID.randomUUID(), Money.of("1.00", "EUR"))),
+        RESERVE_FUNDS(
+                adapter -> adapter.reserveFunds("t-1", UUID.randomUUID(), UUID.randomUUID(), Money.of("1.00", "EUR"))),
         POST_TRANSFER(
                 adapter -> adapter.postTransfer("t-1", UUID.randomUUID(), UUID.randomUUID(), Money.of("1.00", "EUR"))),
         RELEASE_RESERVATION(adapter -> adapter.releaseReservation("t-1", UUID.randomUUID()));
@@ -115,11 +115,11 @@ class LedgerServiceCredentialsTest {
                 .addService(ServerInterceptors.intercept(
                         new LedgerServiceGrpc.LedgerServiceImplBase() {
                             @Override
-                            public void checkAndReserve(
-                                    CheckAndReserveRequest request,
-                                    StreamObserver<CheckAndReserveResponse> responseObserver) {
-                                responseObserver.onNext(CheckAndReserveResponse.newBuilder()
-                                        .setStatus(CheckAndReserveResponse.Status.STATUS_OK)
+                            public void reserveFunds(
+                                    ReserveFundsRequest request,
+                                    StreamObserver<ReserveFundsResponse> responseObserver) {
+                                responseObserver.onNext(ReserveFundsResponse.newBuilder()
+                                        .setStatus(ReserveFundsResponse.Status.STATUS_OK)
                                         .setReservationId(UUID.randomUUID().toString())
                                         .setExpiresAt(com.google.protobuf.Timestamp.newBuilder()
                                                 .setSeconds(Instant.now().getEpochSecond() + 300))

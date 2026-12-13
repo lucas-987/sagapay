@@ -3,7 +3,6 @@ package dev.treyer.sagapay.ledger.application.service;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
-import dev.treyer.sagapay.ledger.application.port.in.CheckAndReserveUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ExpireReservationsUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.GetBalanceUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.GetWalletUseCase;
@@ -13,6 +12,7 @@ import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.LookupAccountUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.PostTransferUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ReleaseReservationUseCase;
+import dev.treyer.sagapay.ledger.application.port.in.ReserveFundsUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.UnknownHandleException;
 import dev.treyer.sagapay.ledger.application.port.out.AccountPort;
 import dev.treyer.sagapay.ledger.application.port.out.LedgerIdempotencyPort;
@@ -20,7 +20,6 @@ import dev.treyer.sagapay.ledger.application.port.out.PostingPort;
 import dev.treyer.sagapay.ledger.application.port.out.ReservationPort;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.domain.AccountLookup;
-import dev.treyer.sagapay.ledger.domain.CheckAndReserveResult;
 import dev.treyer.sagapay.ledger.domain.IdempotencyConflictException;
 import dev.treyer.sagapay.ledger.domain.InvalidAmountException;
 import dev.treyer.sagapay.ledger.domain.LedgerIdempotencyId;
@@ -31,6 +30,7 @@ import dev.treyer.sagapay.ledger.domain.PostingCursor;
 import dev.treyer.sagapay.ledger.domain.PostingLeg;
 import dev.treyer.sagapay.ledger.domain.PostingPage;
 import dev.treyer.sagapay.ledger.domain.Reservation;
+import dev.treyer.sagapay.ledger.domain.ReservationResult;
 import dev.treyer.sagapay.ledger.domain.ReservationStatus;
 import dev.treyer.sagapay.ledger.domain.WalletSnapshot;
 import org.slf4j.Logger;
@@ -52,7 +52,7 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
 
 @Service
 public class LedgerService
-        implements CheckAndReserveUseCase,
+        implements ReserveFundsUseCase,
                 PostTransferUseCase,
                 ReleaseReservationUseCase,
                 GetBalanceUseCase,
@@ -88,8 +88,7 @@ public class LedgerService
 
     @Override
     @Transactional
-    public CheckAndReserveResult checkAndReserve(
-            String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
+    public ReservationResult reserveFunds(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
         // The lock serializes replays of the same transferId, so the result can be
         // computed before the idempotent write.
         Account account = accounts.findByIdForUpdate(fromAccountId)
@@ -112,9 +111,9 @@ public class LedgerService
 
         UUID reservationId = UUID.randomUUID();
         Instant expiresAt = Instant.now().plusMillis(reservationTtlMs);
-        CheckAndReserveResult result = available.compareTo(requestedAmount) >= 0
-                ? new CheckAndReserveResult.Ok(reservationId, expiresAt)
-                : new CheckAndReserveResult.InsufficientFunds();
+        ReservationResult result = available.compareTo(requestedAmount) >= 0
+                ? new ReservationResult.Ok(reservationId, expiresAt)
+                : new ReservationResult.InsufficientFunds();
 
         int inserted = idempotency.insertIfAbsent(
                 transferId,
@@ -135,10 +134,10 @@ public class LedgerService
                 log.warn("reservation replayed with other parameters", kv("transfer.id", transferId));
                 throw new IdempotencyConflictException(transferId, fromAccountId, toAccountId, requestedAmount);
             }
-            return toCheckAndReserveResult(previous);
+            return reservationResultFromResultJson(previous);
         }
 
-        if (result instanceof CheckAndReserveResult.Ok) {
+        if (result instanceof ReservationResult.Ok) {
             reservations.save(
                     new Reservation(reservationId, fromAccountId, toAccountId, transferId, requestedAmount, expiresAt));
             log.info(
@@ -152,7 +151,7 @@ public class LedgerService
         return result;
     }
 
-    // Idempotence is checked before mutating, unlike checkAndReserve: here computing
+    // Idempotence is checked before mutating, unlike reserveFunds: here computing
     // the result is the mutation itself.
     @Override
     @Transactional
@@ -325,20 +324,20 @@ public class LedgerService
 
     private record PostResultJson(boolean posted, UUID fromAccountId, UUID toAccountId, BigDecimal amount) {}
 
-    private String toResultJson(CheckAndReserveResult result, UUID fromAccountId, UUID toAccountId, BigDecimal amount) {
+    private String toResultJson(ReservationResult result, UUID fromAccountId, UUID toAccountId, BigDecimal amount) {
         ResultJson dto = switch (result) {
-            case CheckAndReserveResult.Ok ok ->
+            case ReservationResult.Ok ok ->
                 new ResultJson("OK", ok.reservationId(), ok.expiresAt(), fromAccountId, toAccountId, amount);
-            case CheckAndReserveResult.InsufficientFunds ignored ->
+            case ReservationResult.InsufficientFunds ignored ->
                 new ResultJson("INSUFFICIENT_FUNDS", null, null, fromAccountId, toAccountId, amount);
         };
         return jsonMapper.writeValueAsString(dto);
     }
 
-    private static CheckAndReserveResult toCheckAndReserveResult(ResultJson dto) {
+    private static ReservationResult reservationResultFromResultJson(ResultJson dto) {
         return "OK".equals(dto.status())
-                ? new CheckAndReserveResult.Ok(dto.reservationId(), dto.expiresAt())
-                : new CheckAndReserveResult.InsufficientFunds();
+                ? new ReservationResult.Ok(dto.reservationId(), dto.expiresAt())
+                : new ReservationResult.InsufficientFunds();
     }
 
     private String toPostResultJson(boolean posted, UUID fromAccountId, UUID toAccountId, BigDecimal amount) {

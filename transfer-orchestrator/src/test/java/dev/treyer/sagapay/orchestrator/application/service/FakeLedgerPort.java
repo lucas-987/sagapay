@@ -80,7 +80,7 @@ class FakeLedgerPort implements LedgerPort {
     }
 
     @Override
-    public ReservationResult checkAndReserve(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
+    public ReservationResult reserveFunds(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
         reservedRecipient = toAccountId;
         beforeReservationAnswer.run();
         if (reservationFailure != null) {

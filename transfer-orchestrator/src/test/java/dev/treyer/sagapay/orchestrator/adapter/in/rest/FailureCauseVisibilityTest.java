@@ -88,7 +88,7 @@ class FailureCauseVisibilityTest {
     }
 
     private UUID failedForInsufficientFunds(UUID sender, UUID recipient) throws Exception {
-        when(ledger.checkAndReserve(anyString(), any(), any(), any(Money.class)))
+        when(ledger.reserveFunds(anyString(), any(), any(), any(Money.class)))
                 .thenReturn(new ReservationResult.InsufficientFunds());
         UUID transferId = send(sender, recipient);
         awaitStatus(transferId, "FAILED");
@@ -96,7 +96,7 @@ class FailureCauseVisibilityTest {
     }
 
     private UUID posted(UUID sender, UUID recipient) throws Exception {
-        when(ledger.checkAndReserve(anyString(), any(), any(), any(Money.class)))
+        when(ledger.reserveFunds(anyString(), any(), any(), any(Money.class)))
                 .thenReturn(new ReservationResult.Ok(
                         UUID.randomUUID(), Instant.now().plusSeconds(600)));
         UUID transferId = send(sender, recipient);
@@ -296,7 +296,7 @@ class FailureCauseVisibilityTest {
         UUID sender = UUID.randomUUID();
         UUID recipient = UUID.randomUUID();
         UUID key = UUID.randomUUID();
-        when(ledger.checkAndReserve(anyString(), any(), any(), any(Money.class)))
+        when(ledger.reserveFunds(anyString(), any(), any(), any(Money.class)))
                 .thenReturn(new ReservationResult.InsufficientFunds());
         UUID transferId =
                 UUID.fromString((String) postTransfer(sender, recipient, key).get("id"));

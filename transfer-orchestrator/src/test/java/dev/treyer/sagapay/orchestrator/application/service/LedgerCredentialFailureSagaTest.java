@@ -2,13 +2,13 @@ package dev.treyer.sagapay.orchestrator.application.service;
 
 import com.google.protobuf.Timestamp;
 import dev.treyer.sagapay.common.domain.Money;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveRequest;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveResponse;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
 import dev.treyer.sagapay.ledger.v1.PostTransferRequest;
 import dev.treyer.sagapay.ledger.v1.PostTransferResponse;
 import dev.treyer.sagapay.ledger.v1.ReleaseReservationRequest;
 import dev.treyer.sagapay.ledger.v1.ReleaseReservationResponse;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.in.scheduler.SagaReprisePoller;
 import dev.treyer.sagapay.orchestrator.adapter.out.grpc.LedgerTokenProvider;
@@ -312,12 +312,12 @@ class LedgerCredentialFailureSagaTest {
                     .addService(ServerInterceptors.intercept(
                             new LedgerServiceGrpc.LedgerServiceImplBase() {
                                 @Override
-                                public void checkAndReserve(
-                                        CheckAndReserveRequest request,
-                                        StreamObserver<CheckAndReserveResponse> responseObserver) {
+                                public void reserveFunds(
+                                        ReserveFundsRequest request,
+                                        StreamObserver<ReserveFundsResponse> responseObserver) {
                                     recording.reservations.add(request.getTransferId());
-                                    responseObserver.onNext(CheckAndReserveResponse.newBuilder()
-                                            .setStatus(CheckAndReserveResponse.Status.STATUS_OK)
+                                    responseObserver.onNext(ReserveFundsResponse.newBuilder()
+                                            .setStatus(ReserveFundsResponse.Status.STATUS_OK)
                                             .setReservationId(UUID.randomUUID().toString())
                                             .setExpiresAt(Timestamp.newBuilder()
                                                     .setSeconds(Instant.now().getEpochSecond() + 300))

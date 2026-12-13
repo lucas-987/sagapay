@@ -4,9 +4,9 @@ import dev.treyer.sagapay.common.v1.Money;
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import dev.treyer.sagapay.ledger.adapter.out.persistence.AccountRepository;
 import dev.treyer.sagapay.ledger.domain.Account;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveRequest;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveResponse;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
 import io.grpc.Metadata;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -131,7 +131,7 @@ class GrpcServiceTokenKeycloakTest {
         return RECIPIENT;
     }
 
-    private CheckAndReserveResponse reserve(String token) {
+    private ReserveFundsResponse reserve(String token) {
         UUID accountId = accounts.save(
                         new Account("test-" + UUID.randomUUID(), "Test User", "EUR", new BigDecimal("100.0000")))
                 .getId();
@@ -139,7 +139,7 @@ class GrpcServiceTokenKeycloakTest {
         headers.put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), "Bearer " + token);
         return LedgerServiceGrpc.newBlockingStub(channelFactory.createChannel("test"))
                 .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
-                .checkAndReserve(CheckAndReserveRequest.newBuilder()
+                .reserveFunds(ReserveFundsRequest.newBuilder()
                         .setTransferId(UUID.randomUUID().toString())
                         .setFromAccountId(accountId.toString())
                         .setToAccountId(existingRecipient())
@@ -153,7 +153,7 @@ class GrpcServiceTokenKeycloakTest {
     @Test
     @Order(1)
     void theOrchestratorsClientObtainsATokenTheLedgerAccepts() {
-        assertThat(reserve(orchestratorToken()).getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_OK);
+        assertThat(reserve(orchestratorToken()).getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_OK);
     }
 
     @Test
@@ -173,6 +173,6 @@ class GrpcServiceTokenKeycloakTest {
 
         KEYCLOAK.stop();
 
-        assertThat(reserve(token).getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_OK);
+        assertThat(reserve(token).getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_OK);
     }
 }

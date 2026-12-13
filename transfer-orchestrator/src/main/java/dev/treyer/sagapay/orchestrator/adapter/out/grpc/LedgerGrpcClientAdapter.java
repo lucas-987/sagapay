@@ -2,11 +2,11 @@ package dev.treyer.sagapay.orchestrator.adapter.out.grpc;
 
 import com.google.protobuf.Timestamp;
 import dev.treyer.sagapay.common.domain.Money;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveRequest;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveResponse;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
 import dev.treyer.sagapay.ledger.v1.PostTransferRequest;
 import dev.treyer.sagapay.ledger.v1.ReleaseReservationRequest;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
@@ -77,12 +77,12 @@ public class LedgerGrpcClientAdapter implements LedgerPort {
     }
 
     @Override
-    @CircuitBreaker(name = "ledger", fallbackMethod = "checkAndReserveFallback")
-    public ReservationResult checkAndReserve(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
+    @CircuitBreaker(name = "ledger", fallbackMethod = "reserveFundsFallback")
+    public ReservationResult reserveFunds(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
         LedgerServiceGrpc.LedgerServiceBlockingStub call = authenticated();
-        CheckAndReserveResponse response;
+        ReserveFundsResponse response;
         try {
-            response = call.checkAndReserve(CheckAndReserveRequest.newBuilder()
+            response = call.reserveFunds(ReserveFundsRequest.newBuilder()
                     .setTransferId(transferId)
                     .setFromAccountId(fromAccountId.toString())
                     .setToAccountId(toAccountId.toString())
@@ -96,12 +96,12 @@ public class LedgerGrpcClientAdapter implements LedgerPort {
             case STATUS_OK ->
                 new ReservationResult.Ok(UUID.fromString(response.getReservationId()), expiresAt(response));
             case STATUS_INSUFFICIENT_FUNDS -> new ReservationResult.InsufficientFunds();
-            default -> throw new IllegalStateException("unexpected CheckAndReserve status: " + response.getStatus());
+            default -> throw new IllegalStateException("unexpected ReserveFunds status: " + response.getStatus());
         };
     }
 
     /** The confirmation deadline depends on this date, so an answer without it is not guessed around. */
-    private static Instant expiresAt(CheckAndReserveResponse response) {
+    private static Instant expiresAt(ReserveFundsResponse response) {
         if (!response.hasExpiresAt()) {
             throw new IllegalStateException(
                     "reservation of transfer " + response.getReservationId() + " came without its expiry");
@@ -113,7 +113,7 @@ public class LedgerGrpcClientAdapter implements LedgerPort {
     /** Found by Resilience4j through its signature. It also receives the
      * exceptions the breaker ignores, hence the rejection passthrough. */
     @SuppressWarnings("unused")
-    private ReservationResult checkAndReserveFallback(
+    private ReservationResult reserveFundsFallback(
             String transferId, UUID fromAccountId, UUID toAccountId, Money amount, Throwable t) {
         throw toFallbackException(t);
     }

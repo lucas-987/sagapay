@@ -173,7 +173,7 @@ public class SagaService
 
         ReservationResult result;
         try {
-            result = ledger.checkAndReserve(
+            result = ledger.reserveFunds(
                     transferId.toString(),
                     transfer.getSenderAccountId(),
                     transfer.getRecipientAccountId(),

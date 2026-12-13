@@ -77,7 +77,7 @@ class SendIdempotencyTest {
 
     @BeforeEach
     void ledgerReserves() {
-        when(ledger.checkAndReserve(anyString(), any(), any(), any(Money.class)))
+        when(ledger.reserveFunds(anyString(), any(), any(), any(Money.class)))
                 .thenReturn(new ReservationResult.Ok(
                         UUID.randomUUID(), Instant.now().plusSeconds(600)));
     }

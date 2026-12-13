@@ -1,11 +1,11 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.grpc;
 
 import dev.treyer.sagapay.common.domain.Money;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveRequest;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveResponse;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
 import dev.treyer.sagapay.ledger.v1.ReleaseReservationRequest;
 import dev.treyer.sagapay.ledger.v1.ReleaseReservationResponse;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.config.LedgerProperties;
 import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
@@ -22,6 +22,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
@@ -79,9 +80,9 @@ class LedgerGrpcClientAdapterTest {
     }
 
     @Test
-    void checkAndReserveRoundTripsToARealLedgerContainer() {
+    void reserveFundsRoundTripsToARealLedgerContainer() {
         // bob is seeded with 4.50 EUR.
-        ReservationResult result = adapter.checkAndReserve(
+        ReservationResult result = adapter.reserveFunds(
                 UUID.randomUUID().toString(), bobAccountId, tomaszAccountId, Money.of("1.00", "EUR"));
 
         assertThat(result).isInstanceOf(ReservationResult.Ok.class);
@@ -95,10 +96,10 @@ class LedgerGrpcClientAdapterTest {
                 .directExecutor()
                 .addService(new LedgerServiceGrpc.LedgerServiceImplBase() {
                     @Override
-                    public void checkAndReserve(
-                            CheckAndReserveRequest request, StreamObserver<CheckAndReserveResponse> responseObserver) {
-                        responseObserver.onNext(CheckAndReserveResponse.newBuilder()
-                                .setStatus(CheckAndReserveResponse.Status.STATUS_OK)
+                    public void reserveFunds(
+                            ReserveFundsRequest request, StreamObserver<ReserveFundsResponse> responseObserver) {
+                        responseObserver.onNext(ReserveFundsResponse.newBuilder()
+                                .setStatus(ReserveFundsResponse.Status.STATUS_OK)
                                 .setReservationId(UUID.randomUUID().toString())
                                 .build());
                         responseObserver.onCompleted();
@@ -114,13 +115,52 @@ class LedgerGrpcClientAdapterTest {
                     new LedgerProperties(new LedgerProperties.Grpc(5000)),
                     new FixedLedgerTokenProvider("service-token"));
 
-            assertThatThrownBy(() -> adapterOfAnOldLedger.checkAndReserve(
+            assertThatThrownBy(() -> adapterOfAnOldLedger.reserveFunds(
                             UUID.randomUUID().toString(),
                             UUID.randomUUID(),
                             UUID.randomUUID(),
                             Money.of("1.00", "EUR")))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("without its expiry");
+        } finally {
+            inProcess.shutdownNow();
+            server.shutdownNow();
+        }
+    }
+
+    @ParameterizedTest(name = "status number {0} is read as {1}")
+    @CsvSource({"0, STATUS_UNSPECIFIED", "99, UNRECOGNIZED"})
+    void anUnknownStatusIsNotTakenForAnAnswer(int statusNumber, String readAs) throws Exception {
+        String serverName = "ledger-with-unknown-status-" + statusNumber;
+        Server server = InProcessServerBuilder.forName(serverName)
+                .directExecutor()
+                .addService(new LedgerServiceGrpc.LedgerServiceImplBase() {
+                    @Override
+                    public void reserveFunds(
+                            ReserveFundsRequest request, StreamObserver<ReserveFundsResponse> responseObserver) {
+                        responseObserver.onNext(ReserveFundsResponse.newBuilder()
+                                .setStatusValue(statusNumber)
+                                .build());
+                        responseObserver.onCompleted();
+                    }
+                })
+                .build()
+                .start();
+        ManagedChannel inProcess =
+                InProcessChannelBuilder.forName(serverName).directExecutor().build();
+        try {
+            LedgerGrpcClientAdapter adapterOfAnUnknownLedger = new LedgerGrpcClientAdapter(
+                    inProcess,
+                    new LedgerProperties(new LedgerProperties.Grpc(5000)),
+                    new FixedLedgerTokenProvider("service-token"));
+
+            assertThatThrownBy(() -> adapterOfAnUnknownLedger.reserveFunds(
+                            UUID.randomUUID().toString(),
+                            UUID.randomUUID(),
+                            UUID.randomUUID(),
+                            Money.of("1.00", "EUR")))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("unexpected ReserveFunds status: " + readAs);
         } finally {
             inProcess.shutdownNow();
             server.shutdownNow();
@@ -139,7 +179,7 @@ class LedgerGrpcClientAdapterTest {
     @Test
     void postTransferToTheReservedRecipientIsAccepted() {
         String transferId = UUID.randomUUID().toString();
-        adapter.checkAndReserve(transferId, bobAccountId, tomaszAccountId, Money.of("1.00", "EUR"));
+        adapter.reserveFunds(transferId, bobAccountId, tomaszAccountId, Money.of("1.00", "EUR"));
 
         assertThatCode(() -> adapter.postTransfer(transferId, bobAccountId, tomaszAccountId, Money.of("1.00", "EUR")))
                 .doesNotThrowAnyException();
@@ -149,7 +189,7 @@ class LedgerGrpcClientAdapterTest {
     void releaseReservationRoundTripsToARealLedgerContainer() {
         UUID transferId = UUID.randomUUID();
         ReservationResult result =
-                adapter.checkAndReserve(transferId.toString(), bobAccountId, tomaszAccountId, Money.of("1.00", "EUR"));
+                adapter.reserveFunds(transferId.toString(), bobAccountId, tomaszAccountId, Money.of("1.00", "EUR"));
         UUID reservationId = ((ReservationResult.Ok) result).reservationId();
 
         adapter.releaseReservation(transferId.toString(), reservationId);

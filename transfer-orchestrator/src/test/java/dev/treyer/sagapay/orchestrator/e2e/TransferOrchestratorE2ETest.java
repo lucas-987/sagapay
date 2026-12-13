@@ -1,8 +1,8 @@
 package dev.treyer.sagapay.orchestrator.e2e;
 
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveRequest;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveResponse;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.out.grpc.FixedLedgerTokenProvider;
 import dev.treyer.sagapay.orchestrator.security.LedgerContainer;
@@ -219,7 +219,7 @@ class TransferOrchestratorE2ETest {
         String ledgerTransferId = transferId.toString();
 
         // Reserved directly on the ledger: the eager path never runs.
-        CheckAndReserveResponse reserved = ledgerStub.checkAndReserve(CheckAndReserveRequest.newBuilder()
+        ReserveFundsResponse reserved = ledgerStub.reserveFunds(ReserveFundsRequest.newBuilder()
                 .setTransferId(ledgerTransferId)
                 .setFromAccountId(senderId.toString())
                 .setToAccountId(recipientId.toString())
@@ -228,7 +228,7 @@ class TransferOrchestratorE2ETest {
                         .setAmount("40.00")
                         .build())
                 .build());
-        assertThat(reserved.getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_OK);
+        assertThat(reserved.getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_OK);
 
         // Only the reprise poller can move this transfer on.
         jdbcTemplate.update(
@@ -255,7 +255,7 @@ class TransferOrchestratorE2ETest {
     }
 
     /** Crash after the ledger reserved, before the reservation was recorded: the replayed
-     * checkAndReserve returns the same reservation instead of holding twice. */
+     * reserveFunds returns the same reservation instead of holding twice. */
     @Test
     void reprisePollerAloneScreensATransferLeftInitiatedAfterTheLedgerAlreadyReserved() {
         UUID senderId = lookupAccountId("julien");
@@ -264,7 +264,7 @@ class TransferOrchestratorE2ETest {
         BigDecimal recipientBefore = balanceOf(recipientId);
         UUID transferId = UUID.randomUUID();
 
-        CheckAndReserveResponse reserved = ledgerStub.checkAndReserve(CheckAndReserveRequest.newBuilder()
+        ReserveFundsResponse reserved = ledgerStub.reserveFunds(ReserveFundsRequest.newBuilder()
                 .setTransferId(transferId.toString())
                 .setFromAccountId(senderId.toString())
                 .setToAccountId(recipientId.toString())
@@ -273,7 +273,7 @@ class TransferOrchestratorE2ETest {
                         .setAmount("15.00")
                         .build())
                 .build());
-        assertThat(reserved.getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_OK);
+        assertThat(reserved.getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_OK);
 
         jdbcTemplate.update(
                 """

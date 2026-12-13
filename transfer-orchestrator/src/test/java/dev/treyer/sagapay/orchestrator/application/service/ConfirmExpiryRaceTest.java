@@ -336,8 +336,7 @@ class ConfirmExpiryRaceTest {
         }
 
         @Override
-        public ReservationResult checkAndReserve(
-                String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
+        public ReservationResult reserveFunds(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
             return new ReservationResult.Ok(nextReservationId, Instant.now().plusSeconds(300));
         }
 

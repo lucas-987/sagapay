@@ -14,6 +14,7 @@ import java.util.stream.Stream;
 final class TypeNames {
 
     private static final String EXCEPTION = "Exception";
+    private static final String PORT = "Port";
     private static final String SPRING_DATA_REPOSITORY = "org.springframework.data.repository.Repository";
     private static final String JPA_REPOSITORY = "org.springframework.data.jpa.repository.JpaRepository";
     private static final List<String> REQUEST_ADAPTERS = List.of(
@@ -44,9 +45,7 @@ final class TypeNames {
         } else if (layer.isInboundPort() && type.isInterface()) {
             breaches.addAll(inboundPortBreaches(type));
         } else if (layer.isOutboundPort() && type.isInterface()) {
-            if (!type.getSimpleName().endsWith("Port")) {
-                breaches.add("is not named ...Port");
-            }
+            outboundPortBreach(type).ifPresent(breaches::add);
         }
         if (!type.isInterface()
                 && implementsPortOf(type, ".application.port.in")
@@ -95,10 +94,44 @@ final class TypeNames {
         if (!actsOnATerm(action.substring(verb.length()))) {
             breaches.add("acts on no business term");
         }
-        if (type.getMethods().stream().filter(TypeNames::isAbstract).count() != 1) {
+        if (!declaresOneOperation(type)) {
             breaches.add("does not declare exactly one method");
         }
         return breaches;
+    }
+
+    private Optional<String> outboundPortBreach(JavaClass port) {
+        String name = port.getSimpleName();
+        if (name.endsWith(PORT)) {
+            String stem = name.substring(0, name.length() - PORT.length());
+            if (namesASubjectAndItsRole(stem) || declaresOneOperation(port) && namesAnOperation(stem)) {
+                return Optional.empty();
+            }
+        }
+        return Optional.of("is not named <Subject><Role>Port, nor <Verb><Subject>Port with a single operation");
+    }
+
+    /** A business term belongs to the subject, so only a word past the leading terms is a role. */
+    private boolean namesASubjectAndItsRole(String stem) {
+        String role = withoutLeadingTerms(stem);
+        return !role.isEmpty() && !role.equals(stem);
+    }
+
+    private String withoutLeadingTerms(String name) {
+        return termStarting(name)
+                .map(term -> withoutLeadingTerms(name.substring(term.length())))
+                .orElse(name);
+    }
+
+    private boolean namesAnOperation(String stem) {
+        return Stream.concat(vocabulary.commandVerbs().stream(), vocabulary.readingVerbs().stream())
+                .map(TypeNames::capitalize)
+                .anyMatch(verb -> stem.startsWith(verb)
+                        && termStarting(stem.substring(verb.length())).isPresent());
+    }
+
+    private static boolean declaresOneOperation(JavaClass port) {
+        return port.getMethods().stream().filter(TypeNames::isAbstract).count() == 1;
     }
 
     private static boolean isAbstract(JavaMethod method) {

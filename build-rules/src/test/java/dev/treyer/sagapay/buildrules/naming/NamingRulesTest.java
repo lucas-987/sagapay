@@ -40,6 +40,8 @@ class NamingRulesTest {
     private static final String UNNAMED_CONVERSION = ": converts without naming its source";
     private static final String WRONG_SOURCE = ": does not name its source";
     private static final String DERIVED_QUERY = ": names a derived query or a lock";
+    private static final String NOT_A_PORT_NAME =
+            ": is not named <Subject><Role>Port, nor <Verb><Subject>Port with a single operation";
 
     static Stream<Arguments> fixtures() {
         return Stream.of(
@@ -135,7 +137,16 @@ class NamingRulesTest {
                         "application.port.out.PostingStorePort.countByOwner(String)" + NO_VERB,
                         "application.port.out.PostingStorePort.existsByOwner(String)" + DERIVED_QUERY,
                         "application.port.out.PostingStorePort.existsByOwner(String)" + NO_VERB),
-                breaks("application.port.out.PostingStore", "application.port.out.PostingStore: is not named ...Port"),
+                breaks("application.port.out.PostingStore", "application.port.out.PostingStore" + NOT_A_PORT_NAME),
+                passes("application.port.out.FundsReservationPort"),
+                passes("application.port.out.ReserveFundsPort"),
+                passes("application.port.out.FindAccountPort"),
+                breaksAsAPortName("AccountPort"),
+                breaksAsAPortName("AccountFundsPort"),
+                breaksAsAPortName("WidgetStorePort"),
+                breaksAsAPortName("ReserveAccountFundsPort"),
+                breaksAsAPortName("LoadAccountPort"),
+                breaksAsAPortName("ReserveWidgetPort"),
                 passes("application.service.AccountService"),
                 passes("application.service.ReservationSettings"),
                 breaks(
@@ -269,6 +280,11 @@ class NamingRulesTest {
 
     private static Arguments breaks(String fixture, String... violations) {
         return arguments(fixture, List.of(violations));
+    }
+
+    private static Arguments breaksAsAPortName(String port) {
+        String fixture = "application.port.out." + port;
+        return breaks(fixture, fixture + NOT_A_PORT_NAME);
     }
 
     @ParameterizedTest(name = "{0}")

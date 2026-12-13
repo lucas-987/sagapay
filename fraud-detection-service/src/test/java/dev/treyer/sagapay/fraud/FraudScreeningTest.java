@@ -36,6 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
@@ -113,6 +114,10 @@ class FraudScreeningTest {
         return redis.opsForZSet().zCard("vel:" + senderId);
     }
 
+    private Set<String> transferIdsCountedFor(UUID senderId) {
+        return redis.opsForZSet().range("vel:" + senderId, 0, -1);
+    }
+
     private int countOf(String table, String column, String value) {
         return jdbc.queryForObject(
                 "select count(*) from " + table + " where " + column + " = cast(? as uuid)", Integer.class, value);
@@ -130,6 +135,12 @@ class FraudScreeningTest {
         await().atMost(PATIENCE)
                 .untilAsserted(() -> assertThat(countOf("outbox", "aggregate_id", transfer.toString()))
                         .isGreaterThanOrEqualTo(1));
+    }
+
+    /** The history is written after the decision is committed, so the outbox row does not prove it. */
+    private void awaitCounted(UUID transfer) {
+        await().atMost(PATIENCE)
+                .untilAsserted(() -> assertThat(transferIdsCountedFor(sender)).contains(transfer.toString()));
     }
 
     private String outboxEventTypeOf(UUID transfer) {
@@ -270,6 +281,7 @@ class FraudScreeningTest {
         sendReserved(UUID.randomUUID().toString(), reserved, recipient, "20.00");
 
         awaitResultFor(reserved);
+        awaitCounted(reserved);
 
         for (Map.Entry<String, UUID> e : ignored.entrySet()) {
             assertThat(countOf("processed_events", "event_id", e.getKey())).isZero();
@@ -278,7 +290,7 @@ class FraudScreeningTest {
             assertThat(countOf("fraud_cases", "transfer_id", e.getValue().toString()))
                     .isZero();
         }
-        assertThat(transfersCountedFor(sender)).isEqualTo(1);
+        assertThat(transferIdsCountedFor(sender)).containsExactly(reserved.toString());
         assertThat(redis.opsForSet().members("recipients:" + sender)).isEmpty();
     }
 
@@ -292,11 +304,12 @@ class FraudScreeningTest {
         sendReserved(UUID.randomUUID().toString(), reserved, recipient, "20.00");
 
         awaitResultFor(reserved);
+        awaitCounted(reserved);
 
         assertThat(countOf("processed_events", "event_id", blockedEventId)).isZero();
         assertThat(countOf("outbox", "aggregate_id", blocked.toString())).isZero();
         assertThat(countOf("fraud_cases", "transfer_id", blocked.toString())).isZero();
-        assertThat(transfersCountedFor(sender)).isEqualTo(1);
+        assertThat(transferIdsCountedFor(sender)).containsExactly(reserved.toString());
         assertThat(redis.opsForSet().members("recipients:" + sender)).isEmpty();
         assertThat(failedDeliveries).isEmpty();
     }
@@ -396,11 +409,12 @@ class FraudScreeningTest {
         sendReserved(eventId, transfer, recipient, "500.00");
         sendReserved(UUID.randomUUID().toString(), next, recipient, "20.00");
         awaitResultFor(next);
+        awaitCounted(next);
 
         assertThat(countOf("outbox", "aggregate_id", transfer.toString())).isEqualTo(1);
         assertThat(countOf("fraud_cases", "transfer_id", transfer.toString())).isEqualTo(1);
         assertThat(countOf("processed_events", "event_id", eventId)).isEqualTo(1);
-        assertThat(transfersCountedFor(sender)).isEqualTo(2);
+        assertThat(transferIdsCountedFor(sender)).containsExactlyInAnyOrder(transfer.toString(), next.toString());
         assertThat(redis.opsForSet().members("recipients:" + sender)).isEmpty();
     }
 

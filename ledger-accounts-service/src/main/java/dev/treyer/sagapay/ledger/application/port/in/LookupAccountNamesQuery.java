@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-public interface LookupAccountNamesUseCase {
+public interface LookupAccountNamesQuery {
 
     /** Bounds the work of one read whichever adapter calls it; the REST contract declares the same bound. */
     int LOOKUP_ACCOUNT_NAMES_MAX_IDS = 50;
@@ -17,5 +17,5 @@ public interface LookupAccountNamesUseCase {
      * @throws AccountIdsOutOfBoundsException when no id or more than
      *     {@link #LOOKUP_ACCOUNT_NAMES_MAX_IDS} are given
      */
-    List<AccountLookup> lookupNames(Set<UUID> accountIds);
+    List<AccountLookup> lookupAccountNames(Set<UUID> accountIds);
 }

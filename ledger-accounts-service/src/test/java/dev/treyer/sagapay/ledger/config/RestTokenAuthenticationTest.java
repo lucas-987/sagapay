@@ -2,7 +2,7 @@ package dev.treyer.sagapay.ledger.config;
 
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import dev.treyer.sagapay.ledger.adapter.in.rest.LedgerContractResponses;
-import dev.treyer.sagapay.ledger.application.port.out.AccountPort;
+import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.security.KeySetServer;
 import dev.treyer.sagapay.ledger.security.TestTokens;
@@ -65,7 +65,7 @@ class RestTokenAuthenticationTest {
     private int port;
 
     @Autowired
-    private AccountPort accounts;
+    private AccountStorePort accounts;
 
     private HttpResponse<String> get(String pathAndQuery, String token) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + pathAndQuery))
@@ -227,7 +227,7 @@ class RestTokenAuthenticationTest {
 
     @Test
     void aSignedInUserLooksAHandleUp() throws Exception {
-        Account account = accounts.create(
+        Account account = accounts.register(
                 new Account(UUID.randomUUID(), "found-" + UUID.randomUUID(), "Found", "EUR", new BigDecimal("1.00")));
 
         HttpResponse<String> response =
@@ -244,7 +244,7 @@ class RestTokenAuthenticationTest {
 
     @Test
     void aSignedInUserReadsNamesWhateverItsAccount() throws Exception {
-        Account account = accounts.create(
+        Account account = accounts.register(
                 new Account(UUID.randomUUID(), "named-" + UUID.randomUUID(), "Named", "EUR", new BigDecimal("1.00")));
 
         HttpResponse<String> response =
@@ -289,9 +289,9 @@ class RestTokenAuthenticationTest {
     @Tag("M4-S04")
     @DisplayName("A wallet read always returns the caller's own wallet")
     void aWalletReadAlwaysReturnsTheCallersOwnWallet() throws Exception {
-        Account user = accounts.create(
+        Account user = accounts.register(
                 new Account(UUID.randomUUID(), "own-" + UUID.randomUUID(), "Own", "EUR", new BigDecimal("100.00")));
-        Account other = accounts.create(
+        Account other = accounts.register(
                 new Account(UUID.randomUUID(), "other-" + UUID.randomUUID(), "Other", "EUR", new BigDecimal("900.00")));
 
         HttpResponse<String> response = get("/v1/wallet?accountId=" + other.getId(), tokenOf(user.getId()));
@@ -304,7 +304,7 @@ class RestTokenAuthenticationTest {
 
     @Test
     void postingsOfAnotherAccountAreNotReadableByNamingIt() throws Exception {
-        Account user = accounts.create(
+        Account user = accounts.register(
                 new Account(UUID.randomUUID(), "own-" + UUID.randomUUID(), "Own", "EUR", new BigDecimal("1.00")));
 
         HttpResponse<String> response =

@@ -1,6 +1,6 @@
 package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
-import dev.treyer.sagapay.ledger.application.port.out.ReservationPort;
+import dev.treyer.sagapay.ledger.application.port.out.ReservationStorePort;
 import dev.treyer.sagapay.ledger.domain.Reservation;
 import dev.treyer.sagapay.ledger.domain.ReservationStatus;
 import org.springframework.stereotype.Component;
@@ -9,7 +9,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 @Component
-class ReservationPostgresAdapter implements ReservationPort {
+class ReservationPostgresAdapter implements ReservationStorePort {
 
     private final ReservationJpaRepository repository;
 
@@ -18,30 +18,32 @@ class ReservationPostgresAdapter implements ReservationPort {
     }
 
     @Override
-    public void save(Reservation reservation) {
+    public void reserve(Reservation reservation) {
         repository.save(reservation);
     }
 
     @Override
-    public BigDecimal sumAmountByAccountIdAndStatus(UUID accountId, ReservationStatus status) {
-        return repository.sumAmountByAccountIdAndStatus(accountId, status);
+    public BigDecimal computeHeldAmount(UUID accountId) {
+        return repository.sumAmountByAccountIdAndStatus(accountId, ReservationStatus.ACTIVE);
     }
 
     @Override
-    public int updateStatusByReservationId(
-            String transferId, UUID reservationId, ReservationStatus fromStatus, ReservationStatus toStatus) {
-        return repository.updateStatusByReservationId(transferId, reservationId, fromStatus, toStatus);
+    public boolean tryRelease(String transferId, UUID reservationId) {
+        return repository.updateStatusByReservationId(
+                        transferId, reservationId, ReservationStatus.ACTIVE, ReservationStatus.RELEASED)
+                > 0;
     }
 
     @Override
-    public int consumeIfMatching(
-            String transferId,
-            UUID accountId,
-            UUID toAccountId,
-            BigDecimal amount,
-            ReservationStatus fromStatus,
-            ReservationStatus toStatus) {
-        return repository.consumeIfMatching(transferId, accountId, toAccountId, amount, fromStatus, toStatus);
+    public boolean tryPost(String transferId, UUID accountId, UUID toAccountId, BigDecimal amount) {
+        return repository.consumeIfMatching(
+                        transferId,
+                        accountId,
+                        toAccountId,
+                        amount,
+                        ReservationStatus.ACTIVE,
+                        ReservationStatus.CONSUMED)
+                > 0;
     }
 
     @Override

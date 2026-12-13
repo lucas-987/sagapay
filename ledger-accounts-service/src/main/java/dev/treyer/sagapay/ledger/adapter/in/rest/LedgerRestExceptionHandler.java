@@ -2,8 +2,8 @@ package dev.treyer.sagapay.ledger.adapter.in.rest;
 
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
-import dev.treyer.sagapay.ledger.application.port.in.LimitOutOfBoundsException;
-import dev.treyer.sagapay.ledger.application.port.in.UnknownHandleException;
+import dev.treyer.sagapay.ledger.application.port.in.HandleUnknownException;
+import dev.treyer.sagapay.ledger.application.port.in.PostingLimitOutOfBoundsException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -55,8 +55,8 @@ public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
         return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_ACCOUNT_IDS, e.getMessage());
     }
 
-    @ExceptionHandler(LimitOutOfBoundsException.class)
-    public ProblemDetail handleLimitOutOfBounds(LimitOutOfBoundsException e) {
+    @ExceptionHandler(PostingLimitOutOfBoundsException.class)
+    public ProblemDetail handleLimitOutOfBounds(PostingLimitOutOfBoundsException e) {
         return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
@@ -79,8 +79,8 @@ public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
         return ACCOUNT_IDS_PARAMETER.equals(parameter);
     }
 
-    @ExceptionHandler(UnknownHandleException.class)
-    public ProblemDetail handleUnknownHandle(UnknownHandleException e) {
+    @ExceptionHandler(HandleUnknownException.class)
+    public ProblemDetail handleUnknownHandle(HandleUnknownException e) {
         return ApiProblemDetail.of(HttpStatus.NOT_FOUND, AppErrorCode.RECIPIENT_NOT_FOUND, e.getMessage());
     }
 

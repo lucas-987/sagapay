@@ -6,23 +6,23 @@ import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.AccountJpaRepo
 import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.PostingJpaRepository;
 import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.ReservationJpaRepository;
 import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
-import dev.treyer.sagapay.ledger.application.port.in.ExpireReservationsUseCase;
-import dev.treyer.sagapay.ledger.application.port.in.GetBalanceUseCase;
-import dev.treyer.sagapay.ledger.application.port.in.GetWalletUseCase;
-import dev.treyer.sagapay.ledger.application.port.in.ListPostingsUseCase;
+import dev.treyer.sagapay.ledger.application.port.in.ExpireOverdueReservationsUseCase;
+import dev.treyer.sagapay.ledger.application.port.in.GetBalanceQuery;
+import dev.treyer.sagapay.ledger.application.port.in.GetWalletQuery;
+import dev.treyer.sagapay.ledger.application.port.in.ListPostingsQuery;
 import dev.treyer.sagapay.ledger.application.port.in.PostTransferUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ReleaseReservationUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ReserveFundsUseCase;
 import dev.treyer.sagapay.ledger.domain.Account;
+import dev.treyer.sagapay.ledger.domain.AmountNotPositiveException;
 import dev.treyer.sagapay.ledger.domain.CurrencyMismatchException;
-import dev.treyer.sagapay.ledger.domain.IdempotencyConflictException;
-import dev.treyer.sagapay.ledger.domain.InvalidAmountException;
-import dev.treyer.sagapay.ledger.domain.NoMatchingReservationException;
 import dev.treyer.sagapay.ledger.domain.Posting;
 import dev.treyer.sagapay.ledger.domain.PostingLeg;
 import dev.treyer.sagapay.ledger.domain.Reservation;
+import dev.treyer.sagapay.ledger.domain.ReservationNotMatchedException;
 import dev.treyer.sagapay.ledger.domain.ReservationResult;
 import dev.treyer.sagapay.ledger.domain.ReservationStatus;
+import dev.treyer.sagapay.ledger.domain.TransferReplayMismatchException;
 import dev.treyer.sagapay.ledger.domain.WalletSnapshot;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -77,16 +77,16 @@ class LedgerServiceTest {
     private ReleaseReservationUseCase releaseReservationUseCase;
 
     @Autowired
-    private GetBalanceUseCase getBalanceUseCase;
+    private GetBalanceQuery getBalanceQuery;
 
     @Autowired
-    private GetWalletUseCase getWalletUseCase;
+    private GetWalletQuery getWalletQuery;
 
     @Autowired
-    private ListPostingsUseCase listPostingsUseCase;
+    private ListPostingsQuery listPostingsQuery;
 
     @Autowired
-    private ExpireReservationsUseCase expireReservationsUseCase;
+    private ExpireOverdueReservationsUseCase expireOverdueReservationsUseCase;
 
     @Autowired
     private AccountJpaRepository accounts;
@@ -123,8 +123,7 @@ class LedgerServiceTest {
                 .isExactlyInstanceOf(AccountNotFoundException.class)
                 .hasMessage("unknown account " + unknown);
         assertThat(reservations.findByTransferId(transferId)).isEmpty();
-        assertThat(getWalletUseCase.getWallet(from.getId()).available().amount())
-                .isEqualByComparingTo("100");
+        assertThat(getWalletQuery.getWallet(from.getId()).available().amount()).isEqualByComparingTo("100");
     }
 
     @Test
@@ -152,7 +151,7 @@ class LedgerServiceTest {
     void getBalanceRefusesAnUnknownAccount() {
         UUID unknown = UUID.randomUUID();
 
-        assertThatThrownBy(() -> getBalanceUseCase.getBalance(unknown))
+        assertThatThrownBy(() -> getBalanceQuery.getBalance(unknown))
                 .isExactlyInstanceOf(AccountNotFoundException.class)
                 .hasMessage("unknown account " + unknown);
     }
@@ -161,7 +160,7 @@ class LedgerServiceTest {
     void getWalletRefusesAnUnknownAccount() {
         UUID unknown = UUID.randomUUID();
 
-        assertThatThrownBy(() -> getWalletUseCase.getWallet(unknown))
+        assertThatThrownBy(() -> getWalletQuery.getWallet(unknown))
                 .isExactlyInstanceOf(AccountNotFoundException.class)
                 .hasMessage("unknown account " + unknown);
     }
@@ -170,7 +169,7 @@ class LedgerServiceTest {
     void listPostingsRefusesAnUnknownAccount() {
         UUID unknown = UUID.randomUUID();
 
-        assertThatThrownBy(() -> listPostingsUseCase.listPostings(unknown, null, null, 10))
+        assertThatThrownBy(() -> listPostingsQuery.listPostings(unknown, null, null, 10))
                 .isExactlyInstanceOf(AccountNotFoundException.class)
                 .hasMessage("unknown account " + unknown);
     }
@@ -326,7 +325,7 @@ class LedgerServiceTest {
         Money amount = Money.newInstance("30.00", "EUR");
 
         assertThatThrownBy(() -> postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount))
-                .isInstanceOf(NoMatchingReservationException.class);
+                .isInstanceOf(ReservationNotMatchedException.class);
         Account reloaded = accounts.findById(from.getId()).orElseThrow();
         assertThat(reloaded.getBalance()).isEqualByComparingTo("100.0000");
     }
@@ -340,7 +339,7 @@ class LedgerServiceTest {
 
         assertThatThrownBy(() -> postTransferUseCase.postTransfer(
                         transferId, from.getId(), to.getId(), Money.newInstance("30.00", "EUR")))
-                .isInstanceOf(NoMatchingReservationException.class);
+                .isInstanceOf(ReservationNotMatchedException.class);
     }
 
     @Test
@@ -390,7 +389,7 @@ class LedgerServiceTest {
         Money postedAmount = Money.newInstance(mismatch == Mismatch.AMOUNT ? "20.00" : "30.00", "EUR");
 
         assertThatThrownBy(() -> postTransferUseCase.postTransfer(transferId, postedFrom, postedTo, postedAmount))
-                .isInstanceOf(NoMatchingReservationException.class)
+                .isInstanceOf(ReservationNotMatchedException.class)
                 .hasMessage("no ACTIVE reservation for transferId " + transferId + " matching account " + postedFrom
                         + ", recipient " + postedTo + " and amount " + postedAmount.amount());
 
@@ -413,7 +412,7 @@ class LedgerServiceTest {
         reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), amount);
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(transferId, from.getId(), other.getId(), amount))
-                .isInstanceOf(IdempotencyConflictException.class)
+                .isInstanceOf(TransferReplayMismatchException.class)
                 .hasMessage("transferId " + transferId + " already used with different parameters than account "
                         + from.getId() + " / recipient " + other.getId() + " / amount " + amount.amount());
 
@@ -430,7 +429,7 @@ class LedgerServiceTest {
         reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, amount);
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(transferId, otherAccount.getId(), RECIPIENT, amount))
-                .isInstanceOf(IdempotencyConflictException.class);
+                .isInstanceOf(TransferReplayMismatchException.class);
     }
 
     /** A row stored before the recipient was recorded has no recipient to compare. */
@@ -445,7 +444,7 @@ class LedgerServiceTest {
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
                         transferId, account.getId(), RECIPIENT, Money.newInstance("30.00", "EUR")))
-                .isInstanceOf(IdempotencyConflictException.class);
+                .isInstanceOf(TransferReplayMismatchException.class);
     }
 
     @Test
@@ -456,7 +455,7 @@ class LedgerServiceTest {
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
                         transferId, account.getId(), RECIPIENT, Money.newInstance("31.00", "EUR")))
-                .isInstanceOf(IdempotencyConflictException.class);
+                .isInstanceOf(TransferReplayMismatchException.class);
     }
 
     /** Expiry is forced in the database: nothing in the application ages a
@@ -469,7 +468,7 @@ class LedgerServiceTest {
         jdbcTemplate.update(
                 "UPDATE reservations SET expires_at = now() - interval '1 minute' WHERE transfer_id = ?", transferId);
 
-        WalletSnapshot wallet = getWalletUseCase.getWallet(account.getId());
+        WalletSnapshot wallet = getWalletQuery.getWallet(account.getId());
 
         assertThat(wallet.held().amount()).isEqualByComparingTo(BigDecimal.ZERO);
         assertThat(wallet.available().amount())
@@ -487,7 +486,7 @@ class LedgerServiceTest {
 
         releaseReservationUseCase.releaseReservation(transferId, reservationId);
 
-        WalletSnapshot wallet = getWalletUseCase.getWallet(account.getId());
+        WalletSnapshot wallet = getWalletQuery.getWallet(account.getId());
         assertThat(wallet.held().amount()).isEqualByComparingTo(BigDecimal.ZERO);
         assertThat(wallet.available().amount())
                 .isEqualByComparingTo(wallet.balance().amount());
@@ -522,7 +521,7 @@ class LedgerServiceTest {
         UUID reservationId = reserve(transferId, account, RECIPIENT, "40.00");
         jdbcTemplate.update(
                 "UPDATE reservations SET expires_at = now() - interval '1 minute' WHERE transfer_id = ?", transferId);
-        expireReservationsUseCase.expireOverdueReservations();
+        expireOverdueReservationsUseCase.expireOverdueReservations();
 
         assertReleaseChangesNothing(transferId, reservationId, account, ReservationStatus.EXPIRED);
     }
@@ -546,13 +545,13 @@ class LedgerServiceTest {
 
     private void assertReleaseChangesNothing(
             String transferId, UUID reservationId, Account account, ReservationStatus expectedStatus) {
-        WalletSnapshot before = getWalletUseCase.getWallet(account.getId());
+        WalletSnapshot before = getWalletQuery.getWallet(account.getId());
         assertThat(reservations.findByTransferId(transferId).orElseThrow().getStatus())
                 .isEqualTo(expectedStatus);
 
         releaseReservationUseCase.releaseReservation(transferId, reservationId);
 
-        WalletSnapshot after = getWalletUseCase.getWallet(account.getId());
+        WalletSnapshot after = getWalletQuery.getWallet(account.getId());
         assertThat(reservations.findByTransferId(transferId).orElseThrow().getStatus())
                 .isEqualTo(expectedStatus);
         assertThat(after.balance().amount())
@@ -568,7 +567,7 @@ class LedgerServiceTest {
         Money holdAmount = Money.newInstance("50.00", "EUR");
         reserveFundsUseCase.reserveFunds(UUID.randomUUID().toString(), account.getId(), RECIPIENT, holdAmount);
 
-        WalletSnapshot wallet = getWalletUseCase.getWallet(account.getId());
+        WalletSnapshot wallet = getWalletQuery.getWallet(account.getId());
 
         assertThat(wallet.balance().amount()).isEqualByComparingTo("200.0000");
         assertThat(wallet.held().amount()).isEqualByComparingTo("50.0000");
@@ -610,7 +609,7 @@ class LedgerServiceTest {
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
                         transferId, account.getId(), RECIPIENT, Money.newInstance("31.00", "EUR")))
-                .isInstanceOf(IdempotencyConflictException.class);
+                .isInstanceOf(TransferReplayMismatchException.class);
 
         assertThat(output.getOut())
                 .contains("\"level\":\"WARN\"")
@@ -626,7 +625,7 @@ class LedgerServiceTest {
 
         assertThatThrownBy(() -> postTransferUseCase.postTransfer(
                         transferId, from.getId(), to.getId(), Money.newInstance("10.00", "EUR")))
-                .isInstanceOf(NoMatchingReservationException.class);
+                .isInstanceOf(ReservationNotMatchedException.class);
 
         assertThat(output.getOut())
                 .contains("post refused, no matching reservation")
@@ -695,7 +694,7 @@ class LedgerServiceTest {
         postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
 
         assertThatThrownBy(() -> postTransferUseCase.postTransfer(transferId, from.getId(), otherTo.getId(), amount))
-                .isInstanceOf(IdempotencyConflictException.class);
+                .isInstanceOf(TransferReplayMismatchException.class);
     }
 
     @Test
@@ -704,10 +703,10 @@ class LedgerServiceTest {
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
                         UUID.randomUUID().toString(), account.getId(), RECIPIENT, Money.newInstance("0.00", "EUR")))
-                .isInstanceOf(InvalidAmountException.class);
+                .isInstanceOf(AmountNotPositiveException.class);
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
                         UUID.randomUUID().toString(), account.getId(), RECIPIENT, Money.newInstance("-10.00", "EUR")))
-                .isInstanceOf(InvalidAmountException.class);
+                .isInstanceOf(AmountNotPositiveException.class);
     }
 
     @Test
@@ -723,7 +722,7 @@ class LedgerServiceTest {
                 "UPDATE reservations SET expires_at = now() - interval '1 minute' WHERE transfer_id = ?",
                 expiredTransferId);
 
-        int expiredCount = expireReservationsUseCase.expireOverdueReservations();
+        int expiredCount = expireOverdueReservationsUseCase.expireOverdueReservations();
 
         // At least one: the sweep is global and may also expire other tests' rows.
         assertThat(expiredCount).isGreaterThanOrEqualTo(1);

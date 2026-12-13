@@ -3,12 +3,12 @@ package dev.treyer.sagapay.ledger.adapter.in.rest;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
-import dev.treyer.sagapay.ledger.application.port.in.GetWalletUseCase;
-import dev.treyer.sagapay.ledger.application.port.in.LimitOutOfBoundsException;
-import dev.treyer.sagapay.ledger.application.port.in.ListPostingsUseCase;
-import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesUseCase;
-import dev.treyer.sagapay.ledger.application.port.in.LookupAccountUseCase;
-import dev.treyer.sagapay.ledger.application.port.in.UnknownHandleException;
+import dev.treyer.sagapay.ledger.application.port.in.GetWalletQuery;
+import dev.treyer.sagapay.ledger.application.port.in.HandleUnknownException;
+import dev.treyer.sagapay.ledger.application.port.in.ListPostingsQuery;
+import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesQuery;
+import dev.treyer.sagapay.ledger.application.port.in.LookupAccountQuery;
+import dev.treyer.sagapay.ledger.application.port.in.PostingLimitOutOfBoundsException;
 import dev.treyer.sagapay.ledger.domain.AccountLookup;
 import dev.treyer.sagapay.ledger.domain.Posting;
 import dev.treyer.sagapay.ledger.domain.PostingCursor;
@@ -83,16 +83,16 @@ class LedgerRestAdapterTest {
     private WebApplicationContext context;
 
     @MockitoBean
-    private GetWalletUseCase getWalletUseCase;
+    private GetWalletQuery getWalletQuery;
 
     @MockitoBean
-    private ListPostingsUseCase listPostingsUseCase;
+    private ListPostingsQuery listPostingsQuery;
 
     @MockitoBean
-    private LookupAccountUseCase lookupAccountUseCase;
+    private LookupAccountQuery lookupAccountQuery;
 
     @MockitoBean
-    private LookupAccountNamesUseCase lookupAccountNamesUseCase;
+    private LookupAccountNamesQuery lookupAccountNamesQuery;
 
     // The filters are off, so the token's authentication is set the way the resource-server filter would.
     private static UUID signedInAsNewAccount() {
@@ -117,7 +117,7 @@ class LedgerRestAdapterTest {
                 Money.newInstance("100.00", "EUR"),
                 Money.newInstance("80.00", "EUR"),
                 Money.newInstance("20.00", "EUR"));
-        when(getWalletUseCase.getWallet(accountId)).thenReturn(snapshot);
+        when(getWalletQuery.getWallet(accountId)).thenReturn(snapshot);
 
         mockMvc.perform(get("/v1/wallet"))
                 .andExpect(status().isOk())
@@ -132,7 +132,7 @@ class LedgerRestAdapterTest {
         UUID accountId = signedInAsNewAccount();
         WalletSnapshot snapshot = new WalletSnapshot(
                 Money.newInstance("5.00", "EUR"), Money.newInstance("5.00", "EUR"), Money.newInstance("0.00", "EUR"));
-        when(getWalletUseCase.getWallet(accountId)).thenReturn(snapshot);
+        when(getWalletQuery.getWallet(accountId)).thenReturn(snapshot);
 
         mockMvc.perform(get("/v1/wallet").param("accountId", UUID.randomUUID().toString()))
                 .andExpect(status().isOk())
@@ -142,7 +142,7 @@ class LedgerRestAdapterTest {
     @Test
     void getWalletUnknownAccountReturns404WithAccountNotFoundCode() throws Exception {
         UUID accountId = signedInAsNewAccount();
-        when(getWalletUseCase.getWallet(accountId)).thenThrow(new AccountNotFoundException(accountId));
+        when(getWalletQuery.getWallet(accountId)).thenThrow(new AccountNotFoundException(accountId));
 
         mockMvc.perform(get("/v1/wallet"))
                 .andExpect(status().isNotFound())
@@ -158,7 +158,7 @@ class LedgerRestAdapterTest {
         Posting posting =
                 new Posting(UUID.randomUUID(), accountId, "transfer-1", PostingLeg.DEBIT, new BigDecimal("5.0000"));
         PostingPage page = new PostingPage(List.of(posting), "EUR", null);
-        when(listPostingsUseCase.listPostings(eq(accountId), isNull(), isNull(), anyInt()))
+        when(listPostingsQuery.listPostings(eq(accountId), isNull(), isNull(), anyInt()))
                 .thenReturn(page);
 
         mockMvc.perform(get("/v1/wallet/postings")
@@ -173,7 +173,7 @@ class LedgerRestAdapterTest {
     void listPostingsPassesTheStartDateAndTheDecodedCursorToTheUseCase() throws Exception {
         UUID accountId = signedInAsNewAccount();
         PostingCursor after = new PostingCursor(Instant.parse("2026-11-02T10:15:30Z"), UUID.randomUUID());
-        when(listPostingsUseCase.listPostings(accountId, Instant.parse("2026-11-01T00:00:00Z"), after, 10))
+        when(listPostingsQuery.listPostings(accountId, Instant.parse("2026-11-01T00:00:00Z"), after, 10))
                 .thenReturn(new PostingPage(List.of(), "EUR", null));
 
         mockMvc.perform(get("/v1/wallet/postings")
@@ -188,7 +188,7 @@ class LedgerRestAdapterTest {
     void listPostingsAnswersTheCursorOfTheNextPage() throws Exception {
         UUID accountId = signedInAsNewAccount();
         PostingCursor next = new PostingCursor(Instant.parse("2026-11-03T08:00:00Z"), UUID.randomUUID());
-        when(listPostingsUseCase.listPostings(eq(accountId), isNull(), isNull(), anyInt()))
+        when(listPostingsQuery.listPostings(eq(accountId), isNull(), isNull(), anyInt()))
                 .thenReturn(new PostingPage(List.of(), "EUR", next));
 
         mockMvc.perform(get("/v1/wallet/postings"))
@@ -211,7 +211,7 @@ class LedgerRestAdapterTest {
     @Test
     void lookupAccountReturnsAccountIdAndDisplayName() throws Exception {
         UUID accountId = UUID.randomUUID();
-        when(lookupAccountUseCase.lookupByHandle("alice")).thenReturn(new AccountLookup(accountId, "Alice Martin"));
+        when(lookupAccountQuery.lookupAccount("alice")).thenReturn(new AccountLookup(accountId, "Alice Martin"));
 
         mockMvc.perform(get("/v1/accounts:lookup").param("handle", "alice"))
                 .andExpect(status().isOk())
@@ -221,7 +221,7 @@ class LedgerRestAdapterTest {
 
     @Test
     void lookupAccountUnknownHandleReturns404WithRecipientNotFoundCode() throws Exception {
-        when(lookupAccountUseCase.lookupByHandle("nobody")).thenThrow(new UnknownHandleException("nobody"));
+        when(lookupAccountQuery.lookupAccount("nobody")).thenThrow(new HandleUnknownException("nobody"));
 
         mockMvc.perform(get("/v1/accounts:lookup").param("handle", "nobody"))
                 .andExpect(status().isNotFound())
@@ -233,7 +233,7 @@ class LedgerRestAdapterTest {
     void namesAnswersOneItemWithOnlyTheAccountIdAndTheDisplayNamePerKnownId() throws Exception {
         UUID alice = UUID.randomUUID();
         UUID bob = UUID.randomUUID();
-        when(lookupAccountNamesUseCase.lookupNames(Set.of(alice, bob)))
+        when(lookupAccountNamesQuery.lookupAccountNames(Set.of(alice, bob)))
                 .thenReturn(List.of(new AccountLookup(alice, "Alice Martin"), new AccountLookup(bob, "Bob Durand")));
 
         mockMvc.perform(get("/v1/accounts:lookupNames").param("ids", alice.toString(), bob.toString()))
@@ -248,20 +248,20 @@ class LedgerRestAdapterTest {
     @Test
     void namesAsksTheUseCaseOnceForAnIdGivenTwice() throws Exception {
         UUID alice = UUID.randomUUID();
-        when(lookupAccountNamesUseCase.lookupNames(Set.of(alice))).thenReturn(List.of());
+        when(lookupAccountNamesQuery.lookupAccountNames(Set.of(alice))).thenReturn(List.of());
 
         mockMvc.perform(get("/v1/accounts:lookupNames").param("ids", alice.toString(), alice.toString()))
                 .andExpect(status().isOk())
                 .andExpect(content().json("{\"items\": []}", JsonCompareMode.STRICT));
 
-        verify(lookupAccountNamesUseCase).lookupNames(Set.of(alice));
+        verify(lookupAccountNamesQuery).lookupAccountNames(Set.of(alice));
     }
 
     @Test
     void namesAcceptsExactlyFiftyIds() throws Exception {
         String[] ids =
                 Stream.generate(UUID::randomUUID).limit(50).map(UUID::toString).toArray(String[]::new);
-        when(lookupAccountNamesUseCase.lookupNames(anySet())).thenReturn(List.of());
+        when(lookupAccountNamesQuery.lookupAccountNames(anySet())).thenReturn(List.of());
 
         mockMvc.perform(get("/v1/accounts:lookupNames").param("ids", ids)).andExpect(status().isOk());
     }
@@ -276,7 +276,7 @@ class LedgerRestAdapterTest {
                 .andExpect(content().contentType("application/problem+json"))
                 .andExpect(jsonPath("$.code").value("INVALID_ACCOUNT_IDS"))
                 .andExpect(jsonPath("$.detail").value("ids must hold between 1 and 50 account ids"));
-        verifyNoInteractions(lookupAccountNamesUseCase);
+        verifyNoInteractions(lookupAccountNamesQuery);
     }
 
     @Test
@@ -292,7 +292,7 @@ class LedgerRestAdapterTest {
 
     @Test
     void namesPassesARequestWithoutIdsToTheUseCaseAndAnswersItsRefusal() throws Exception {
-        when(lookupAccountNamesUseCase.lookupNames(Set.of())).thenThrow(new AccountIdsOutOfBoundsException());
+        when(lookupAccountNamesQuery.lookupAccountNames(Set.of())).thenThrow(new AccountIdsOutOfBoundsException());
 
         mockMvc.perform(get("/v1/accounts:lookupNames"))
                 .andExpect(status().isBadRequest())
@@ -311,7 +311,7 @@ class LedgerRestAdapterTest {
                 .andExpect(content().json("""
                                 {"title": "Bad Request", "status": 400, "detail": "listPostings.limit: must be less than or equal to 500",
                                  "instance": "/v1/wallet/postings", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
-        verifyNoInteractions(listPostingsUseCase);
+        verifyNoInteractions(listPostingsQuery);
     }
 
     @Test
@@ -324,14 +324,14 @@ class LedgerRestAdapterTest {
                 .andExpect(content().json("""
                                 {"title": "Bad Request", "status": 400, "detail": "listPostings.limit: must be greater than or equal to 1",
                                  "instance": "/v1/wallet/postings", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
-        verifyNoInteractions(listPostingsUseCase);
+        verifyNoInteractions(listPostingsQuery);
     }
 
     @Test
     void listPostingsAnswersTheUseCaseRefusalOfTheLimitAsMalformed() throws Exception {
         UUID accountId = signedInAsNewAccount();
-        when(listPostingsUseCase.listPostings(eq(accountId), isNull(), isNull(), eq(100)))
-                .thenThrow(new LimitOutOfBoundsException(100, 50));
+        when(listPostingsQuery.listPostings(eq(accountId), isNull(), isNull(), eq(100)))
+                .thenThrow(new PostingLimitOutOfBoundsException(100, 50));
 
         mockMvc.perform(get("/v1/wallet/postings").param("limit", "100"))
                 .andExpect(status().isBadRequest())
@@ -346,7 +346,7 @@ class LedgerRestAdapterTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_ACCOUNT_IDS"))
                 .andExpect(jsonPath("$.detail").value("ids must hold between 1 and 50 account ids"));
-        verifyNoInteractions(lookupAccountNamesUseCase);
+        verifyNoInteractions(lookupAccountNamesQuery);
     }
 
     @Test
@@ -357,7 +357,7 @@ class LedgerRestAdapterTest {
                 .andExpect(content().contentType("application/problem+json"))
                 .andExpect(jsonPath("$.code").value("INVALID_ACCOUNT_IDS"))
                 .andExpect(jsonPath("$.detail").value("ids must all be UUIDs"));
-        verifyNoInteractions(lookupAccountNamesUseCase);
+        verifyNoInteractions(lookupAccountNamesQuery);
     }
 
     @Test
@@ -367,7 +367,7 @@ class LedgerRestAdapterTest {
                 .andExpect(content().contentType("application/problem+json"))
                 .andExpect(jsonPath("$.code").value("INVALID_ACCOUNT_IDS"))
                 .andExpect(jsonPath("$.detail").value("ids must all be UUIDs"));
-        verifyNoInteractions(lookupAccountNamesUseCase);
+        verifyNoInteractions(lookupAccountNamesQuery);
     }
 
     @Test
@@ -379,7 +379,7 @@ class LedgerRestAdapterTest {
                                 {"title": "Bad Request", "status": 400,
                                  "detail": "Required parameter 'handle' is not present.",
                                  "instance": "/v1/accounts:lookup", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
-        verifyNoInteractions(lookupAccountUseCase);
+        verifyNoInteractions(lookupAccountQuery);
     }
 
     @Test
@@ -393,7 +393,7 @@ class LedgerRestAdapterTest {
                                 {"title": "Bad Request", "status": 400,
                                  "detail": "Failed to convert 'from' with value: 'yesterday'",
                                  "instance": "/v1/wallet/postings", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
-        verifyNoInteractions(listPostingsUseCase);
+        verifyNoInteractions(listPostingsQuery);
     }
 
     @Test
@@ -407,7 +407,7 @@ class LedgerRestAdapterTest {
                                 {"title": "Bad Request", "status": 400,
                                  "detail": "Failed to convert 'limit' with value: 'ten'",
                                  "instance": "/v1/wallet/postings", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
-        verifyNoInteractions(listPostingsUseCase);
+        verifyNoInteractions(listPostingsQuery);
     }
 
     static Stream<Arguments> unexpectedFailures() {
@@ -427,7 +427,7 @@ class LedgerRestAdapterTest {
     void anUnexpectedFailureIsAnsweredAsAnInternalErrorWithoutItsMessage(String ignoredName, RuntimeException failure)
             throws Exception {
         UUID accountId = signedInAsNewAccount();
-        when(getWalletUseCase.getWallet(accountId)).thenThrow(failure);
+        when(getWalletQuery.getWallet(accountId)).thenThrow(failure);
 
         mockMvc.perform(get("/v1/wallet"))
                 .andExpect(status().isInternalServerError())
@@ -446,7 +446,7 @@ class LedgerRestAdapterTest {
 
         uncheckedMockMvc.perform(get(path)).andExpect(status().isNotFound());
 
-        verifyNoInteractions(lookupAccountUseCase, lookupAccountNamesUseCase);
+        verifyNoInteractions(lookupAccountQuery, lookupAccountNamesQuery);
     }
 
     @Test

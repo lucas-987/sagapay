@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.ledger.adapter.in.rest;
 
-import dev.treyer.sagapay.ledger.application.port.in.ListPostingsUseCase;
-import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesUseCase;
+import dev.treyer.sagapay.ledger.application.port.in.ListPostingsQuery;
+import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesQuery;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
@@ -108,7 +108,7 @@ class LedgerContractTest {
     void theNamesReadBoundsItsIdsAsTheUseCase() throws IOException {
         assertThat(parameterSchema("/v1/accounts:lookupNames", "ids"))
                 .containsEntry("minItems", 1)
-                .containsEntry("maxItems", LookupAccountNamesUseCase.LOOKUP_ACCOUNT_NAMES_MAX_IDS);
+                .containsEntry("maxItems", LookupAccountNamesQuery.LOOKUP_ACCOUNT_NAMES_MAX_IDS);
     }
 
     @Test
@@ -116,7 +116,7 @@ class LedgerContractTest {
     void thePostingsReadBoundsItsLimitAsTheUseCase() throws IOException {
         assertThat(parameterSchema("/v1/wallet/postings", "limit"))
                 .containsEntry("minimum", 1)
-                .containsEntry("maximum", ListPostingsUseCase.LIST_POSTINGS_MAX_LIMIT);
+                .containsEntry("maximum", ListPostingsQuery.LIST_POSTINGS_MAX_LIMIT);
     }
 
     @SuppressWarnings("unchecked")

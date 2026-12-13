@@ -1,10 +1,10 @@
 package dev.treyer.sagapay.ledger.adapter.in.grpc;
 
 import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
+import dev.treyer.sagapay.ledger.domain.AmountNotPositiveException;
 import dev.treyer.sagapay.ledger.domain.CurrencyMismatchException;
-import dev.treyer.sagapay.ledger.domain.IdempotencyConflictException;
-import dev.treyer.sagapay.ledger.domain.InvalidAmountException;
-import dev.treyer.sagapay.ledger.domain.NoMatchingReservationException;
+import dev.treyer.sagapay.ledger.domain.ReservationNotMatchedException;
+import dev.treyer.sagapay.ledger.domain.TransferReplayMismatchException;
 import io.grpc.Status;
 import org.springframework.grpc.server.advice.GrpcAdvice;
 import org.springframework.grpc.server.advice.GrpcExceptionHandler;
@@ -24,8 +24,8 @@ public class LedgerGrpcExceptionAdvice {
         return Status.INVALID_ARGUMENT.withDescription(e.getMessage());
     }
 
-    @GrpcExceptionHandler(InvalidAmountException.class)
-    public Status handleInvalidAmount(InvalidAmountException e) {
+    @GrpcExceptionHandler(AmountNotPositiveException.class)
+    public Status handleInvalidAmount(AmountNotPositiveException e) {
         return Status.INVALID_ARGUMENT.withDescription(e.getMessage());
     }
 
@@ -41,13 +41,13 @@ public class LedgerGrpcExceptionAdvice {
         return Status.INVALID_ARGUMENT.withDescription("invalid amount: " + e.getMessage());
     }
 
-    @GrpcExceptionHandler(NoMatchingReservationException.class)
-    public Status handleNoMatchingReservation(NoMatchingReservationException e) {
+    @GrpcExceptionHandler(ReservationNotMatchedException.class)
+    public Status handleNoMatchingReservation(ReservationNotMatchedException e) {
         return Status.NOT_FOUND.withDescription(e.getMessage());
     }
 
-    @GrpcExceptionHandler(IdempotencyConflictException.class)
-    public Status handleIdempotencyConflict(IdempotencyConflictException e) {
+    @GrpcExceptionHandler(TransferReplayMismatchException.class)
+    public Status handleIdempotencyConflict(TransferReplayMismatchException e) {
         return Status.ALREADY_EXISTS.withDescription(e.getMessage());
     }
 }

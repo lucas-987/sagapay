@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.ledger.adapter.in.rest;
 
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
-import dev.treyer.sagapay.ledger.application.port.out.AccountPort;
+import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.security.KeySetServer;
 import dev.treyer.sagapay.ledger.security.TestTokens;
@@ -58,7 +58,7 @@ class UserNamesTest {
     private int port;
 
     @Autowired
-    private AccountPort accounts;
+    private AccountStorePort accounts;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -77,7 +77,7 @@ class UserNamesTest {
     }
 
     private Account account(String displayName) {
-        return accounts.create(
+        return accounts.register(
                 new Account(UUID.randomUUID(), "n-" + UUID.randomUUID(), displayName, "EUR", new BigDecimal("7.00")));
     }
 

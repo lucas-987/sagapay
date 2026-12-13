@@ -1,6 +1,6 @@
 package dev.treyer.sagapay.ledger.adapter.in.seed;
 
-import dev.treyer.sagapay.ledger.application.port.out.AccountPort;
+import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
 import dev.treyer.sagapay.ledger.domain.Account;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,9 +56,9 @@ class LocalAccountSeeder implements CommandLineRunner {
                     "00000000-0000-4000-a000-000000000019", "krzysztof", "Krzysztof Wiśniewski", "GBP", "1800.00"),
             new SeedAccount("00000000-0000-4000-a000-000000000020", "tara", "Tara Wilson", "GBP", "64200.00"));
 
-    private final AccountPort accounts;
+    private final AccountStorePort accounts;
 
-    LocalAccountSeeder(AccountPort accounts) {
+    LocalAccountSeeder(AccountStorePort accounts) {
         this.accounts = accounts;
     }
 
@@ -68,11 +68,11 @@ class LocalAccountSeeder implements CommandLineRunner {
         for (SeedAccount seed : ACCOUNTS) {
             // The local database survives restarts and handle is unique:
             // re-inserting would make startup fail.
-            if (accounts.findByHandle(seed.handle()).isPresent()) {
+            if (accounts.lookupByHandle(seed.handle()).isPresent()) {
                 log.info("sample account already seeded, skipped", kv("account.handle", seed.handle()));
                 continue;
             }
-            Account account = accounts.create(new Account(
+            Account account = accounts.register(new Account(
                     UUID.fromString(seed.id()),
                     seed.handle(),
                     seed.displayName(),

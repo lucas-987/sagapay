@@ -1,6 +1,6 @@
 package dev.treyer.sagapay.ledger.adapter.in.seed;
 
-import dev.treyer.sagapay.ledger.application.port.out.AccountPort;
+import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
 import dev.treyer.sagapay.ledger.domain.Account;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,14 +51,14 @@ class LocalAccountSeederTest {
     @Test
     @DisplayName("Each sample account is created with its written-out id")
     void eachSampleAccountIsCreatedWithItsWrittenOutId() {
-        AccountPort accounts = mock(AccountPort.class);
-        when(accounts.findByHandle(any())).thenReturn(Optional.empty());
-        when(accounts.create(any())).thenAnswer(call -> call.getArgument(0));
+        AccountStorePort accounts = mock(AccountStorePort.class);
+        when(accounts.lookupByHandle(any())).thenReturn(Optional.empty());
+        when(accounts.register(any())).thenAnswer(call -> call.getArgument(0));
 
         new LocalAccountSeeder(accounts).run();
 
         ArgumentCaptor<Account> created = ArgumentCaptor.forClass(Account.class);
-        verify(accounts, times(20)).create(created.capture());
+        verify(accounts, times(20)).register(created.capture());
         Map<String, String> idsByHandle = new LinkedHashMap<>();
         created.getAllValues()
                 .forEach(a -> idsByHandle.put(a.getHandle(), a.getId().toString()));
@@ -68,19 +68,20 @@ class LocalAccountSeederTest {
     @Test
     @DisplayName("A handle already seeded is skipped")
     void aHandleAlreadySeededIsSkipped() {
-        AccountPort accounts = mock(AccountPort.class);
-        when(accounts.findByHandle(any())).thenReturn(Optional.empty());
-        when(accounts.findByHandle("marco"))
+        AccountStorePort accounts = mock(AccountStorePort.class);
+        when(accounts.lookupByHandle(any())).thenReturn(Optional.empty());
+        when(accounts.lookupByHandle("marco"))
                 .thenReturn(
                         Optional.of(new Account(UUID.randomUUID(), "marco", "Marco", "EUR", java.math.BigDecimal.ONE)));
-        when(accounts.create(any())).thenAnswer(call -> call.getArgument(0));
+        when(accounts.register(any())).thenAnswer(call -> call.getArgument(0));
 
         new LocalAccountSeeder(accounts).run();
 
         ArgumentCaptor<Account> created = ArgumentCaptor.forClass(Account.class);
-        verify(accounts, times(19)).create(created.capture());
+        verify(accounts, times(19)).register(created.capture());
         assertThat(created.getAllValues()).extracting(Account::getHandle).doesNotContain("marco");
         verify(accounts, never())
-                .create(org.mockito.ArgumentMatchers.argThat(a -> a.getHandle().equals("marco")));
+                .register(
+                        org.mockito.ArgumentMatchers.argThat(a -> a.getHandle().equals("marco")));
     }
 }

@@ -4,6 +4,6 @@ import dev.treyer.sagapay.ledger.domain.WalletSnapshot;
 
 import java.util.UUID;
 
-public interface GetWalletUseCase {
+public interface GetWalletQuery {
     WalletSnapshot getWallet(UUID accountId);
 }

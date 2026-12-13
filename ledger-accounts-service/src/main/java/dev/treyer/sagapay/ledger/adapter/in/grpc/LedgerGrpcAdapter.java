@@ -2,7 +2,7 @@ package dev.treyer.sagapay.ledger.adapter.in.grpc;
 
 import com.google.protobuf.Timestamp;
 import dev.treyer.sagapay.common.domain.Money;
-import dev.treyer.sagapay.ledger.application.port.in.GetBalanceUseCase;
+import dev.treyer.sagapay.ledger.application.port.in.GetBalanceQuery;
 import dev.treyer.sagapay.ledger.application.port.in.PostTransferUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ReleaseReservationUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ReserveFundsUseCase;
@@ -22,17 +22,17 @@ class LedgerGrpcAdapter extends LedgerServiceGrpc.LedgerServiceImplBase {
     private final ReserveFundsUseCase reserveFundsUseCase;
     private final PostTransferUseCase postTransferUseCase;
     private final ReleaseReservationUseCase releaseReservationUseCase;
-    private final GetBalanceUseCase getBalanceUseCase;
+    private final GetBalanceQuery getBalanceQuery;
 
     LedgerGrpcAdapter(
             ReserveFundsUseCase reserveFundsUseCase,
             PostTransferUseCase postTransferUseCase,
             ReleaseReservationUseCase releaseReservationUseCase,
-            GetBalanceUseCase getBalanceUseCase) {
+            GetBalanceQuery getBalanceQuery) {
         this.reserveFundsUseCase = reserveFundsUseCase;
         this.postTransferUseCase = postTransferUseCase;
         this.releaseReservationUseCase = releaseReservationUseCase;
-        this.getBalanceUseCase = getBalanceUseCase;
+        this.getBalanceQuery = getBalanceQuery;
     }
 
     @Override
@@ -84,7 +84,7 @@ class LedgerGrpcAdapter extends LedgerServiceGrpc.LedgerServiceImplBase {
 
     @Override
     public void getBalance(GetBalanceRequest request, StreamObserver<GetBalanceResponse> responseObserver) {
-        Money balance = getBalanceUseCase.getBalance(parseUuid("accountId", request.getAccountId()));
+        Money balance = getBalanceQuery.getBalance(parseUuid("accountId", request.getAccountId()));
         responseObserver.onNext(
                 GetBalanceResponse.newBuilder().setBalance(toProto(balance)).build());
         responseObserver.onCompleted();

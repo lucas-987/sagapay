@@ -4,6 +4,6 @@ import dev.treyer.sagapay.common.domain.Money;
 
 import java.util.UUID;
 
-public interface GetBalanceUseCase {
+public interface GetBalanceQuery {
     Money getBalance(UUID accountId);
 }

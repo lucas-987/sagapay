@@ -2,10 +2,10 @@ package dev.treyer.sagapay.ledger.adapter.in.rest;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.ledger.api.V1Api;
-import dev.treyer.sagapay.ledger.application.port.in.GetWalletUseCase;
-import dev.treyer.sagapay.ledger.application.port.in.ListPostingsUseCase;
-import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesUseCase;
-import dev.treyer.sagapay.ledger.application.port.in.LookupAccountUseCase;
+import dev.treyer.sagapay.ledger.application.port.in.GetWalletQuery;
+import dev.treyer.sagapay.ledger.application.port.in.ListPostingsQuery;
+import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesQuery;
+import dev.treyer.sagapay.ledger.application.port.in.LookupAccountQuery;
 import dev.treyer.sagapay.ledger.domain.AccountLookup;
 import dev.treyer.sagapay.ledger.domain.Posting;
 import dev.treyer.sagapay.ledger.domain.PostingCursor;
@@ -34,29 +34,29 @@ public class LedgerRestAdapter implements V1Api {
 
     private static final String NOT_UUIDS = "ids must all be UUIDs";
 
-    private final GetWalletUseCase getWalletUseCase;
-    private final ListPostingsUseCase listPostingsUseCase;
-    private final LookupAccountUseCase lookupAccountUseCase;
-    private final LookupAccountNamesUseCase lookupAccountNamesUseCase;
+    private final GetWalletQuery getWalletQuery;
+    private final ListPostingsQuery listPostingsQuery;
+    private final LookupAccountQuery lookupAccountQuery;
+    private final LookupAccountNamesQuery lookupAccountNamesQuery;
     private final CallerAccount callerAccount;
 
     public LedgerRestAdapter(
-            GetWalletUseCase getWalletUseCase,
-            ListPostingsUseCase listPostingsUseCase,
-            LookupAccountUseCase lookupAccountUseCase,
-            LookupAccountNamesUseCase lookupAccountNamesUseCase,
+            GetWalletQuery getWalletQuery,
+            ListPostingsQuery listPostingsQuery,
+            LookupAccountQuery lookupAccountQuery,
+            LookupAccountNamesQuery lookupAccountNamesQuery,
             CallerAccount callerAccount) {
-        this.getWalletUseCase = getWalletUseCase;
-        this.listPostingsUseCase = listPostingsUseCase;
-        this.lookupAccountUseCase = lookupAccountUseCase;
-        this.lookupAccountNamesUseCase = lookupAccountNamesUseCase;
+        this.getWalletQuery = getWalletQuery;
+        this.listPostingsQuery = listPostingsQuery;
+        this.lookupAccountQuery = lookupAccountQuery;
+        this.lookupAccountNamesQuery = lookupAccountNamesQuery;
         this.callerAccount = callerAccount;
     }
 
     @Override
     public ResponseEntity<GetWallet200Response> getWallet() {
         UUID accountId = callerAccount.id();
-        WalletSnapshot wallet = getWalletUseCase.getWallet(accountId);
+        WalletSnapshot wallet = getWalletQuery.getWallet(accountId);
         return ResponseEntity.ok(new GetWallet200Response()
                 .accountId(accountId.toString())
                 .currency(wallet.balance().currency().getCurrencyCode())
@@ -70,7 +70,7 @@ public class LedgerRestAdapter implements V1Api {
         UUID accountId = callerAccount.id();
         PostingCursor after = cursor == null ? null : PostingCursorCodec.decode(cursor);
         PostingPage page =
-                listPostingsUseCase.listPostings(accountId, from == null ? null : from.toInstant(), after, limit);
+                listPostingsQuery.listPostings(accountId, from == null ? null : from.toInstant(), after, limit);
 
         List<dev.treyer.sagapay.ledger.model.Posting> items = page.items().stream()
                 .map(posting -> toRestPosting(posting, page.currency()))
@@ -82,7 +82,7 @@ public class LedgerRestAdapter implements V1Api {
 
     @Override
     public ResponseEntity<LookupAccount200Response> lookupAccount(String handle) {
-        AccountLookup lookup = lookupAccountUseCase.lookupByHandle(handle);
+        AccountLookup lookup = lookupAccountQuery.lookupAccount(handle);
         return ResponseEntity.ok(new LookupAccount200Response()
                 .accountId(lookup.accountId().toString())
                 .displayName(lookup.displayName()));
@@ -91,7 +91,7 @@ public class LedgerRestAdapter implements V1Api {
     @Override
     public ResponseEntity<LookupAccountNames200Response> lookupAccountNames(List<String> ids) {
         Set<UUID> accountIds = parseAccountIds(ids);
-        List<AccountName> items = lookupAccountNamesUseCase.lookupNames(accountIds).stream()
+        List<AccountName> items = lookupAccountNamesQuery.lookupAccountNames(accountIds).stream()
                 .map(name -> new AccountName().accountId(name.accountId()).displayName(name.displayName()))
                 .toList();
         return ResponseEntity.ok(new LookupAccountNames200Response().items(items));

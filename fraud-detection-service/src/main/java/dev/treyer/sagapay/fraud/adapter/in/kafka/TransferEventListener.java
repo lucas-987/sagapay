@@ -50,7 +50,7 @@ public class TransferEventListener {
 
     private static Money moneyOf(BigDecimal amount, String currency) {
         try {
-            return Money.of(amount, currency);
+            return Money.newInstance(amount, currency);
         } catch (IllegalArgumentException | ArithmeticException e) {
             throw new MalformedTransferEventException("FundsReserved event has an invalid amount or currency", e);
         }

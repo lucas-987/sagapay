@@ -107,7 +107,7 @@ class ScreeningServiceTest {
             new DecisionWriter(processedPort, casePort, outboxPort, Clock.fixed(NOW, ZoneOffset.UTC)));
 
     private static ReservedTransfer reserved(UUID recipient, String amount) {
-        return new ReservedTransfer(EVENT_ID, TRANSFER, SENDER, recipient, Money.of(amount, "EUR"));
+        return new ReservedTransfer(EVENT_ID, TRANSFER, SENDER, recipient, Money.newInstance(amount, "EUR"));
     }
 
     @Test
@@ -179,7 +179,7 @@ class ScreeningServiceTest {
                 .containsExactly(new FraudCase(
                         TRANSFER,
                         SENDER,
-                        Money.of("500.00", "EUR"),
+                        Money.newInstance("500.00", "EUR"),
                         new BigDecimal("0.70"),
                         List.of(FraudRule.NEW_RECIPIENT, FraudRule.AMOUNT_ROUND),
                         new SenderActivity(3, Set.of(KNOWN_RECIPIENT))));

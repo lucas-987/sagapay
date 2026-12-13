@@ -120,8 +120,8 @@ class OutgoingFraudResultEventTest {
     @Test
     @DisplayName("A cleared assessment is reported as a cleared transfer, with the instant of the decision")
     void aClearedAssessmentGivesATransferCleared() {
-        ReservedTransfer transfer =
-                new ReservedTransfer(UUID.randomUUID(), TRANSFER, SENDER, UUID.randomUUID(), Money.of("25.00", "EUR"));
+        ReservedTransfer transfer = new ReservedTransfer(
+                UUID.randomUUID(), TRANSFER, SENDER, UUID.randomUUID(), Money.newInstance("25.00", "EUR"));
 
         assertThat(OutgoingFraudResultEvent.fromFraudAssessment(
                         transfer, new FraudAssessment(SCORE, FraudDecision.CLEARED, REASONS, MODEL), AT))
@@ -131,8 +131,8 @@ class OutgoingFraudResultEventTest {
     @Test
     @DisplayName("A flagged assessment is reported as a flagged transfer, with the instant of the decision")
     void aFlaggedAssessmentGivesATransferFlagged() {
-        ReservedTransfer transfer =
-                new ReservedTransfer(UUID.randomUUID(), TRANSFER, SENDER, UUID.randomUUID(), Money.of("25.00", "EUR"));
+        ReservedTransfer transfer = new ReservedTransfer(
+                UUID.randomUUID(), TRANSFER, SENDER, UUID.randomUUID(), Money.newInstance("25.00", "EUR"));
 
         assertThat(OutgoingFraudResultEvent.fromFraudAssessment(
                         transfer, new FraudAssessment(SCORE, FraudDecision.FLAGGED, REASONS, MODEL), AT))

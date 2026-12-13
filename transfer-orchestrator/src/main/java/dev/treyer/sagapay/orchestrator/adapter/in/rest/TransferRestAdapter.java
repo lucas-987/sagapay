@@ -156,7 +156,7 @@ public class TransferRestAdapter implements V1Api {
 
     private static Money toMoney(dev.treyer.sagapay.transfer.model.Money money) {
         try {
-            return Money.of(money.getAmount(), money.getCurrency());
+            return Money.newInstance(money.getAmount(), money.getCurrency());
         } catch (IllegalArgumentException e) {
             throw new MalformedRequestException("amount", money.getAmount() + " " + money.getCurrency(), e);
         }

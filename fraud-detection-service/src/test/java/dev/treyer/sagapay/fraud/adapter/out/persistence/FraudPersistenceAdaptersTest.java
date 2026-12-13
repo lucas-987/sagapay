@@ -68,7 +68,7 @@ class FraudPersistenceAdaptersTest {
                 .open(new FraudCase(
                         TRANSFER,
                         SENDER,
-                        Money.of("500.00", "EUR"),
+                        Money.newInstance("500.00", "EUR"),
                         new BigDecimal("0.70"),
                         List.of(FraudRule.NEW_RECIPIENT, FraudRule.AMOUNT_ROUND),
                         new SenderActivity(3, Set.of(RECIPIENT))));

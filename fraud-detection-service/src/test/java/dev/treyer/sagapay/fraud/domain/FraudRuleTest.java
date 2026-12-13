@@ -17,7 +17,7 @@ class FraudRuleTest {
     private static final FraudRuleSettings SETTINGS = TestSettings.defaults();
 
     private static TransferToScreen transferOf(String amount) {
-        return new TransferToScreen(RECIPIENT, Money.of(amount, "EUR"));
+        return new TransferToScreen(RECIPIENT, Money.newInstance(amount, "EUR"));
     }
 
     private static SenderActivity activity(int inLastHour, Set<UUID> recipients) {

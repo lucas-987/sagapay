@@ -132,7 +132,7 @@ public class LedgerRestAdapter implements V1Api {
                 .leg(dev.treyer.sagapay.ledger.model.Posting.LegEnum.valueOf(
                         posting.getLeg().name()))
                 .reason(POSTING_REASON_TRANSFER_SETTLE)
-                .amount(toMoney(Money.of(posting.getAmount(), currency)))
+                .amount(toMoney(Money.newInstance(posting.getAmount(), currency)))
                 .refTransferId(posting.getTransferId())
                 .createdAt(posting.getCreatedAt().atOffset(java.time.ZoneOffset.UTC));
     }

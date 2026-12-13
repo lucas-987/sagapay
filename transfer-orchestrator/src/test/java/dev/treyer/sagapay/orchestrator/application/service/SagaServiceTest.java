@@ -82,7 +82,7 @@ class SagaServiceTest {
     private final UUID senderAccountId = UUID.randomUUID();
     private final UUID recipientId = UUID.randomUUID();
     private final UUID recipientAccountId = UUID.randomUUID();
-    private final Money amount = Money.of("80.00", "EUR");
+    private final Money amount = Money.newInstance("80.00", "EUR");
 
     private Transfer initiate(UUID idempotencyKey) {
         return sagaService
@@ -444,7 +444,7 @@ class SagaServiceTest {
                         senderAccountId,
                         recipientId,
                         recipientAccountId,
-                        Money.of("80.01", "EUR"),
+                        Money.newInstance("80.01", "EUR"),
                         idempotencyKey,
                         null))
                 .isInstanceOf(IdempotencyKeyReusedException.class)

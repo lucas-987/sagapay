@@ -53,7 +53,7 @@ class AccountTest {
     void anAmountInTheCurrencyOfTheAccountPasses() {
         Account account = accountOf("EUR", "100.0000");
 
-        assertThatCode(() -> account.requireSameCurrency(Money.of("5.0000", "EUR")))
+        assertThatCode(() -> account.requireSameCurrency(Money.newInstance("5.0000", "EUR")))
                 .doesNotThrowAnyException();
     }
 
@@ -61,7 +61,7 @@ class AccountTest {
     void anAmountInAnotherCurrencyIsRefusedWithTheAccountAndBothCurrencies() {
         Account account = accountOf("EUR", "100.0000");
 
-        assertThatThrownBy(() -> account.requireSameCurrency(Money.of("5.0000", "USD")))
+        assertThatThrownBy(() -> account.requireSameCurrency(Money.newInstance("5.0000", "USD")))
                 .isExactlyInstanceOf(CurrencyMismatchException.class)
                 .hasMessage("currency mismatch: account 00000000-0000-0000-0000-00000000000a is EUR, amount is USD");
     }
@@ -70,7 +70,7 @@ class AccountTest {
     void theCurrencyCodeOfTheAccountIsComparedCaseSensitively() {
         Account account = accountOf("eur", "100.0000");
 
-        assertThatThrownBy(() -> account.requireSameCurrency(Money.of("5.0000", "EUR")))
+        assertThatThrownBy(() -> account.requireSameCurrency(Money.newInstance("5.0000", "EUR")))
                 .isExactlyInstanceOf(CurrencyMismatchException.class)
                 .hasMessage("currency mismatch: account 00000000-0000-0000-0000-00000000000a is eur, amount is EUR");
     }

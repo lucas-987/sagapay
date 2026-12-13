@@ -17,7 +17,7 @@ class FraudScorerTest {
 
     private FraudAssessment assess(UUID recipient, String amount, int inLastHour) {
         return scorer.assess(
-                new TransferToScreen(recipient, Money.of(amount, "EUR")),
+                new TransferToScreen(recipient, Money.newInstance(amount, "EUR")),
                 new SenderActivity(inLastHour, Set.of(KNOWN)));
     }
 

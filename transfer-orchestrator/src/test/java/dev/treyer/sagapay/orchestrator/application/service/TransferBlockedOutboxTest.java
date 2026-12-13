@@ -71,7 +71,7 @@ class TransferBlockedOutboxTest {
                         UUID.randomUUID(),
                         recipient,
                         UUID.randomUUID(),
-                        Money.of("80.00", "EUR"),
+                        Money.newInstance("80.00", "EUR"),
                         UUID.randomUUID(),
                         null)
                 .transfer()

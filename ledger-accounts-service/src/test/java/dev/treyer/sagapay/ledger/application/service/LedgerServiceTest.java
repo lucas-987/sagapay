@@ -118,8 +118,8 @@ class LedgerServiceTest {
         UUID unknown = UUID.randomUUID();
         String transferId = UUID.randomUUID().toString();
 
-        assertThatThrownBy(() ->
-                        reserveFundsUseCase.reserveFunds(transferId, from.getId(), unknown, Money.of("30.00", "EUR")))
+        assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
+                        transferId, from.getId(), unknown, Money.newInstance("30.00", "EUR")))
                 .isExactlyInstanceOf(AccountNotFoundException.class)
                 .hasMessage("unknown account " + unknown);
         assertThat(reservations.findByTransferId(transferId)).isEmpty();
@@ -132,7 +132,7 @@ class LedgerServiceTest {
         UUID unknown = UUID.randomUUID();
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
-                        UUID.randomUUID().toString(), unknown, RECIPIENT, Money.of("30.00", "EUR")))
+                        UUID.randomUUID().toString(), unknown, RECIPIENT, Money.newInstance("30.00", "EUR")))
                 .isExactlyInstanceOf(AccountNotFoundException.class)
                 .hasMessage("unknown account " + unknown);
     }
@@ -143,7 +143,7 @@ class LedgerServiceTest {
         UUID unknown = UUID.randomUUID();
 
         assertThatThrownBy(() -> postTransferUseCase.postTransfer(
-                        UUID.randomUUID().toString(), from.getId(), unknown, Money.of("30.00", "EUR")))
+                        UUID.randomUUID().toString(), from.getId(), unknown, Money.newInstance("30.00", "EUR")))
                 .isExactlyInstanceOf(AccountNotFoundException.class)
                 .hasMessage("unknown account " + unknown);
     }
@@ -180,7 +180,7 @@ class LedgerServiceTest {
         Account from = newAccount("EUR", "100.0000");
         Account to = newAccount("EUR", "0.0000");
         String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("30.00", "EUR");
+        Money amount = Money.newInstance("30.00", "EUR");
 
         reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), amount);
         boolean posted = postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
@@ -198,7 +198,7 @@ class LedgerServiceTest {
     @Test
     void concurrentReserveFundsOnlyOneSucceedsWhenFundsCoverJustOne() throws Exception {
         Account account = newAccount("EUR", "100.0000");
-        Money amount = Money.of("60.00", "EUR"); // 2 x 60 > 100
+        Money amount = Money.newInstance("60.00", "EUR"); // 2 x 60 > 100
 
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch go = new CountDownLatch(1);
@@ -235,7 +235,7 @@ class LedgerServiceTest {
         Account from = newAccount("EUR", "50.0000");
         Account to = newAccount("EUR", "0.0000");
         String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("20.00", "EUR");
+        Money amount = Money.newInstance("20.00", "EUR");
         reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), amount);
 
         boolean first = postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
@@ -260,7 +260,7 @@ class LedgerServiceTest {
     @Test
     void reserveFundsRejectsCurrencyMismatch() {
         Account account = newAccount("EUR", "100.0000");
-        Money usdAmount = Money.of("10.00", "USD");
+        Money usdAmount = Money.newInstance("10.00", "USD");
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
                         UUID.randomUUID().toString(), account.getId(), RECIPIENT, usdAmount))
@@ -273,7 +273,7 @@ class LedgerServiceTest {
         Account from = newAccount("USD", "100.0000");
         Account to = newAccount("EUR", "0.0000");
         String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("30.00", "EUR");
+        Money amount = Money.newInstance("30.00", "EUR");
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), amount))
                 .isExactlyInstanceOf(CurrencyMismatchException.class)
@@ -285,7 +285,7 @@ class LedgerServiceTest {
         Account from = newAccount("EUR", "100.0000");
         Account to = newAccount("USD", "0.0000");
         String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("30.00", "EUR");
+        Money amount = Money.newInstance("30.00", "EUR");
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), amount))
                 .isInstanceOf(CurrencyMismatchException.class)
@@ -303,7 +303,7 @@ class LedgerServiceTest {
         Account from = newAccount("EUR", "100.0000");
         Account to = newAccount("USD", "0.0000");
         String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("30.00", "EUR");
+        Money amount = Money.newInstance("30.00", "EUR");
 
         assertThatThrownBy(() -> postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount))
                 .isInstanceOf(CurrencyMismatchException.class);
@@ -314,7 +314,7 @@ class LedgerServiceTest {
         Account from = newAccount("USD", "100.0000");
         Account to = newAccount("EUR", "0.0000");
         String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("30.00", "EUR");
+        Money amount = Money.newInstance("30.00", "EUR");
 
         assertThatThrownBy(() -> postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount))
                 .isExactlyInstanceOf(CurrencyMismatchException.class)
@@ -326,7 +326,7 @@ class LedgerServiceTest {
         Account from = newAccount("EUR", "100.0000");
         Account to = newAccount("EUR", "0.0000");
         String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("30.00", "EUR");
+        Money amount = Money.newInstance("30.00", "EUR");
 
         assertThatThrownBy(() -> postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount))
                 .isInstanceOf(NoMatchingReservationException.class);
@@ -339,10 +339,10 @@ class LedgerServiceTest {
         Account from = newAccount("EUR", "100.0000");
         Account to = newAccount("EUR", "0.0000");
         String transferId = UUID.randomUUID().toString();
-        reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), Money.of("20.00", "EUR"));
+        reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), Money.newInstance("20.00", "EUR"));
 
         assertThatThrownBy(() -> postTransferUseCase.postTransfer(
-                        transferId, from.getId(), to.getId(), Money.of("30.00", "EUR")))
+                        transferId, from.getId(), to.getId(), Money.newInstance("30.00", "EUR")))
                 .isInstanceOf(NoMatchingReservationException.class);
     }
 
@@ -352,7 +352,7 @@ class LedgerServiceTest {
         Account to = newAccount("EUR", "0.0000");
         String transferId = UUID.randomUUID().toString();
 
-        reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), Money.of("30.00", "EUR"));
+        reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), Money.newInstance("30.00", "EUR"));
 
         assertThat(reservations.findByTransferId(transferId).orElseThrow().getToAccountId())
                 .isEqualTo(to.getId());
@@ -363,7 +363,7 @@ class LedgerServiceTest {
         Account from = newAccount("EUR", "100.0000");
         Account to = newAccount("EUR", "5.0000");
         String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("30.00", "EUR");
+        Money amount = Money.newInstance("30.00", "EUR");
         reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), amount);
 
         boolean posted = postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
@@ -388,10 +388,10 @@ class LedgerServiceTest {
         Account to = newAccount("EUR", "0.0000");
         Account other = newAccount("EUR", "100.0000");
         String transferId = UUID.randomUUID().toString();
-        reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), Money.of("30.00", "EUR"));
+        reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), Money.newInstance("30.00", "EUR"));
         UUID postedFrom = mismatch == Mismatch.SENDER ? other.getId() : from.getId();
         UUID postedTo = mismatch == Mismatch.RECIPIENT ? other.getId() : to.getId();
-        Money postedAmount = Money.of(mismatch == Mismatch.AMOUNT ? "20.00" : "30.00", "EUR");
+        Money postedAmount = Money.newInstance(mismatch == Mismatch.AMOUNT ? "20.00" : "30.00", "EUR");
 
         assertThatThrownBy(() -> postTransferUseCase.postTransfer(transferId, postedFrom, postedTo, postedAmount))
                 .isInstanceOf(NoMatchingReservationException.class)
@@ -413,7 +413,7 @@ class LedgerServiceTest {
         Account to = newAccount("EUR", "0.0000");
         Account other = newAccount("EUR", "0.0000");
         String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("30.00", "EUR");
+        Money amount = Money.newInstance("30.00", "EUR");
         reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), amount);
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(transferId, from.getId(), other.getId(), amount))
@@ -430,7 +430,7 @@ class LedgerServiceTest {
         Account account = newAccount("EUR", "100.0000");
         Account otherAccount = newAccount("EUR", "100.0000");
         String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("30.00", "EUR");
+        Money amount = Money.newInstance("30.00", "EUR");
         reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, amount);
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(transferId, otherAccount.getId(), RECIPIENT, amount))
@@ -448,7 +448,7 @@ class LedgerServiceTest {
                 "{\"status\":\"INSUFFICIENT_FUNDS\",\"fromAccountId\":\"" + account.getId() + "\",\"amount\":30.00}");
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
-                        transferId, account.getId(), RECIPIENT, Money.of("30.00", "EUR")))
+                        transferId, account.getId(), RECIPIENT, Money.newInstance("30.00", "EUR")))
                 .isInstanceOf(IdempotencyConflictException.class);
     }
 
@@ -456,10 +456,10 @@ class LedgerServiceTest {
     void reserveFundsReplayWithDifferentAmountThrowsIdempotencyConflict() {
         Account account = newAccount("EUR", "100.0000");
         String transferId = UUID.randomUUID().toString();
-        reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, Money.of("30.00", "EUR"));
+        reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, Money.newInstance("30.00", "EUR"));
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
-                        transferId, account.getId(), RECIPIENT, Money.of("31.00", "EUR")))
+                        transferId, account.getId(), RECIPIENT, Money.newInstance("31.00", "EUR")))
                 .isInstanceOf(IdempotencyConflictException.class);
     }
 
@@ -469,7 +469,7 @@ class LedgerServiceTest {
     void expiredReservationIsExcludedFromHeldAmount() {
         Account account = newAccount("EUR", "200.0000");
         String transferId = UUID.randomUUID().toString();
-        reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, Money.of("50.00", "EUR"));
+        reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, Money.newInstance("50.00", "EUR"));
         jdbcTemplate.update(
                 "UPDATE reservations SET expires_at = now() - interval '1 minute' WHERE transfer_id = ?", transferId);
 
@@ -483,7 +483,7 @@ class LedgerServiceTest {
     @Test
     void releaseReservationFreesUpTheHold() {
         Account account = newAccount("EUR", "100.0000");
-        Money amount = Money.of("40.00", "EUR");
+        Money amount = Money.newInstance("40.00", "EUR");
         String transferId = UUID.randomUUID().toString();
         ReservationResult result = reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, amount);
         assertThat(result).isInstanceOf(ReservationResult.Ok.class);
@@ -500,7 +500,7 @@ class LedgerServiceTest {
     @Test
     void releaseReservationSecondCallIsANoop() {
         Account account = newAccount("EUR", "100.0000");
-        Money amount = Money.of("40.00", "EUR");
+        Money amount = Money.newInstance("40.00", "EUR");
         String transferId = UUID.randomUUID().toString();
         ReservationResult result = reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, amount);
         UUID reservationId = ((ReservationResult.Ok) result).reservationId();
@@ -537,14 +537,14 @@ class LedgerServiceTest {
         Account to = newAccount("EUR", "0.0000");
         String transferId = UUID.randomUUID().toString();
         UUID reservationId = reserve(transferId, account, to.getId(), "40.00");
-        postTransferUseCase.postTransfer(transferId, account.getId(), to.getId(), Money.of("40.00", "EUR"));
+        postTransferUseCase.postTransfer(transferId, account.getId(), to.getId(), Money.newInstance("40.00", "EUR"));
 
         assertReleaseChangesNothing(transferId, reservationId, account, ReservationStatus.CONSUMED);
     }
 
     private UUID reserve(String transferId, Account account, UUID recipient, String amount) {
-        ReservationResult result =
-                reserveFundsUseCase.reserveFunds(transferId, account.getId(), recipient, Money.of(amount, "EUR"));
+        ReservationResult result = reserveFundsUseCase.reserveFunds(
+                transferId, account.getId(), recipient, Money.newInstance(amount, "EUR"));
         return ((ReservationResult.Ok) result).reservationId();
     }
 
@@ -569,7 +569,7 @@ class LedgerServiceTest {
     @Test
     void getWalletAvailableIsBalanceMinusHeld() {
         Account account = newAccount("EUR", "200.0000");
-        Money holdAmount = Money.of("50.00", "EUR");
+        Money holdAmount = Money.newInstance("50.00", "EUR");
         reserveFundsUseCase.reserveFunds(UUID.randomUUID().toString(), account.getId(), RECIPIENT, holdAmount);
 
         WalletSnapshot wallet = getWalletUseCase.getWallet(account.getId());
@@ -585,8 +585,8 @@ class LedgerServiceTest {
         String transferId = UUID.randomUUID().toString();
         Instant before = Instant.now();
 
-        ReservationResult.Ok result = (ReservationResult.Ok)
-                reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, Money.of("30.00", "EUR"));
+        ReservationResult.Ok result = (ReservationResult.Ok) reserveFundsUseCase.reserveFunds(
+                transferId, account.getId(), RECIPIENT, Money.newInstance("30.00", "EUR"));
 
         assertThat(result.expiresAt()).isAfterOrEqualTo(before.plusMillis(reservationSettings.ttlMs()));
         assertThat(reservations.findByTransferId(transferId).orElseThrow().getExpiresAt())
@@ -597,7 +597,7 @@ class LedgerServiceTest {
     void aReplayAnswersTheDateOfTheFirstCall() throws Exception {
         Account account = newAccount("EUR", "100.0000");
         String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("30.00", "EUR");
+        Money amount = Money.newInstance("30.00", "EUR");
         ReservationResult first = reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, amount);
 
         Thread.sleep(5);
@@ -610,10 +610,10 @@ class LedgerServiceTest {
     void aReplayWithOtherParametersIsAWarningNamingTheTransfer(CapturedOutput output) {
         Account account = newAccount("EUR", "100.0000");
         String transferId = UUID.randomUUID().toString();
-        reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, Money.of("30.00", "EUR"));
+        reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, Money.newInstance("30.00", "EUR"));
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
-                        transferId, account.getId(), RECIPIENT, Money.of("31.00", "EUR")))
+                        transferId, account.getId(), RECIPIENT, Money.newInstance("31.00", "EUR")))
                 .isInstanceOf(IdempotencyConflictException.class);
 
         assertThat(output.getOut())
@@ -629,7 +629,7 @@ class LedgerServiceTest {
         String transferId = UUID.randomUUID().toString();
 
         assertThatThrownBy(() -> postTransferUseCase.postTransfer(
-                        transferId, from.getId(), to.getId(), Money.of("10.00", "EUR")))
+                        transferId, from.getId(), to.getId(), Money.newInstance("10.00", "EUR")))
                 .isInstanceOf(NoMatchingReservationException.class);
 
         assertThat(output.getOut())
@@ -641,7 +641,7 @@ class LedgerServiceTest {
     void reserveFundsIsIdempotentOnSameTransferId() {
         Account account = newAccount("EUR", "100.0000");
         String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("30.00", "EUR");
+        Money amount = Money.newInstance("30.00", "EUR");
 
         ReservationResult first = reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, amount);
         ReservationResult second = reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, amount);
@@ -660,7 +660,7 @@ class LedgerServiceTest {
     void reserveFundsConcurrentCallsWithSameTransferIdConverge() throws Exception {
         Account account = newAccount("EUR", "100.0000");
         String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("30.00", "EUR");
+        Money amount = Money.newInstance("30.00", "EUR");
 
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch go = new CountDownLatch(1);
@@ -694,7 +694,7 @@ class LedgerServiceTest {
         Account to = newAccount("EUR", "0.0000");
         Account otherTo = newAccount("EUR", "0.0000");
         String transferId = UUID.randomUUID().toString();
-        Money amount = Money.of("20.00", "EUR");
+        Money amount = Money.newInstance("20.00", "EUR");
         reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), amount);
         postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
 
@@ -707,10 +707,10 @@ class LedgerServiceTest {
         Account account = newAccount("EUR", "100.0000");
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
-                        UUID.randomUUID().toString(), account.getId(), RECIPIENT, Money.of("0.00", "EUR")))
+                        UUID.randomUUID().toString(), account.getId(), RECIPIENT, Money.newInstance("0.00", "EUR")))
                 .isInstanceOf(InvalidAmountException.class);
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
-                        UUID.randomUUID().toString(), account.getId(), RECIPIENT, Money.of("-10.00", "EUR")))
+                        UUID.randomUUID().toString(), account.getId(), RECIPIENT, Money.newInstance("-10.00", "EUR")))
                 .isInstanceOf(InvalidAmountException.class);
     }
 
@@ -719,8 +719,10 @@ class LedgerServiceTest {
         Account account = newAccount("EUR", "200.0000");
         String expiredTransferId = UUID.randomUUID().toString();
         String freshTransferId = UUID.randomUUID().toString();
-        reserveFundsUseCase.reserveFunds(expiredTransferId, account.getId(), RECIPIENT, Money.of("30.00", "EUR"));
-        reserveFundsUseCase.reserveFunds(freshTransferId, account.getId(), RECIPIENT, Money.of("20.00", "EUR"));
+        reserveFundsUseCase.reserveFunds(
+                expiredTransferId, account.getId(), RECIPIENT, Money.newInstance("30.00", "EUR"));
+        reserveFundsUseCase.reserveFunds(
+                freshTransferId, account.getId(), RECIPIENT, Money.newInstance("20.00", "EUR"));
         jdbcTemplate.update(
                 "UPDATE reservations SET expires_at = now() - interval '1 minute' WHERE transfer_id = ?",
                 expiredTransferId);

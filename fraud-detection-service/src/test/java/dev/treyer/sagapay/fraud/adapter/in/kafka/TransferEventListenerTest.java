@@ -43,8 +43,8 @@ class TransferEventListenerTest {
         listener.onTransferEvent(message(EVENT_ID, data("FundsReserved")));
 
         assertThat(screened)
-                .containsExactly(
-                        new ReservedTransfer(EVENT_ID, TRANSFER, SENDER, RECIPIENT, Money.of("500.00", "EUR")));
+                .containsExactly(new ReservedTransfer(
+                        EVENT_ID, TRANSFER, SENDER, RECIPIENT, Money.newInstance("500.00", "EUR")));
     }
 
     @ParameterizedTest(name = "{0} is ignored")

@@ -216,7 +216,7 @@ class FraudScreeningTest {
                 sender);
 
         assertThatThrownBy(() -> screening.screen(
-                        new ReservedTransfer(eventId, transfer, sender, recipient, Money.of("500.00", "EUR"))))
+                        new ReservedTransfer(eventId, transfer, sender, recipient, Money.newInstance("500.00", "EUR"))))
                 .isInstanceOf(DuplicateKeyException.class);
 
         assertThat(countOf("processed_events", "event_id", eventId.toString())).isZero();
@@ -371,8 +371,8 @@ class FraudScreeningTest {
     void sameEventScreenedConcurrentlyIsScreenedOnce() throws Exception {
         UUID transfer = UUID.randomUUID();
         String eventId = UUID.randomUUID().toString();
-        ReservedTransfer reserved =
-                new ReservedTransfer(UUID.fromString(eventId), transfer, sender, recipient, Money.of("500.00", "EUR"));
+        ReservedTransfer reserved = new ReservedTransfer(
+                UUID.fromString(eventId), transfer, sender, recipient, Money.newInstance("500.00", "EUR"));
         CyclicBarrier bothReady = new CyclicBarrier(2);
         ExecutorService threads = Executors.newFixedThreadPool(2);
         try {

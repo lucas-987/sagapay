@@ -75,7 +75,7 @@ class LedgerCircuitBreakerTest {
         // More than the breaker's minimum number of calls.
         for (int i = 0; i < 6; i++) {
             assertThatThrownBy(() -> ledgerPort.postTransfer(
-                            UUID.randomUUID().toString(), bobAccountId, bobAccountId, Money.of("1.00", "EUR")))
+                            UUID.randomUUID().toString(), bobAccountId, bobAccountId, Money.newInstance("1.00", "EUR")))
                     .isInstanceOf(LedgerRejectedException.class);
         }
 
@@ -87,7 +87,7 @@ class LedgerCircuitBreakerTest {
     @Order(2)
     void killingTheLedgerContainerOpensTheCircuitAndFallsBackToLedgerUnavailable() {
         ReservationResult before = ledgerPort.reserveFunds(
-                UUID.randomUUID().toString(), bobAccountId, bobAccountId, Money.of("1.00", "EUR"));
+                UUID.randomUUID().toString(), bobAccountId, bobAccountId, Money.newInstance("1.00", "EUR"));
         assertThat(before).isInstanceOf(ReservationResult.Ok.class);
 
         LEDGER.stop();
@@ -95,13 +95,13 @@ class LedgerCircuitBreakerTest {
         CircuitBreaker circuitBreaker = circuitBreakerRegistry.circuitBreaker("ledger");
         for (int i = 0; i < 5 && circuitBreaker.getState() != CircuitBreaker.State.OPEN; i++) {
             assertThatThrownBy(() -> ledgerPort.reserveFunds(
-                            UUID.randomUUID().toString(), bobAccountId, bobAccountId, Money.of("1.00", "EUR")))
+                            UUID.randomUUID().toString(), bobAccountId, bobAccountId, Money.newInstance("1.00", "EUR")))
                     .isInstanceOf(LedgerUnavailableException.class);
         }
 
         assertThat(circuitBreaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
         assertThatThrownBy(() -> ledgerPort.reserveFunds(
-                        UUID.randomUUID().toString(), bobAccountId, bobAccountId, Money.of("1.00", "EUR")))
+                        UUID.randomUUID().toString(), bobAccountId, bobAccountId, Money.newInstance("1.00", "EUR")))
                 .isInstanceOf(LedgerUnavailableException.class);
         assertThatThrownBy(() -> ledgerPort.releaseReservation(UUID.randomUUID().toString(), UUID.randomUUID()))
                 .isInstanceOf(LedgerUnavailableException.class);

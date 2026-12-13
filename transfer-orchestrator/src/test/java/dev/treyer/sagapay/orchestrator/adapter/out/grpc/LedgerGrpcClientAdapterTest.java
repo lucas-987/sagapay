@@ -83,7 +83,7 @@ class LedgerGrpcClientAdapterTest {
     void reserveFundsRoundTripsToARealLedgerContainer() {
         // bob is seeded with 4.50 EUR.
         ReservationResult result = adapter.reserveFunds(
-                UUID.randomUUID().toString(), bobAccountId, tomaszAccountId, Money.of("1.00", "EUR"));
+                UUID.randomUUID().toString(), bobAccountId, tomaszAccountId, Money.newInstance("1.00", "EUR"));
 
         assertThat(result).isInstanceOf(ReservationResult.Ok.class);
         assertThat(((ReservationResult.Ok) result).expiresAt()).isAfter(Instant.now());
@@ -119,7 +119,7 @@ class LedgerGrpcClientAdapterTest {
                             UUID.randomUUID().toString(),
                             UUID.randomUUID(),
                             UUID.randomUUID(),
-                            Money.of("1.00", "EUR")))
+                            Money.newInstance("1.00", "EUR")))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("without its expiry");
         } finally {
@@ -158,7 +158,7 @@ class LedgerGrpcClientAdapterTest {
                             UUID.randomUUID().toString(),
                             UUID.randomUUID(),
                             UUID.randomUUID(),
-                            Money.of("1.00", "EUR")))
+                            Money.newInstance("1.00", "EUR")))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessage("unexpected ReserveFunds status: " + readAs);
         } finally {
@@ -170,7 +170,7 @@ class LedgerGrpcClientAdapterTest {
     @Test
     void postTransferWithoutAMatchingReservationIsARejectionNotAnOutage() {
         assertThatThrownBy(() -> adapter.postTransfer(
-                        UUID.randomUUID().toString(), bobAccountId, tomaszAccountId, Money.of("1.00", "EUR")))
+                        UUID.randomUUID().toString(), bobAccountId, tomaszAccountId, Money.newInstance("1.00", "EUR")))
                 .isInstanceOfSatisfying(
                         LedgerRejectedException.class,
                         e -> assertThat(e.rejection().ledgerStatus()).isEqualTo("NOT_FOUND"));
@@ -179,17 +179,18 @@ class LedgerGrpcClientAdapterTest {
     @Test
     void postTransferToTheReservedRecipientIsAccepted() {
         String transferId = UUID.randomUUID().toString();
-        adapter.reserveFunds(transferId, bobAccountId, tomaszAccountId, Money.of("1.00", "EUR"));
+        adapter.reserveFunds(transferId, bobAccountId, tomaszAccountId, Money.newInstance("1.00", "EUR"));
 
-        assertThatCode(() -> adapter.postTransfer(transferId, bobAccountId, tomaszAccountId, Money.of("1.00", "EUR")))
+        assertThatCode(() -> adapter.postTransfer(
+                        transferId, bobAccountId, tomaszAccountId, Money.newInstance("1.00", "EUR")))
                 .doesNotThrowAnyException();
     }
 
     @Test
     void releaseReservationRoundTripsToARealLedgerContainer() {
         UUID transferId = UUID.randomUUID();
-        ReservationResult result =
-                adapter.reserveFunds(transferId.toString(), bobAccountId, tomaszAccountId, Money.of("1.00", "EUR"));
+        ReservationResult result = adapter.reserveFunds(
+                transferId.toString(), bobAccountId, tomaszAccountId, Money.newInstance("1.00", "EUR"));
         UUID reservationId = ((ReservationResult.Ok) result).reservationId();
 
         adapter.releaseReservation(transferId.toString(), reservationId);

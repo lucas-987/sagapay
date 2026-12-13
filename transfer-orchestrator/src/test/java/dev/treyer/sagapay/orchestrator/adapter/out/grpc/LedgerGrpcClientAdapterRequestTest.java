@@ -54,7 +54,7 @@ class LedgerGrpcClientAdapterRequestTest {
                             channel,
                             new LedgerProperties(new LedgerProperties.Grpc(5000)),
                             new FixedLedgerTokenProvider("service-token"))
-                    .reserveFunds("t-1", from, to, Money.of("12.50", "EUR"));
+                    .reserveFunds("t-1", from, to, Money.newInstance("12.50", "EUR"));
         } finally {
             channel.shutdownNow();
             server.shutdownNow();

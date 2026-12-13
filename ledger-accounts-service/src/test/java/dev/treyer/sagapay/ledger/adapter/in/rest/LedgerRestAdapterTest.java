@@ -113,8 +113,10 @@ class LedgerRestAdapterTest {
     @Test
     void getWalletReturnsWalletSnapshot() throws Exception {
         UUID accountId = signedInAsNewAccount();
-        WalletSnapshot snapshot =
-                new WalletSnapshot(Money.of("100.00", "EUR"), Money.of("80.00", "EUR"), Money.of("20.00", "EUR"));
+        WalletSnapshot snapshot = new WalletSnapshot(
+                Money.newInstance("100.00", "EUR"),
+                Money.newInstance("80.00", "EUR"),
+                Money.newInstance("20.00", "EUR"));
         when(getWalletUseCase.getWallet(accountId)).thenReturn(snapshot);
 
         mockMvc.perform(get("/v1/wallet"))
@@ -128,8 +130,8 @@ class LedgerRestAdapterTest {
     @Test
     void getWalletIgnoresAnAccountIdInTheQuery() throws Exception {
         UUID accountId = signedInAsNewAccount();
-        WalletSnapshot snapshot =
-                new WalletSnapshot(Money.of("5.00", "EUR"), Money.of("5.00", "EUR"), Money.of("0.00", "EUR"));
+        WalletSnapshot snapshot = new WalletSnapshot(
+                Money.newInstance("5.00", "EUR"), Money.newInstance("5.00", "EUR"), Money.newInstance("0.00", "EUR"));
         when(getWalletUseCase.getWallet(accountId)).thenReturn(snapshot);
 
         mockMvc.perform(get("/v1/wallet").param("accountId", UUID.randomUUID().toString()))

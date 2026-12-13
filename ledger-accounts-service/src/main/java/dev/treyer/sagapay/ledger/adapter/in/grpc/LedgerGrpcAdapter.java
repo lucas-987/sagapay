@@ -103,7 +103,7 @@ class LedgerGrpcAdapter extends LedgerServiceGrpc.LedgerServiceImplBase {
     private static Money toMoney(dev.treyer.sagapay.common.v1.Money money) {
         // Same reason as parseUuid.
         try {
-            return Money.of(money.getAmount(), money.getCurrency());
+            return Money.newInstance(money.getAmount(), money.getCurrency());
         } catch (IllegalArgumentException e) {
             throw new MalformedRequestException("amount", money.getAmount() + " " + money.getCurrency(), e);
         }

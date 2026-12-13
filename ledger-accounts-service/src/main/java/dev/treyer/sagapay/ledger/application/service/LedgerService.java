@@ -236,7 +236,7 @@ public class LedgerService
     @Transactional(readOnly = true)
     public Money getBalance(UUID accountId) {
         Account account = requireAccount(accountId);
-        return Money.of(account.getBalance(), account.getCurrency());
+        return Money.newInstance(account.getBalance(), account.getCurrency());
     }
 
     // No lock: a slightly stale hold is acceptable for a displayed balance.
@@ -248,7 +248,9 @@ public class LedgerService
         BigDecimal available = account.computeAvailableBalance(held);
         String currency = account.getCurrency();
         return new WalletSnapshot(
-                Money.of(account.getBalance(), currency), Money.of(available, currency), Money.of(held, currency));
+                Money.newInstance(account.getBalance(), currency),
+                Money.newInstance(available, currency),
+                Money.newInstance(held, currency));
     }
 
     // Fetches limit + 1 rows: the extra one only signals a next page.

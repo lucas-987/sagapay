@@ -177,7 +177,7 @@ public class SagaService
                     transferId.toString(),
                     transfer.getSenderAccountId(),
                     transfer.getRecipientAccountId(),
-                    Money.of(transfer.getAmount(), transfer.getCurrency()));
+                    Money.newInstance(transfer.getAmount(), transfer.getCurrency()));
         } catch (LedgerRejectedException e) {
             if (writer.tryApplyReservationRejected(
                     transferId, transfer, TransferStatus.INITIATED, FailureReason.RESERVE_REJECTED, e.rejection())) {
@@ -276,7 +276,7 @@ public class SagaService
                     transferId.toString(),
                     transfer.getSenderAccountId(),
                     transfer.getRecipientAccountId(),
-                    Money.of(transfer.getAmount(), transfer.getCurrency()));
+                    Money.newInstance(transfer.getAmount(), transfer.getCurrency()));
         } catch (LedgerRejectedException e) {
             // Typically an expired reservation: the ledger will never post it, and
             // a refused postTransfer moved no money, so FAILED is the outcome.

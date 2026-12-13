@@ -68,9 +68,12 @@ does not turn a long quoted or plain description into a `>-` block: write it as 
 `./mvnw verify` also fails on a name the contracts' rules refuse: buf's standard rules for the
 proto files (`buf.yaml`), and Spectral for the rest (`.spectral.js`): the verb of each
 `operationId` and RPC, from the list of its service, the case of the schema names, and each
-event's name and data schema. It refuses what those rules do not cover: a document that is not
-OpenAPI 3.1 or AsyncAPI 3.0, and a channel message that is not a `$ref` to the component of the
-same name. To run the check alone:
+event's name and data schema. An `operationId` and an RPC also act on a business term of their
+service, and an event is a business term of any service and a participle; the terms of a service
+are in the `naming-vocabulary.yaml` of its module. It refuses what those rules do not cover: a
+document that is not OpenAPI 3.1 or AsyncAPI 3.0, webhooks, callbacks and `components.pathItems`,
+and a channel message that is not a `$ref` to the component of the same name. To run the check
+alone:
 
 ```bash
 ./mvnw -N verify

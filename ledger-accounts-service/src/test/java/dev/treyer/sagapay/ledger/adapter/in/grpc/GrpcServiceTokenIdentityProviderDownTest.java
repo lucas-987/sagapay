@@ -93,6 +93,6 @@ class GrpcServiceTokenIdentityProviderDownTest {
 
         CheckAndReserveResponse response = reserve(accountId);
 
-        assertThat(response.getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(response.getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_OK);
     }
 }

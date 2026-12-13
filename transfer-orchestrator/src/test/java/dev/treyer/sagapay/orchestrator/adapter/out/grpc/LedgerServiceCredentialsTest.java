@@ -119,7 +119,7 @@ class LedgerServiceCredentialsTest {
                                     CheckAndReserveRequest request,
                                     StreamObserver<CheckAndReserveResponse> responseObserver) {
                                 responseObserver.onNext(CheckAndReserveResponse.newBuilder()
-                                        .setStatus(CheckAndReserveResponse.Status.OK)
+                                        .setStatus(CheckAndReserveResponse.Status.STATUS_OK)
                                         .setReservationId(UUID.randomUUID().toString())
                                         .setExpiresAt(com.google.protobuf.Timestamp.newBuilder()
                                                 .setSeconds(Instant.now().getEpochSecond() + 300))

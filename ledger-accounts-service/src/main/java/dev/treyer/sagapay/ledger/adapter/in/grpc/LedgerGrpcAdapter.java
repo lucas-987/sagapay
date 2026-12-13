@@ -47,13 +47,13 @@ class LedgerGrpcAdapter extends LedgerServiceGrpc.LedgerServiceImplBase {
         CheckAndReserveResponse response = switch (result) {
             case CheckAndReserveResult.Ok ok ->
                 CheckAndReserveResponse.newBuilder()
-                        .setStatus(CheckAndReserveResponse.Status.OK)
+                        .setStatus(CheckAndReserveResponse.Status.STATUS_OK)
                         .setReservationId(ok.reservationId().toString())
                         .setExpiresAt(toTimestamp(ok.expiresAt()))
                         .build();
             case CheckAndReserveResult.InsufficientFunds ignored ->
                 CheckAndReserveResponse.newBuilder()
-                        .setStatus(CheckAndReserveResponse.Status.INSUFFICIENT_FUNDS)
+                        .setStatus(CheckAndReserveResponse.Status.STATUS_INSUFFICIENT_FUNDS)
                         .build();
         };
         responseObserver.onNext(response);

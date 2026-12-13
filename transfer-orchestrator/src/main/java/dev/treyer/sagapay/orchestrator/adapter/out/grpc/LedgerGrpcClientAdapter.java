@@ -93,8 +93,9 @@ public class LedgerGrpcClientAdapter implements LedgerPort {
         }
 
         return switch (response.getStatus()) {
-            case OK -> new ReservationResult.Ok(UUID.fromString(response.getReservationId()), expiresAt(response));
-            case INSUFFICIENT_FUNDS -> new ReservationResult.InsufficientFunds();
+            case STATUS_OK ->
+                new ReservationResult.Ok(UUID.fromString(response.getReservationId()), expiresAt(response));
+            case STATUS_INSUFFICIENT_FUNDS -> new ReservationResult.InsufficientFunds();
             default -> throw new IllegalStateException("unexpected CheckAndReserve status: " + response.getStatus());
         };
     }

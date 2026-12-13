@@ -170,7 +170,7 @@ class LedgerGrpcAdapterTest {
                         Money.newBuilder().setCurrency("EUR").setAmount("40.00").build())
                 .build());
 
-        assertThat(response.getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(response.getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_OK);
         assertThat(response.getReservationId()).isNotBlank();
         assertThat(response.getExpiresAt().getSeconds())
                 .isGreaterThan(Instant.now().getEpochSecond());
@@ -222,7 +222,7 @@ class LedgerGrpcAdapterTest {
                         Money.newBuilder().setCurrency("EUR").setAmount("40.00").build())
                 .build());
 
-        assertThat(response.getStatus()).isEqualTo(CheckAndReserveResponse.Status.INSUFFICIENT_FUNDS);
+        assertThat(response.getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_INSUFFICIENT_FUNDS);
     }
 
     @Test
@@ -238,7 +238,7 @@ class LedgerGrpcAdapterTest {
                 .setToAccountId(to.toString())
                 .setAmount(amount)
                 .build());
-        assertThat(reserve.getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(reserve.getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_OK);
 
         PostTransferResponse posted = client.postTransfer(PostTransferRequest.newBuilder()
                 .setTransferId(transferId)
@@ -267,7 +267,7 @@ class LedgerGrpcAdapterTest {
                 .setAmount(
                         Money.newBuilder().setCurrency("EUR").setAmount("40.00").build())
                 .build());
-        assertThat(reserve.getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(reserve.getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_OK);
 
         client.releaseReservation(ReleaseReservationRequest.newBuilder()
                 .setTransferId(transferId)
@@ -283,7 +283,7 @@ class LedgerGrpcAdapterTest {
                 .setAmount(
                         Money.newBuilder().setCurrency("EUR").setAmount("90.00").build())
                 .build());
-        assertThat(secondReserve.getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(secondReserve.getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_OK);
     }
 
     @Test

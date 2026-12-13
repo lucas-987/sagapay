@@ -228,7 +228,7 @@ class TransferOrchestratorE2ETest {
                         .setAmount("40.00")
                         .build())
                 .build());
-        assertThat(reserved.getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(reserved.getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_OK);
 
         // Only the reprise poller can move this transfer on.
         jdbcTemplate.update(
@@ -273,7 +273,7 @@ class TransferOrchestratorE2ETest {
                         .setAmount("15.00")
                         .build())
                 .build());
-        assertThat(reserved.getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(reserved.getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_OK);
 
         jdbcTemplate.update(
                 """

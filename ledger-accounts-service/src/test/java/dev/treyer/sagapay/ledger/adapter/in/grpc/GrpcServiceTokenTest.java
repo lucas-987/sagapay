@@ -211,7 +211,7 @@ class GrpcServiceTokenTest {
 
         CheckAndReserveResponse response = reserve(transferId, accountId, authorization);
 
-        assertThat(response.getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(response.getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_OK);
         assertThat(reservations.findByTransferId(transferId)).isPresent();
     }
 

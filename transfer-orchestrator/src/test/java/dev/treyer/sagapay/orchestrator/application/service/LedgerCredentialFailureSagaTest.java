@@ -317,7 +317,7 @@ class LedgerCredentialFailureSagaTest {
                                         StreamObserver<CheckAndReserveResponse> responseObserver) {
                                     recording.reservations.add(request.getTransferId());
                                     responseObserver.onNext(CheckAndReserveResponse.newBuilder()
-                                            .setStatus(CheckAndReserveResponse.Status.OK)
+                                            .setStatus(CheckAndReserveResponse.Status.STATUS_OK)
                                             .setReservationId(UUID.randomUUID().toString())
                                             .setExpiresAt(Timestamp.newBuilder()
                                                     .setSeconds(Instant.now().getEpochSecond() + 300))

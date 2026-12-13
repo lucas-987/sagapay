@@ -98,7 +98,7 @@ class LedgerGrpcClientAdapterTest {
                     public void checkAndReserve(
                             CheckAndReserveRequest request, StreamObserver<CheckAndReserveResponse> responseObserver) {
                         responseObserver.onNext(CheckAndReserveResponse.newBuilder()
-                                .setStatus(CheckAndReserveResponse.Status.OK)
+                                .setStatus(CheckAndReserveResponse.Status.STATUS_OK)
                                 .setReservationId(UUID.randomUUID().toString())
                                 .build());
                         responseObserver.onCompleted();

@@ -153,7 +153,7 @@ class GrpcServiceTokenKeycloakTest {
     @Test
     @Order(1)
     void theOrchestratorsClientObtainsATokenTheLedgerAccepts() {
-        assertThat(reserve(orchestratorToken()).getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(reserve(orchestratorToken()).getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_OK);
     }
 
     @Test
@@ -173,6 +173,6 @@ class GrpcServiceTokenKeycloakTest {
 
         KEYCLOAK.stop();
 
-        assertThat(reserve(token).getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(reserve(token).getStatus()).isEqualTo(CheckAndReserveResponse.Status.STATUS_OK);
     }
 }

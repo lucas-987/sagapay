@@ -28,12 +28,12 @@ message CheckAndReserveRequest {
 message CheckAndReserveResponse {
   enum Status {
     STATUS_UNSPECIFIED = 0;
-    OK = 1;
-    INSUFFICIENT_FUNDS = 2;
+    STATUS_OK = 1;
+    STATUS_INSUFFICIENT_FUNDS = 2;
   }
   Status status = 1;
   string reservation_id = 2;
-  // When the ledger frees the money on its own. Set with OK; a replay answers the same date.
+  // When the ledger frees the money on its own. Set with STATUS_OK; a replay answers the same date.
   google.protobuf.Timestamp expires_at = 3;
 }
 

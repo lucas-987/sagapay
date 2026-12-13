@@ -19,7 +19,9 @@ import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaMetricsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
@@ -73,12 +75,14 @@ public class SagaService
 
     private record Reprise(Supplier<List<Transfer>> stuck, Consumer<Transfer> resume) {}
 
-    private final TransferPort transfers;
+    private final TransferInitiationPort transferInitiation;
+    private final TransferLookupPort transferLookup;
+    private final TransferBacklogPort transferBacklog;
     private final SagaStepPort sagaSteps;
     private final OutboxPort outbox;
     private final LedgerPort ledger;
     private final SagaTransitionWriter writer;
-    private final SagaMetricsPort metrics;
+    private final SagaMetricsPort sagaMetrics;
     private final Clock clock;
     private final long repriseGracePeriodMs;
     private final int overdueBatchSize;
@@ -86,24 +90,28 @@ public class SagaService
     private final byte[] verificationCode;
 
     public SagaService(
-            TransferPort transfers,
+            TransferInitiationPort transferInitiation,
+            TransferLookupPort transferLookup,
+            TransferBacklogPort transferBacklog,
             SagaStepPort sagaSteps,
             OutboxPort outbox,
             LedgerPort ledger,
             SagaTransitionWriter writer,
-            SagaMetricsPort metrics,
+            SagaMetricsPort sagaMetrics,
             Clock clock,
             SagaSettings settings,
             @Value("${sagapay.fraud.verification-code}") String verificationCode) {
         if (verificationCode.isBlank()) {
             throw new IllegalArgumentException("sagapay.fraud.verification-code must not be blank");
         }
-        this.transfers = transfers;
+        this.transferInitiation = transferInitiation;
+        this.transferLookup = transferLookup;
+        this.transferBacklog = transferBacklog;
         this.sagaSteps = sagaSteps;
         this.outbox = outbox;
         this.ledger = ledger;
         this.writer = writer;
-        this.metrics = metrics;
+        this.sagaMetrics = sagaMetrics;
         this.clock = clock;
         this.repriseGracePeriodMs = settings.repriseGracePeriodMs();
         this.overdueBatchSize = settings.overdueBatchSize();
@@ -122,7 +130,7 @@ public class SagaService
             UUID idempotencyKey,
             String note) {
         UUID id = UUID.randomUUID();
-        boolean initiated = transfers.tryInitiate(
+        boolean initiated = transferInitiation.tryInitiate(
                 id,
                 idempotencyKey,
                 senderId,
@@ -133,7 +141,7 @@ public class SagaService
                 amount.currency().getCurrencyCode(),
                 note);
 
-        Transfer transfer = transfers
+        Transfer transfer = transferInitiation
                 .lookupByIdempotencyKey(senderId, idempotencyKey)
                 .orElseThrow(() -> new IllegalStateException(
                         "transfer row vanished for sender " + senderId + " / idempotency key " + idempotencyKey));
@@ -232,7 +240,7 @@ public class SagaService
             case BLOCKED -> log.info("transfer blocked on fraud flag", kv("transfer.id", transferId));
             case BLOCKED_SHORTENED -> {
                 log.warn("confirmation window shortened to fit the reservation", kv("transfer.id", transferId));
-                metrics.confirmationWindowShortened();
+                sagaMetrics.confirmationWindowShortened();
             }
             case EXPIRED -> {
                 log.warn(
@@ -302,12 +310,13 @@ public class SagaService
         Instant cutoff = clock.instant().minusMillis(repriseGracePeriodMs);
         List<Reprise> reprises = List.of(
                 new Reprise(
-                        () -> transfers.listStuck(TransferStatus.INITIATED, cutoff, repriseBatchSize),
+                        () -> transferBacklog.listStuck(TransferStatus.INITIATED, cutoff, repriseBatchSize),
                         transfer -> reserve(transfer.getId())),
                 new Reprise(
-                        () -> transfers.listStuck(TransferStatus.CLEARED, cutoff, repriseBatchSize),
+                        () -> transferBacklog.listStuck(TransferStatus.CLEARED, cutoff, repriseBatchSize),
                         transfer -> post(transfer.getId())),
-                new Reprise(() -> transfers.listReleasesPending(cutoff, repriseBatchSize), this::releaseReservation));
+                new Reprise(
+                        () -> transferBacklog.listReleasesPending(cutoff, repriseBatchSize), this::releaseReservation));
         int resumed = 0;
         try {
             for (Reprise reprise : reprises) {
@@ -337,11 +346,11 @@ public class SagaService
                 new Deadline(
                         TransferStatus.SCREENING,
                         FailureReason.SCREENING_TIMEOUT,
-                        () -> transfers.listOverdueScreenings(now, overdueBatchSize)),
+                        () -> transferBacklog.listOverdueScreenings(now, overdueBatchSize)),
                 new Deadline(
                         TransferStatus.BLOCKED,
                         FailureReason.VERIFICATION_EXPIRED,
-                        () -> transfers.listOverdueConfirmations(now, overdueBatchSize)));
+                        () -> transferBacklog.listOverdueConfirmations(now, overdueBatchSize)));
         int ended = 0;
         try {
             for (Deadline deadline : deadlines) {
@@ -405,7 +414,7 @@ public class SagaService
         UUID afterId = after == null ? null : after.id();
 
         // limit + 1: the extra row only signals a next page.
-        List<Transfer> rows = transfers.listPageForUser(
+        List<Transfer> rows = transferLookup.listPageForUser(
                 userId, includeSent, includeReceived, status, afterCreatedAt, afterId, limit + 1);
         boolean hasMore = rows.size() > limit;
         List<Transfer> items = hasMore ? rows.subList(0, limit) : rows;
@@ -415,7 +424,7 @@ public class SagaService
 
     @Override
     public TransferWithSteps getTransfer(UUID transferId, UUID userId) {
-        Transfer transfer = transfers
+        Transfer transfer = transferLookup
                 .find(transferId)
                 .filter(found -> userId.equals(found.getSenderId()) || userId.equals(found.getRecipientId()))
                 .orElseThrow(() -> new TransferNotFoundException(transferId));
@@ -437,7 +446,7 @@ public class SagaService
 
     @Override
     public Transfer confirmTransfer(UUID transferId, UUID senderId, String code) {
-        Transfer transfer = transfers
+        Transfer transfer = transferLookup
                 .find(transferId)
                 .filter(found -> senderId.equals(found.getSenderId()))
                 .orElseThrow(() -> new TransferNotFoundException(transferId));
@@ -486,6 +495,6 @@ public class SagaService
     }
 
     private Transfer requireTransfer(UUID transferId) {
-        return transfers.find(transferId).orElseThrow(() -> new TransferNotFoundException(transferId));
+        return transferLookup.find(transferId).orElseThrow(() -> new TransferNotFoundException(transferId));
     }
 }

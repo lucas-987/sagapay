@@ -1,0 +1,36 @@
+package dev.treyer.sagapay.orchestrator.application.port.out;
+
+import dev.treyer.sagapay.orchestrator.domain.FailureReason;
+import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/** The transition methods return false when the transfer is not in the status they leave. */
+public interface TransferTransitionPort {
+
+    boolean tryAdvanceInitiatedToScreening(UUID id, UUID reservationId, Instant reservationExpiresAt);
+
+    boolean tryAdvanceClearedToPosted(UUID id);
+
+    /** The three screening outcomes return false as well once the screening deadline is past at
+     * {@code now}. */
+    boolean tryApplyCleared(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now);
+
+    boolean tryApplyFlagged(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now);
+
+    /** A flagged transfer whose reservation leaves the sender no time to confirm. */
+    boolean tryExpireFlagged(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now);
+
+    /** Only while the confirmation deadline is not past at {@code now}. */
+    boolean tryConfirm(UUID id, Instant now);
+
+    boolean tryAdvanceToFailed(UUID id, TransferStatus fromStatus, FailureReason failureReason);
+
+    void markReleasePending(UUID id);
+
+    /** Nothing is left to release: the ledger released the reservation, or refused to. */
+    void markReleaseSettled(UUID id);
+}

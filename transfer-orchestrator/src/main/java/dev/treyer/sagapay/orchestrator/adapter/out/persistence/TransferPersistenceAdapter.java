@@ -1,6 +1,9 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.persistence;
 
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferTransitionPort;
 import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.SagaStepName;
 import dev.treyer.sagapay.orchestrator.domain.SagaStepOutcome;
@@ -16,7 +19,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Component
-class TransferPersistenceAdapter implements TransferPort {
+class TransferPersistenceAdapter
+        implements TransferInitiationPort, TransferLookupPort, TransferBacklogPort, TransferTransitionPort {
 
     private final TransferRepository repository;
 
@@ -94,19 +98,14 @@ class TransferPersistenceAdapter implements TransferPort {
     }
 
     @Override
-    public boolean tryAdvanceToScreening(
-            UUID id,
-            TransferStatus fromStatus,
-            TransferStatus toStatus,
-            UUID reservationId,
-            Instant reservationExpiresAt) {
-        return isApplied(
-                repository.transitionWithReservation(id, fromStatus, toStatus, reservationId, reservationExpiresAt));
+    public boolean tryAdvanceInitiatedToScreening(UUID id, UUID reservationId, Instant reservationExpiresAt) {
+        return isApplied(repository.transitionWithReservation(
+                id, TransferStatus.INITIATED, TransferStatus.SCREENING, reservationId, reservationExpiresAt));
     }
 
     @Override
-    public boolean tryAdvanceToPosted(UUID id, TransferStatus fromStatus, TransferStatus toStatus) {
-        return isApplied(repository.transitionStatus(id, fromStatus, toStatus));
+    public boolean tryAdvanceClearedToPosted(UUID id) {
+        return isApplied(repository.transitionStatus(id, TransferStatus.CLEARED, TransferStatus.POSTED));
     }
 
     @Override

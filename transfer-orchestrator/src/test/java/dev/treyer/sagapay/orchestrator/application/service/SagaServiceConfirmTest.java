@@ -5,7 +5,9 @@ import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaMetricsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
 import dev.treyer.sagapay.orchestrator.domain.SagaStep;
@@ -41,12 +43,14 @@ class SagaServiceConfirmTest {
     private static final String CODE = "right-code";
     private static final SagaSettings SETTINGS = new SagaSettings(5000, 10000, 120000, 5000, 100, 100);
 
-    private final TransferPort transfers = mock(TransferPort.class);
+    private final TransferLookupPort transferLookup = mock(TransferLookupPort.class);
     private final SagaStepPort sagaSteps = mock(SagaStepPort.class);
     private final LedgerPort ledger = mock(LedgerPort.class);
     private final SagaTransitionWriter writer = mock(SagaTransitionWriter.class);
     private final SagaService service = new SagaService(
-            transfers,
+            mock(TransferInitiationPort.class),
+            transferLookup,
+            mock(TransferBacklogPort.class),
             sagaSteps,
             mock(OutboxPort.class),
             ledger,
@@ -93,7 +97,7 @@ class SagaServiceConfirmTest {
 
     @Test
     void aConfirmationLostToTheExpiryJobIsRefusedAsExpired() {
-        when(transfers.find(TRANSFER_ID))
+        when(transferLookup.find(TRANSFER_ID))
                 .thenReturn(Optional.of(blockedTransfer()))
                 .thenReturn(Optional.of(transferIn(TransferStatus.FAILED, FailureReason.VERIFICATION_EXPIRED)));
         blockedTransferOpenFor(60);
@@ -107,7 +111,7 @@ class SagaServiceConfirmTest {
 
     @Test
     void aConfirmationLostToAnotherConfirmationIsRefusedAsNotBlocked() {
-        when(transfers.find(TRANSFER_ID))
+        when(transferLookup.find(TRANSFER_ID))
                 .thenReturn(Optional.of(blockedTransfer()))
                 .thenReturn(Optional.of(transferIn(TransferStatus.CLEARED, null)));
         blockedTransferOpenFor(60);
@@ -120,7 +124,7 @@ class SagaServiceConfirmTest {
 
     @Test
     void aConfirmationLostToAnotherFailureIsRefusedAsNotBlocked() {
-        when(transfers.find(TRANSFER_ID))
+        when(transferLookup.find(TRANSFER_ID))
                 .thenReturn(Optional.of(blockedTransfer()))
                 .thenReturn(Optional.of(transferIn(TransferStatus.FAILED, FailureReason.POST_REJECTED)));
         blockedTransferOpenFor(60);
@@ -133,7 +137,7 @@ class SagaServiceConfirmTest {
 
     @Test
     void aConfirmationRefusedWhileTheTransferIsStillBlockedIsRefusedAsExpired() {
-        when(transfers.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
+        when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
         blockedTransferOpenFor(60);
         when(writer.tryApplyConfirmed(eq(TRANSFER_ID), any(Instant.class))).thenReturn(false);
 
@@ -144,7 +148,7 @@ class SagaServiceConfirmTest {
 
     @Test
     void aWrongCodeNeverReachesTheTransition() {
-        when(transfers.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
+        when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
         blockedTransferOpenFor(60);
 
         assertThatThrownBy(() -> service.confirmTransfer(TRANSFER_ID, SENDER_ID, "wrong"))
@@ -155,7 +159,7 @@ class SagaServiceConfirmTest {
 
     @Test
     void aBlockedTransferWithoutAnOpenWindowStepIsAnInconsistency() {
-        when(transfers.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
+        when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
         when(sagaSteps.listStepsOfTransfer(TRANSFER_ID)).thenReturn(List.of());
 
         assertThatThrownBy(() -> service.confirmTransfer(TRANSFER_ID, SENDER_ID, CODE))
@@ -165,7 +169,7 @@ class SagaServiceConfirmTest {
 
     @Test
     void theSenderReadingABlockedTransferWithoutAnOpenWindowStepMeetsTheInconsistency() {
-        when(transfers.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
+        when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
         when(sagaSteps.listStepsOfTransfer(TRANSFER_ID)).thenReturn(List.of());
 
         assertThatThrownBy(() -> service.getTransfer(TRANSFER_ID, SENDER_ID))
@@ -176,7 +180,7 @@ class SagaServiceConfirmTest {
     @Test
     void theRecipientOfABlockedTransferWithoutAnOpenWindowStepReadsNoDeadlineAndNoError() {
         Transfer blocked = blockedTransfer();
-        when(transfers.find(TRANSFER_ID)).thenReturn(Optional.of(blocked));
+        when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blocked));
         when(sagaSteps.listStepsOfTransfer(TRANSFER_ID)).thenReturn(List.of());
 
         assertThat(service.getTransfer(TRANSFER_ID, blocked.getRecipientId()).confirmationDeadline())
@@ -186,7 +190,7 @@ class SagaServiceConfirmTest {
     @Test
     void theWindowIsTheConfirmStepWhateverOtherStepsSurroundIt() {
         Transfer blocked = blockedTransfer();
-        when(transfers.find(TRANSFER_ID)).thenReturn(Optional.of(blocked));
+        when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blocked));
         Instant now = Instant.now();
         when(sagaSteps.listStepsOfTransfer(TRANSFER_ID))
                 .thenReturn(List.of(
@@ -207,7 +211,7 @@ class SagaServiceConfirmTest {
     @Test
     @Tag("M3-S47")
     void anotherUserIsToldTheTransferDoesNotExist() {
-        when(transfers.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
+        when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
 
         assertThatThrownBy(() -> service.confirmTransfer(TRANSFER_ID, UUID.randomUUID(), CODE))
                 .isInstanceOf(TransferNotFoundException.class);
@@ -219,7 +223,9 @@ class SagaServiceConfirmTest {
     @ValueSource(strings = {"", " ", "\t"})
     void aBlankVerificationCodeRefusesTheServiceStart(String blank) {
         assertThatThrownBy(() -> new SagaService(
-                        transfers,
+                        mock(TransferInitiationPort.class),
+                        transferLookup,
+                        mock(TransferBacklogPort.class),
                         sagaSteps,
                         mock(OutboxPort.class),
                         ledger,

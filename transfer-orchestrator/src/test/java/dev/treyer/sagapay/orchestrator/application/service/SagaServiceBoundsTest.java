@@ -7,7 +7,9 @@ import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaMetricsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -25,9 +27,11 @@ class SagaServiceBoundsTest {
 
     private static final UUID USER_ID = UUID.fromString("0a1b2c3d-0000-4000-8000-000000000003");
 
-    private final TransferPort transfers = mock(TransferPort.class);
+    private final TransferLookupPort transferLookup = mock(TransferLookupPort.class);
     private final SagaService service = new SagaService(
-            transfers,
+            mock(TransferInitiationPort.class),
+            transferLookup,
+            mock(TransferBacklogPort.class),
             mock(SagaStepPort.class),
             mock(OutboxPort.class),
             mock(LedgerPort.class),
@@ -43,7 +47,7 @@ class SagaServiceBoundsTest {
         assertThatThrownBy(() -> service.listTransfers(USER_ID, Direction.ALL, null, null, limit))
                 .isInstanceOf(LimitOutOfBoundsException.class)
                 .hasMessage("limit must be between 1 and 200, was " + limit);
-        verifyNoInteractions(transfers);
+        verifyNoInteractions(transferLookup);
     }
 
     @ParameterizedTest
@@ -52,6 +56,6 @@ class SagaServiceBoundsTest {
         assertThat(service.listTransfers(USER_ID, Direction.ALL, null, null, limit)
                         .items())
                 .isEmpty();
-        verify(transfers).listPageForUser(USER_ID, true, true, null, null, null, limit + 1);
+        verify(transferLookup).listPageForUser(USER_ID, true, true, null, null, null, limit + 1);
     }
 }

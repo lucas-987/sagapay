@@ -4,7 +4,8 @@ import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import dev.treyer.sagapay.orchestrator.application.port.out.ProcessedEventPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferTransitionPort;
 import dev.treyer.sagapay.orchestrator.application.service.SagaTransitionWriter.FlagOutcome;
 import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
@@ -42,12 +43,14 @@ class SagaTransitionWriterFlagTest {
     private static final BigDecimal SCORE = new BigDecimal("0.9000");
     private static final List<String> REASONS = List.of("NEW_RECIPIENT");
 
-    private final TransferPort transfers = mock(TransferPort.class);
+    private final TransferLookupPort transferLookup = mock(TransferLookupPort.class);
+    private final TransferTransitionPort transferTransitions = mock(TransferTransitionPort.class);
     private final SagaStepPort sagaSteps = mock(SagaStepPort.class);
     private final OutboxPort outbox = mock(OutboxPort.class);
     private final ProcessedEventPort processedEvents = mock(ProcessedEventPort.class);
     private final SagaTransitionWriter writer = new SagaTransitionWriter(
-            transfers,
+            transferLookup,
+            transferTransitions,
             sagaSteps,
             outbox,
             processedEvents,
@@ -62,8 +65,10 @@ class SagaTransitionWriterFlagTest {
     void setUp() {
         when(processedEvents.tryMarkProcessed(flagged.eventId(), "orchestrator-fraud"))
                 .thenReturn(true);
-        when(transfers.tryApplyFlagged(transferId, SCORE, REASONS, NOW)).thenReturn(true);
-        when(transfers.tryExpireFlagged(transferId, SCORE, REASONS, NOW)).thenReturn(true);
+        when(transferTransitions.tryApplyFlagged(transferId, SCORE, REASONS, NOW))
+                .thenReturn(true);
+        when(transferTransitions.tryExpireFlagged(transferId, SCORE, REASONS, NOW))
+                .thenReturn(true);
     }
 
     private void screening(Instant reservationExpiresAt) {
@@ -75,7 +80,7 @@ class SagaTransitionWriterFlagTest {
         when(transfer.getCurrency()).thenReturn("EUR");
         when(transfer.getStatus()).thenReturn(TransferStatus.SCREENING);
         when(transfer.getReservationExpiresAt()).thenReturn(reservationExpiresAt);
-        when(transfers.find(transferId)).thenReturn(Optional.of(transfer));
+        when(transferLookup.find(transferId)).thenReturn(Optional.of(transfer));
     }
 
     private SagaStep.Confirm.Opened savedConfirmation() {
@@ -131,9 +136,11 @@ class SagaTransitionWriterFlagTest {
 
     /** The writer at a clock reading {@code now}, which the stubs of {@link #setUp} do not cover. */
     private SagaTransitionWriter writerAt(Instant now) {
-        when(transfers.tryApplyFlagged(transferId, SCORE, REASONS, now)).thenReturn(true);
+        when(transferTransitions.tryApplyFlagged(transferId, SCORE, REASONS, now))
+                .thenReturn(true);
         return new SagaTransitionWriter(
-                transfers,
+                transferLookup,
+                transferTransitions,
                 sagaSteps,
                 outbox,
                 processedEvents,
@@ -196,11 +203,11 @@ class SagaTransitionWriterFlagTest {
 
         assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.EXPIRED);
 
-        verify(transfers, never()).tryApplyFlagged(any(), any(), any(), any());
-        verify(transfers).markReleasePending(transferId);
+        verify(transferTransitions, never()).tryApplyFlagged(any(), any(), any(), any());
+        verify(transferTransitions).markReleasePending(transferId);
         verify(outbox)
                 .save(new OutgoingTransferEvent.TransferFailed(
-                        transfers.find(transferId).orElseThrow(), NOW, FailureReason.VERIFICATION_EXPIRED));
+                        transferLookup.find(transferId).orElseThrow(), NOW, FailureReason.VERIFICATION_EXPIRED));
         assertThat(savedSteps(2))
                 .containsExactly(
                         new SagaStep.Screen.FlaggedTooLate(transferId, NOW, SCORE, REASONS),
@@ -211,17 +218,17 @@ class SagaTransitionWriterFlagTest {
     void aFlagForATransferNoLongerInScreeningIsRecordedAndChangesNothing() {
         Transfer failed = mock(Transfer.class);
         when(failed.getStatus()).thenReturn(TransferStatus.FAILED);
-        when(transfers.find(transferId)).thenReturn(Optional.of(failed));
+        when(transferLookup.find(transferId)).thenReturn(Optional.of(failed));
 
         assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
 
-        verify(transfers, never()).tryApplyFlagged(any(), any(), any(), any());
+        verify(transferTransitions, never()).tryApplyFlagged(any(), any(), any(), any());
         verify(sagaSteps, never()).save(any());
     }
 
     @Test
     void aFlagForAnUnknownTransferIsRecordedAndChangesNothing() {
-        when(transfers.find(transferId)).thenReturn(Optional.empty());
+        when(transferLookup.find(transferId)).thenReturn(Optional.empty());
 
         assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
 
@@ -231,7 +238,8 @@ class SagaTransitionWriterFlagTest {
     @Test
     void aFlagArrivingPastTheScreeningDeadlineChangesNothing() {
         screening(NOW.plusSeconds(300));
-        when(transfers.tryApplyFlagged(transferId, SCORE, REASONS, NOW)).thenReturn(false);
+        when(transferTransitions.tryApplyFlagged(transferId, SCORE, REASONS, NOW))
+                .thenReturn(false);
 
         assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
 
@@ -241,7 +249,8 @@ class SagaTransitionWriterFlagTest {
     @Test
     void aFlagWithNoTimeLeftArrivingPastTheScreeningDeadlineChangesNothing() {
         screening(NOW);
-        when(transfers.tryExpireFlagged(transferId, SCORE, REASONS, NOW)).thenReturn(false);
+        when(transferTransitions.tryExpireFlagged(transferId, SCORE, REASONS, NOW))
+                .thenReturn(false);
 
         assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
 

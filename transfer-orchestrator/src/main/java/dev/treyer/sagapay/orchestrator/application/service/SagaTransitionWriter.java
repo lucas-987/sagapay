@@ -4,7 +4,8 @@ import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import dev.treyer.sagapay.orchestrator.application.port.out.ProcessedEventPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferTransitionPort;
 import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.FlaggedTransferDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
@@ -38,7 +39,8 @@ class SagaTransitionWriter {
 
     private static final String FRAUD_CONSUMER = "orchestrator-fraud";
 
-    private final TransferPort transfers;
+    private final TransferLookupPort transferLookup;
+    private final TransferTransitionPort transferTransitions;
     private final SagaStepPort sagaSteps;
     private final OutboxPort outbox;
     private final ProcessedEventPort processedEvents;
@@ -48,13 +50,15 @@ class SagaTransitionWriter {
     private final Duration reservationMargin;
 
     SagaTransitionWriter(
-            TransferPort transfers,
+            TransferLookupPort transferLookup,
+            TransferTransitionPort transferTransitions,
             SagaStepPort sagaSteps,
             OutboxPort outbox,
             ProcessedEventPort processedEvents,
             Clock clock,
             SagaSettings settings) {
-        this.transfers = transfers;
+        this.transferLookup = transferLookup;
+        this.transferTransitions = transferTransitions;
         this.sagaSteps = sagaSteps;
         this.outbox = outbox;
         this.processedEvents = processedEvents;
@@ -67,8 +71,7 @@ class SagaTransitionWriter {
     /** @return false when a concurrent caller already moved the transfer on. */
     @Transactional
     boolean tryApplyReserved(UUID transferId, Transfer transfer, UUID reservationId, Instant reservationExpiresAt) {
-        if (!transfers.tryAdvanceToScreening(
-                transferId, TransferStatus.INITIATED, TransferStatus.SCREENING, reservationId, reservationExpiresAt)) {
+        if (!transferTransitions.tryAdvanceInitiatedToScreening(transferId, reservationId, reservationExpiresAt)) {
             return false;
         }
         Instant now = clock.instant();
@@ -87,7 +90,7 @@ class SagaTransitionWriter {
             return false;
         }
         Instant now = clock.instant();
-        if (!transfers.tryApplyCleared(result.transferId(), result.score(), result.reasons(), now)) {
+        if (!transferTransitions.tryApplyCleared(result.transferId(), result.score(), result.reasons(), now)) {
             return false;
         }
         sagaSteps.save(new SagaStep.Screen.Cleared(result.transferId(), now, result.score(), result.reasons()));
@@ -103,7 +106,7 @@ class SagaTransitionWriter {
         if (!processedEvents.tryMarkProcessed(result.eventId(), FRAUD_CONSUMER)) {
             return FlagOutcome.SKIPPED;
         }
-        Transfer transfer = transfers.find(result.transferId()).orElse(null);
+        Transfer transfer = transferLookup.find(result.transferId()).orElse(null);
         if (transfer == null || transfer.getStatus() != TransferStatus.SCREENING) {
             return FlagOutcome.SKIPPED;
         }
@@ -118,7 +121,8 @@ class SagaTransitionWriter {
     private FlagOutcome tryBlock(
             Transfer transfer, FraudResult result, FlaggedTransferDecision.AwaitConfirmation decision) {
         SagaStep.Confirm.Opened confirmation = decision.step();
-        if (!transfers.tryApplyFlagged(result.transferId(), result.score(), result.reasons(), confirmation.at())) {
+        if (!transferTransitions.tryApplyFlagged(
+                result.transferId(), result.score(), result.reasons(), confirmation.at())) {
             return FlagOutcome.SKIPPED;
         }
         sagaSteps.save(confirmation);
@@ -129,7 +133,7 @@ class SagaTransitionWriter {
     private FlagOutcome tryExpireFlagged(Transfer transfer, FraudResult result, SagaStep.Screen.FlaggedTooLate step) {
         UUID transferId = transfer.getId();
         Instant now = step.at();
-        if (!transfers.tryExpireFlagged(transferId, result.score(), result.reasons(), now)) {
+        if (!transferTransitions.tryExpireFlagged(transferId, result.score(), result.reasons(), now)) {
             return FlagOutcome.SKIPPED;
         }
         sagaSteps.save(step);
@@ -143,7 +147,7 @@ class SagaTransitionWriter {
      * @return true when this call moved the transfer to {@code CLEARED}. */
     @Transactional
     boolean tryApplyConfirmed(UUID transferId, Instant now) {
-        if (!transfers.tryConfirm(transferId, now)) {
+        if (!transferTransitions.tryConfirm(transferId, now)) {
             return false;
         }
         sagaSteps.save(new SagaStep.Confirm.Confirmed(transferId, clock.instant()));
@@ -152,7 +156,7 @@ class SagaTransitionWriter {
 
     @Transactional
     boolean tryApplyPosted(UUID transferId, Transfer transfer) {
-        if (!transfers.tryAdvanceToPosted(transferId, TransferStatus.CLEARED, TransferStatus.POSTED)) {
+        if (!transferTransitions.tryAdvanceClearedToPosted(transferId)) {
             return false;
         }
         sagaSteps.save(new SagaStep.Post.Posted(transferId, clock.instant()));
@@ -163,7 +167,7 @@ class SagaTransitionWriter {
     @Transactional
     boolean tryApplyInsufficientFunds(UUID transferId, Transfer transfer) {
         FailureReason failureReason = FailureReason.INSUFFICIENT_FUNDS;
-        if (!transfers.tryAdvanceToFailed(transferId, TransferStatus.INITIATED, failureReason)) {
+        if (!transferTransitions.tryAdvanceToFailed(transferId, TransferStatus.INITIATED, failureReason)) {
             return false;
         }
         sagaSteps.save(new SagaStep.Reserve.Rejected(transferId, clock.instant(), null));
@@ -218,25 +222,25 @@ class SagaTransitionWriter {
     @Transactional
     void recordReleased(UUID transferId) {
         sagaSteps.save(new SagaStep.Release.Released(transferId, clock.instant()));
-        transfers.markReleaseSettled(transferId);
+        transferTransitions.markReleaseSettled(transferId);
     }
 
     @Transactional
     void recordReleaseRefused(UUID transferId, SagaStep.Rejection rejection) {
         sagaSteps.save(new SagaStep.Release.Rejected(transferId, clock.instant(), rejection));
-        transfers.markReleaseSettled(transferId);
+        transferTransitions.markReleaseSettled(transferId);
     }
 
     private void recordReleasePending(UUID transferId) {
         sagaSteps.save(new SagaStep.Release.Pending(transferId, clock.instant()));
-        transfers.markReleasePending(transferId);
+        transferTransitions.markReleasePending(transferId);
     }
 
     /** The compare-and-set to {@code FAILED} and its {@code TransferFailed} event.
      * @return false when a concurrent caller already moved the transfer on. */
     private boolean tryFail(
             UUID transferId, Transfer transfer, TransferStatus fromStatus, FailureReason failureReason) {
-        if (!transfers.tryAdvanceToFailed(transferId, fromStatus, failureReason)) {
+        if (!transferTransitions.tryAdvanceToFailed(transferId, fromStatus, failureReason)) {
             return false;
         }
         outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, clock.instant(), failureReason));

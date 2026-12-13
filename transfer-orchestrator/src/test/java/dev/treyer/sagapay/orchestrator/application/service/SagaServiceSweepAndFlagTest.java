@@ -12,7 +12,9 @@ import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableExc
 import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaMetricsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.service.SagaTransitionWriter.FlagOutcome;
 import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
 import dev.treyer.sagapay.orchestrator.domain.FraudResult;
@@ -48,17 +50,20 @@ class SagaServiceSweepAndFlagTest {
 
     private static final int REPRISE_BATCH_SIZE = 7;
 
-    private final TransferPort transfers = mock(TransferPort.class);
+    private final TransferLookupPort transferLookup = mock(TransferLookupPort.class);
+    private final TransferBacklogPort transferBacklog = mock(TransferBacklogPort.class);
     private final LedgerPort ledger = mock(LedgerPort.class);
     private final SagaTransitionWriter writer = mock(SagaTransitionWriter.class);
-    private final SagaMetricsPort metrics = mock(SagaMetricsPort.class);
+    private final SagaMetricsPort sagaMetrics = mock(SagaMetricsPort.class);
     private final SagaService service = new SagaService(
-            transfers,
+            mock(TransferInitiationPort.class),
+            transferLookup,
+            transferBacklog,
             mock(SagaStepPort.class),
             mock(OutboxPort.class),
             ledger,
             writer,
-            metrics,
+            sagaMetrics,
             Clock.systemUTC(),
             new SagaSettings(5000, 10000, 120000, 5000, 100, REPRISE_BATCH_SIZE),
             "code");
@@ -91,12 +96,13 @@ class SagaServiceSweepAndFlagTest {
         when(transfer.getRecipientAccountId()).thenReturn(UUID.randomUUID());
         when(transfer.getAmount()).thenReturn(BigDecimal.TEN);
         when(transfer.getCurrency()).thenReturn("EUR");
-        when(transfers.find(id)).thenReturn(Optional.of(transfer));
+        when(transferLookup.find(id)).thenReturn(Optional.of(transfer));
         return transfer;
     }
 
     private void stuckCleared(Transfer... stuck) {
-        when(transfers.listStuck(eq(TransferStatus.CLEARED), any(), anyInt())).thenReturn(List.of(stuck));
+        when(transferBacklog.listStuck(eq(TransferStatus.CLEARED), any(), anyInt()))
+                .thenReturn(List.of(stuck));
     }
 
     @Test
@@ -106,7 +112,7 @@ class SagaServiceSweepAndFlagTest {
         Transfer brokenTransfer = cleared(broken);
         Transfer healthyTransfer = cleared(healthy);
         stuckCleared(brokenTransfer, healthyTransfer);
-        when(transfers.find(broken)).thenThrow(new IllegalStateException("corrupt row"));
+        when(transferLookup.find(broken)).thenThrow(new IllegalStateException("corrupt row"));
 
         assertThat(service.sweepStuckTransfers()).isEqualTo(1);
 
@@ -126,16 +132,16 @@ class SagaServiceSweepAndFlagTest {
 
         assertThat(service.sweepStuckTransfers()).isEqualTo(1);
 
-        verify(transfers, never()).listReleasesPending(any(), anyInt());
+        verify(transferBacklog, never()).listReleasesPending(any(), anyInt());
     }
 
     @Test
     void everyKindOfStuckWorkIsReadWithTheConfiguredBatchSize() {
         service.sweepStuckTransfers();
 
-        verify(transfers).listStuck(eq(TransferStatus.INITIATED), any(), eq(REPRISE_BATCH_SIZE));
-        verify(transfers).listStuck(eq(TransferStatus.CLEARED), any(), eq(REPRISE_BATCH_SIZE));
-        verify(transfers).listReleasesPending(any(), eq(REPRISE_BATCH_SIZE));
+        verify(transferBacklog).listStuck(eq(TransferStatus.INITIATED), any(), eq(REPRISE_BATCH_SIZE));
+        verify(transferBacklog).listStuck(eq(TransferStatus.CLEARED), any(), eq(REPRISE_BATCH_SIZE));
+        verify(transferBacklog).listReleasesPending(any(), eq(REPRISE_BATCH_SIZE));
     }
 
     private FraudResult flagged(UUID transferId) {
@@ -154,7 +160,7 @@ class SagaServiceSweepAndFlagTest {
 
         service.applyFraudResult(result);
 
-        verify(metrics).confirmationWindowShortened();
+        verify(sagaMetrics).confirmationWindowShortened();
     }
 
     @Test
@@ -164,7 +170,7 @@ class SagaServiceSweepAndFlagTest {
 
         service.applyFraudResult(result);
 
-        verify(metrics, never()).confirmationWindowShortened();
+        verify(sagaMetrics, never()).confirmationWindowShortened();
     }
 
     @Test
@@ -174,7 +180,7 @@ class SagaServiceSweepAndFlagTest {
         Transfer transfer = mock(Transfer.class);
         when(transfer.getId()).thenReturn(id);
         when(transfer.getReservationId()).thenReturn(reservationId);
-        when(transfers.find(id)).thenReturn(Optional.of(transfer));
+        when(transferLookup.find(id)).thenReturn(Optional.of(transfer));
         FraudResult result = flagged(id);
         when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
 
@@ -189,7 +195,7 @@ class SagaServiceSweepAndFlagTest {
         UUID id = UUID.randomUUID();
         Transfer transfer = mock(Transfer.class);
         when(transfer.getId()).thenReturn(id);
-        when(transfers.find(id)).thenReturn(Optional.of(transfer));
+        when(transferLookup.find(id)).thenReturn(Optional.of(transfer));
         FraudResult result = flagged(id);
         when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
         doThrow(new LedgerUnavailableException(new RuntimeException("down")))
@@ -204,7 +210,7 @@ class SagaServiceSweepAndFlagTest {
     @Test
     void advancingAnUnknownTransferReadsAsNotFound() {
         UUID id = UUID.randomUUID();
-        when(transfers.find(id)).thenReturn(Optional.empty());
+        when(transferLookup.find(id)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.advance(id)).isInstanceOf(TransferNotFoundException.class);
     }
@@ -214,7 +220,7 @@ class SagaServiceSweepAndFlagTest {
         UUID id = UUID.randomUUID();
         Transfer transfer = mock(Transfer.class);
         when(transfer.getId()).thenReturn(id);
-        when(transfers.find(id)).thenReturn(Optional.of(transfer));
+        when(transferLookup.find(id)).thenReturn(Optional.of(transfer));
         FraudResult result = flagged(id);
         when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
         doThrow(new LedgerRejectedException(new SagaStep.Rejection("NOT_FOUND", "no reservation"), null))

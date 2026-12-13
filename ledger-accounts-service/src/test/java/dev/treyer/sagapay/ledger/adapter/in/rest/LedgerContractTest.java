@@ -137,6 +137,9 @@ class LedgerContractTest {
     void theDeclaredCodesAreTheLedgersCodes() throws IOException {
         assertThat(ProblemContractRules.listDeclaredCodes(ledgerContract()))
                 .isEqualTo(Arrays.stream(AppErrorCode.values())
+                        // Answered to calls no operation receives, so no contract declares them.
+                        .filter(code -> code != AppErrorCode.RESOURCE_NOT_FOUND)
+                        .filter(code -> code != AppErrorCode.METHOD_NOT_ALLOWED)
                         .map(AppErrorCode::name)
                         .collect(Collectors.toCollection(TreeSet::new)));
     }

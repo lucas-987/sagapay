@@ -92,6 +92,68 @@ class RestTokenAuthenticationTest {
         assertThat(get("/v1/wallet", tokenOf(UUID.randomUUID())).statusCode()).isEqualTo(404);
     }
 
+    private HttpResponse<String> call(String method, String path, String token) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .method(method, HttpRequest.BodyPublishers.noBody());
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static void assertIsProblem(HttpResponse<String> response, int status, Map<String, Object> problem) {
+        assertThat(response.statusCode()).isEqualTo(status);
+        assertThat(response.headers().firstValue("Content-Type")).hasValue("application/problem+json");
+        assertThat(JsonMapper.builder().build().readValue(response.body(), Map.class))
+                .isEqualTo(problem);
+    }
+
+    @ParameterizedTest(name = "GET {0}")
+    @ValueSource(strings = {"/v1/unknown", "/v1/accounts:close", "/v1"})
+    void aSignedInUserSeesThatAnUnknownPathOfTheApiIsNotFound(String path) throws Exception {
+        assertIsProblem(
+                call("GET", path, tokenOf(UUID.randomUUID())),
+                404,
+                Map.of(
+                        "title", "Not Found",
+                        "status", 404,
+                        "detail", "no resource at this path",
+                        "instance", path,
+                        "code", "RESOURCE_NOT_FOUND"));
+    }
+
+    @ParameterizedTest(name = "POST {0}")
+    @ValueSource(strings = {"/v1/wallet", "/v1/accounts:lookup"})
+    void aMethodAPathDoesNotAnswerIsRefusedAsNotAllowed(String path) throws Exception {
+        HttpResponse<String> response = call("POST", path, tokenOf(UUID.randomUUID()));
+
+        assertIsProblem(
+                response,
+                405,
+                Map.of(
+                        "title", "Method Not Allowed",
+                        "status", 405,
+                        "detail", "this path does not answer this method",
+                        "instance", path,
+                        "code", "METHOD_NOT_ALLOWED"));
+        assertThat(response.headers().firstValue("Allow")).hasValue("GET");
+    }
+
+    @Test
+    void anUnknownPathOfTheApiIsRefusedWithoutBodyToACallWithoutAToken() throws Exception {
+        HttpResponse<String> response = call("GET", "/v1/unknown", null);
+
+        assertThat(response.statusCode()).isEqualTo(401);
+        assertHasNoBody(response);
+    }
+
+    @Test
+    void aMethodHealthDoesNotAnswerIsStillRefusedAsOutsideTheApi() throws Exception {
+        assertThat(call("POST", "/actuator/health", null).statusCode()).isEqualTo(401);
+        assertThat(call("POST", "/actuator/health", tokenOf(UUID.randomUUID())).statusCode())
+                .isEqualTo(403);
+    }
+
     private static final String DECODING_FAILED = "An error occurred while attempting to decode the Jwt: ";
 
     /** Each kind of refused token, with the error description the challenge gives it: a pattern, since

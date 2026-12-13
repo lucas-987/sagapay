@@ -14,7 +14,7 @@ final class FraudResultEvents {
     private FraudResultEvents() {}
 
     static CloudEvent<JsonNode> of(PublishableEvent event, JsonMapper jsonMapper) {
-        return CloudEvent.of(
+        return CloudEvent.newInstance(
                 event.id(),
                 SOURCE,
                 event.eventType() + CONTRACT_VERSION,

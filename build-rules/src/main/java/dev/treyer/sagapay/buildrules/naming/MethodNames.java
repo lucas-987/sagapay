@@ -45,6 +45,8 @@ final class MethodNames {
         }
         if (isConversion(method, words, layer)) {
             conversionBreach(method, words).ifPresent(breaches::add);
+        } else if (createsItsOwnType(method) && !hasFactoryName(method)) {
+            breaches.add("creates its own type without a factory name");
         } else if (layer.isCore() && !method.getModifiers().contains(JavaModifier.PRIVATE)) {
             verbBreach(words).ifPresent(breaches::add);
         }
@@ -141,14 +143,23 @@ final class MethodNames {
                 .map(expected -> "is not named like its interface, " + expected);
     }
 
+    // In the core, what a factory takes decides whether it also has to start with a verb.
     private boolean isStaticFactory(JavaMethod method) {
         JavaClass owner = method.getOwner();
-        return method.getModifiers().contains(JavaModifier.STATIC)
-                && method.getRawReturnType().equals(owner)
-                && vocabulary.staticFactories().stream().anyMatch(factory -> matches(factory, method.getName()))
+        return createsItsOwnType(method)
+                && hasFactoryName(method)
                 && method.getParameterTypes().stream()
                         .flatMap(type -> type.getAllInvolvedRawTypes().stream())
                         .allMatch(involved -> isOfJava(involved) || involved.equals(owner));
+    }
+
+    private static boolean createsItsOwnType(JavaMethod method) {
+        return method.getModifiers().contains(JavaModifier.STATIC)
+                && method.getRawReturnType().equals(method.getOwner());
+    }
+
+    private boolean hasFactoryName(JavaMethod method) {
+        return vocabulary.staticFactories().stream().anyMatch(factory -> matches(factory, method.getName()));
     }
 
     private static boolean matches(String factory, String name) {

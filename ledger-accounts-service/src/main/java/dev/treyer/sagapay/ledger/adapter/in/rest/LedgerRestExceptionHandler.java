@@ -37,27 +37,27 @@ public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(AccountNotFoundException.class)
     public ProblemDetail problemFromAccountNotFoundException(AccountNotFoundException e) {
-        return ApiProblemDetail.of(HttpStatus.NOT_FOUND, AppErrorCode.ACCOUNT_NOT_FOUND, e.getMessage());
+        return ApiProblemDetail.newInstance(HttpStatus.NOT_FOUND, AppErrorCode.ACCOUNT_NOT_FOUND, e.getMessage());
     }
 
     @ExceptionHandler(InvalidCursorException.class)
     public ProblemDetail problemFromInvalidCursorException(InvalidCursorException e) {
-        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_CURSOR, e.getMessage());
+        return ApiProblemDetail.newInstance(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_CURSOR, e.getMessage());
     }
 
     @ExceptionHandler(InvalidAccountIdsException.class)
     public ProblemDetail problemFromInvalidAccountIdsException(InvalidAccountIdsException e) {
-        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_ACCOUNT_IDS, e.getMessage());
+        return ApiProblemDetail.newInstance(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_ACCOUNT_IDS, e.getMessage());
     }
 
     @ExceptionHandler(AccountIdsOutOfBoundsException.class)
     public ProblemDetail problemFromAccountIdsOutOfBoundsException(AccountIdsOutOfBoundsException e) {
-        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_ACCOUNT_IDS, e.getMessage());
+        return ApiProblemDetail.newInstance(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_ACCOUNT_IDS, e.getMessage());
     }
 
     @ExceptionHandler(PostingLimitOutOfBoundsException.class)
     public ProblemDetail problemFromPostingLimitOutOfBoundsException(PostingLimitOutOfBoundsException e) {
-        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
+        return ApiProblemDetail.newInstance(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
     /** The bounds the contract declares on a parameter, applied by the generated interface. A count of
@@ -68,7 +68,7 @@ public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
         if (e.getConstraintViolations().stream().anyMatch(LedgerRestExceptionHandler::isOnAccountIds)) {
             return problemFromAccountIdsOutOfBoundsException(new AccountIdsOutOfBoundsException());
         }
-        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
+        return ApiProblemDetail.newInstance(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
     private static boolean isOnAccountIds(ConstraintViolation<?> violation) {
@@ -81,7 +81,7 @@ public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(HandleUnknownException.class)
     public ProblemDetail problemFromHandleUnknownException(HandleUnknownException e) {
-        return ApiProblemDetail.of(HttpStatus.NOT_FOUND, AppErrorCode.RECIPIENT_NOT_FOUND, e.getMessage());
+        return ApiProblemDetail.newInstance(HttpStatus.NOT_FOUND, AppErrorCode.RECIPIENT_NOT_FOUND, e.getMessage());
     }
 
     /** The message stays in the log: it may name internals the caller has no use for. */
@@ -92,7 +92,7 @@ public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
                 kv("http.request.method", request.getMethod()),
                 kv("url.path", request.getRequestURI()),
                 e);
-        return ApiProblemDetail.of(
+        return ApiProblemDetail.newInstance(
                 HttpStatus.INTERNAL_SERVER_ERROR, AppErrorCode.INTERNAL_ERROR, UNEXPECTED_ERROR_DETAIL);
     }
 

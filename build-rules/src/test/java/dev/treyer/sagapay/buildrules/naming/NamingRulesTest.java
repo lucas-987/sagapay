@@ -33,6 +33,7 @@ class NamingRulesTest {
 
     private static final String NO_TERM = ": starts with no business term";
     private static final String NO_VERB = ": starts with no verb of its service";
+    private static final String NOT_A_FACTORY_NAME = ": creates its own type without a factory name";
     private static final String NOT_AN_EXCEPTION_NAME = ": is not named <Term><Condition>Exception";
     private static final String PREDICATE_NOT_BOOLEAN = ": starts with a predicate verb without returning boolean";
     private static final String BOOLEAN_NOT_PREDICATE = ": returns boolean without a predicate verb";
@@ -75,8 +76,8 @@ class NamingRulesTest {
                         "domain.AccountQueries.findAccount(): finds without returning an Optional",
                         "domain.AccountQueries.getAccount(): gets an Optional, which is what a find returns",
                         "domain.AccountQueries.listAccounts(): lists without returning a collection or a page"),
-                breaks("domain.AccountOf", "domain.AccountOf.of(String)" + NO_VERB),
-                breaks("domain.AccountOfOwner", "domain.AccountOfOwner.ofOwner(String)" + NO_VERB),
+                breaks("domain.AccountOf", "domain.AccountOf.of(String)" + NOT_A_FACTORY_NAME),
+                breaks("domain.AccountOfOwner", "domain.AccountOfOwner.ofOwner(String)" + NOT_A_FACTORY_NAME),
                 breaks("domain.AccountFactory", "domain.AccountFactory.newInstance(Posting)" + NO_VERB),
                 breaks(
                         "domain.AccountListFactory",
@@ -143,6 +144,10 @@ class NamingRulesTest {
                 breaks("application.service.PostingService", "application.service.PostingService.widen()" + NO_VERB),
                 passes("adapter.in.rest.AccountRestAdapter"),
                 passes("adapter.in.rest.Overrides"),
+                passes("adapter.in.rest.AccountAnswer"),
+                breaks(
+                        "adapter.in.rest.AccountProblem",
+                        "adapter.in.rest.AccountProblem.of(Account)" + NOT_A_FACTORY_NAME),
                 breaks(
                         "adapter.in.rest.AccountController",
                         "adapter.in.rest.AccountController: is not named <Subject>RestAdapter"),
@@ -234,12 +239,12 @@ class NamingRulesTest {
                 passes("application.port.out.AccountDraft"),
                 breaks("domain.Accounting", "domain.Accounting" + NO_TERM),
                 breaks("domain.AccountFailure", "domain.AccountFailure" + NOT_AN_EXCEPTION_NAME),
-                breaks("domain.AccountKind", "domain.AccountKind.widen()" + NO_VERB),
+                breaks("domain.AccountKind", "domain.AccountKind.widen()" + NOT_A_FACTORY_NAME),
                 breaks("domain.AccountRunnable", "domain.AccountRunnable.run(String)" + NO_VERB),
                 breaks(
                         "domain.AccountWrappers",
                         "domain.AccountWrappers.reserve()" + BOOLEAN_NOT_PREDICATE,
-                        "domain.AccountWrappers.fromage()" + NO_VERB,
+                        "domain.AccountWrappers.fromage()" + NOT_A_FACTORY_NAME,
                         "domain.AccountWrappers.newInstance(Posting[])" + NO_VERB),
                 breaks(
                         "adapter.in.UnchanneledController",

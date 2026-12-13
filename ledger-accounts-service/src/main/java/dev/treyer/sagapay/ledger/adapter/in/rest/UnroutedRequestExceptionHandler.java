@@ -55,6 +55,6 @@ public class UnroutedRequestExceptionHandler {
 
     private static ResponseEntity<ProblemDetail> answer(
             HttpStatus status, AppErrorCode code, String detail, HttpHeaders headers) {
-        return ResponseEntity.status(status).headers(headers).body(ApiProblemDetail.of(status, code, detail));
+        return ResponseEntity.status(status).headers(headers).body(ApiProblemDetail.newInstance(status, code, detail));
     }
 }

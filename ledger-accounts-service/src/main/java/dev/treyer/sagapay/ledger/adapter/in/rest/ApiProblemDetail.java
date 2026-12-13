@@ -21,7 +21,7 @@ public final class ApiProblemDetail extends ProblemDetail {
         setProperty(CODE_PROPERTY, code.name());
     }
 
-    public static ApiProblemDetail of(HttpStatusCode status, AppErrorCode code, String detail) {
+    public static ApiProblemDetail newInstance(HttpStatusCode status, AppErrorCode code, String detail) {
         return new ApiProblemDetail(status, code, detail);
     }
 

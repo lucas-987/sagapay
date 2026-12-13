@@ -7,6 +7,22 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class AccountController {}
 
+class AccountProblem {
+    static AccountProblem of(Account account) {
+        return null;
+    }
+}
+
+class AccountAnswer {
+    static AccountAnswer newInstance(Account account) {
+        return null;
+    }
+
+    static AccountAnswer fromAccount(Account account) {
+        return null;
+    }
+}
+
 class Conversions {
     String toRestAccount(Account account) {
         return "";

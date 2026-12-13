@@ -14,8 +14,8 @@ import java.util.UUID;
 
 /**
  * The {@code data} of an event of {@code payments.fraud.results}, one record per event with the
- * schema of the same name in {@code events.asyncapi.yaml}. Both events carry the same fields and
- * keep a record each, since each says something else.
+ * fields of its {@code <Event>Data} schema in {@code events.asyncapi.yaml}. Both events carry the
+ * same fields and keep a record each, since each says something else.
  */
 @JsonPropertyOrder({"transferId", "senderId", "decision", "score", "reasons", "modelVersion", "ts"})
 sealed interface FraudResultPayload {

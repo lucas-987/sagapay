@@ -71,7 +71,7 @@ class EventsAsyncApiTest {
     @Test
     void theConfirmationDeadlineIsARequiredInstant() {
         Map<String, Object> extension =
-                castMap(((List<?>) schema("TransferBlockedPayload").get("allOf")).get(1));
+                castMap(((List<?>) schema("TransferBlockedData").get("allOf")).get(1));
 
         assertThat(extension.get("required")).isEqualTo(List.of("confirmationDeadline"));
         assertThat(map(map(extension, "properties"), "confirmationDeadline").get("type"))
@@ -118,13 +118,13 @@ class EventsAsyncApiTest {
 
     @ParameterizedTest(name = "{0} has type {0}.v1 and its data is {1}")
     @CsvSource({
-        "TransferInitiated, TransferInitiatedPayload",
-        "FundsReserved, FundsReservedPayload",
-        "TransferPosted, TransferPostedPayload",
-        "TransferBlocked, TransferBlockedPayload",
-        "TransferFailed, TransferFailedPayload",
-        "TransferCleared, TransferClearedPayload",
-        "TransferFlagged, TransferFlaggedPayload"
+        "TransferInitiated, TransferInitiatedData",
+        "FundsReserved, FundsReservedData",
+        "TransferPosted, TransferPostedData",
+        "TransferBlocked, TransferBlockedData",
+        "TransferFailed, TransferFailedData",
+        "TransferCleared, TransferClearedData",
+        "TransferFlagged, TransferFlaggedData"
     })
     void messageHasItsTypeAndItsDataSchema(String message, String dataSchema) {
         Map<String, Object> envelope = envelope(message);
@@ -169,7 +169,7 @@ class EventsAsyncApiTest {
     @CsvSource({"TransferInitiated", "FundsReserved", "TransferPosted", "TransferBlocked", "TransferFailed"})
     void eachTransferPayloadFixesItsEventType(String message) {
         Map<String, Object> extension =
-                castMap(((List<?>) schema(message + "Payload").get("allOf")).get(1));
+                castMap(((List<?>) schema(message + "Data").get("allOf")).get(1));
 
         assertThat(map(map(extension, "properties"), "eventType")).isEqualTo(Map.of("const", message));
     }
@@ -177,7 +177,7 @@ class EventsAsyncApiTest {
     @Test
     void failureReasonIsRequiredAndIsOneOfTheFiveCodes() {
         Map<String, Object> extension =
-                castMap(((List<?>) schema("TransferFailedPayload").get("allOf")).get(1));
+                castMap(((List<?>) schema("TransferFailedData").get("allOf")).get(1));
 
         assertThat(extension.get("required")).isEqualTo(List.of("reason"));
         assertThat(map(map(extension, "properties"), "reason").get("enum"))
@@ -193,7 +193,7 @@ class EventsAsyncApiTest {
     @CsvSource({"TransferCleared, CLEARED", "TransferFlagged, FLAGGED"})
     void eachFraudPayloadFixesItsDecision(String message, String decision) {
         Map<String, Object> extension =
-                castMap(((List<?>) schema(message + "Payload").get("allOf")).get(1));
+                castMap(((List<?>) schema(message + "Data").get("allOf")).get(1));
 
         assertThat(map(map(extension, "properties"), "decision")).isEqualTo(Map.of("const", decision));
     }

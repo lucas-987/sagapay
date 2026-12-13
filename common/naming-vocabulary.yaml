@@ -1,0 +1,2 @@
+readingVerbs: [get, find, list, lookup, compute]
+eventParticiples: [Initiated, Reserved, Posted, Blocked, Failed, Cleared, Flagged]

@@ -1,1 +1,2 @@
 terms: [Account, Wallet, Balance, Funds, Reservation, Posting, Ledger, Handle, Transfer]
+commandVerbs: [reserve, release, post, expire, register]

@@ -29,19 +29,19 @@ class FraudEvaluationService implements EvaluateTransferUseCase, RecordPostedTra
 
     private static final Logger log = LoggerFactory.getLogger(FraudEvaluationService.class);
 
-    private final SenderHistoryStorePort history;
+    private final SenderHistoryStorePort senderHistoryStore;
     private final FraudScorer scorer;
     private final DecisionWriter decisions;
 
-    FraudEvaluationService(SenderHistoryStorePort history, FraudScorer scorer, DecisionWriter decisions) {
-        this.history = history;
+    FraudEvaluationService(SenderHistoryStorePort senderHistoryStore, FraudScorer scorer, DecisionWriter decisions) {
+        this.senderHistoryStore = senderHistoryStore;
         this.scorer = scorer;
         this.decisions = decisions;
     }
 
     @Override
     public void evaluateTransfer(TransferWithReservedFunds transfer) {
-        SenderActivity activity = history.getSenderActivity(transfer.senderId());
+        SenderActivity activity = senderHistoryStore.getSenderActivity(transfer.senderId());
         FraudAssessment assessment =
                 scorer.evaluate(new TransferToEvaluate(transfer.recipientId(), transfer.amount()), activity);
         if (!decisions.tryRecord(transfer, activity, assessment)) {
@@ -58,12 +58,12 @@ class FraudEvaluationService implements EvaluateTransferUseCase, RecordPostedTra
 
     @Override
     public void recordPostedTransfer(UUID senderId, UUID recipientId) {
-        history.recordRecipient(senderId, recipientId);
+        senderHistoryStore.recordRecipient(senderId, recipientId);
     }
 
     private void recordInSenderHistoryBestEffort(TransferWithReservedFunds transfer) {
         try {
-            history.recordTransfer(transfer.senderId(), transfer.transferId());
+            senderHistoryStore.recordTransfer(transfer.senderId(), transfer.transferId());
         } catch (RuntimeException e) {
             log.warn(
                     "sender history update failed after the decision was committed",

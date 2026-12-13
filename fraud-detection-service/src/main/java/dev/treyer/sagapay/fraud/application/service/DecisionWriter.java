@@ -23,27 +23,30 @@ class DecisionWriter {
 
     static final String CONSUMER = "fraud-screening";
 
-    private final TransferEventClaimPort claims;
-    private final FraudCaseStorePort cases;
-    private final FraudResultPublishingPort results;
+    private final TransferEventClaimPort transferEventClaim;
+    private final FraudCaseStorePort fraudCaseStore;
+    private final FraudResultPublishingPort fraudResultPublishing;
     private final Clock clock;
 
     DecisionWriter(
-            TransferEventClaimPort claims, FraudCaseStorePort cases, FraudResultPublishingPort results, Clock clock) {
-        this.claims = claims;
-        this.cases = cases;
-        this.results = results;
+            TransferEventClaimPort transferEventClaim,
+            FraudCaseStorePort fraudCaseStore,
+            FraudResultPublishingPort fraudResultPublishing,
+            Clock clock) {
+        this.transferEventClaim = transferEventClaim;
+        this.fraudCaseStore = fraudCaseStore;
+        this.fraudResultPublishing = fraudResultPublishing;
         this.clock = clock;
     }
 
     /** @return false when the event was already handled, in which case nothing is written. */
     @Transactional
     boolean tryRecord(TransferWithReservedFunds transfer, SenderActivity activity, FraudAssessment assessment) {
-        if (!claims.tryMarkProcessed(transfer.eventId(), CONSUMER)) {
+        if (!transferEventClaim.tryMarkProcessed(transfer.eventId(), CONSUMER)) {
             return false;
         }
         if (assessment.decision() == FraudDecision.FLAGGED) {
-            cases.initiate(new FraudCase(
+            fraudCaseStore.initiate(new FraudCase(
                     transfer.transferId(),
                     transfer.senderId(),
                     transfer.amount(),
@@ -51,7 +54,8 @@ class DecisionWriter {
                     assessment.reasons(),
                     activity));
         }
-        results.enqueue(OutgoingFraudResultEvent.fromFraudAssessment(transfer, assessment, clock.instant()));
+        fraudResultPublishing.enqueue(
+                OutgoingFraudResultEvent.fromFraudAssessment(transfer, assessment, clock.instant()));
         return true;
     }
 }

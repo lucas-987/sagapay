@@ -5,13 +5,13 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
 import dev.treyer.sagapay.common.domain.Money;
-import dev.treyer.sagapay.common.v1.Empty;
 import dev.treyer.sagapay.ledger.v1.CheckAndReserveRequest;
 import dev.treyer.sagapay.ledger.v1.CheckAndReserveResponse;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
 import dev.treyer.sagapay.ledger.v1.PostTransferRequest;
 import dev.treyer.sagapay.ledger.v1.PostTransferResponse;
 import dev.treyer.sagapay.ledger.v1.ReleaseReservationRequest;
+import dev.treyer.sagapay.ledger.v1.ReleaseReservationResponse;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.config.LedgerAuthProperties;
 import dev.treyer.sagapay.orchestrator.config.LedgerProperties;
@@ -137,8 +137,9 @@ class LedgerServiceCredentialsTest {
 
                             @Override
                             public void releaseReservation(
-                                    ReleaseReservationRequest request, StreamObserver<Empty> responseObserver) {
-                                responseObserver.onNext(Empty.getDefaultInstance());
+                                    ReleaseReservationRequest request,
+                                    StreamObserver<ReleaseReservationResponse> responseObserver) {
+                                responseObserver.onNext(ReleaseReservationResponse.getDefaultInstance());
                                 responseObserver.onCompleted();
                             }
                         },

@@ -2,7 +2,6 @@ package dev.treyer.sagapay.ledger.adapter.in.grpc;
 
 import com.google.protobuf.Timestamp;
 import dev.treyer.sagapay.common.domain.Money;
-import dev.treyer.sagapay.common.v1.Empty;
 import dev.treyer.sagapay.ledger.application.port.in.CheckAndReserveUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.GetBalanceUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.PostTransferUseCase;
@@ -76,10 +75,11 @@ class LedgerGrpcAdapter extends LedgerServiceGrpc.LedgerServiceImplBase {
     }
 
     @Override
-    public void releaseReservation(ReleaseReservationRequest request, StreamObserver<Empty> responseObserver) {
+    public void releaseReservation(
+            ReleaseReservationRequest request, StreamObserver<ReleaseReservationResponse> responseObserver) {
         releaseReservationUseCase.releaseReservation(
                 request.getTransferId(), parseUuid("reservationId", request.getReservationId()));
-        responseObserver.onNext(Empty.newBuilder().build());
+        responseObserver.onNext(ReleaseReservationResponse.newBuilder().build());
         responseObserver.onCompleted();
     }
 

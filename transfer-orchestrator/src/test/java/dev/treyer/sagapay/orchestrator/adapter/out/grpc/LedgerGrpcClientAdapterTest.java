@@ -1,11 +1,11 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.grpc;
 
 import dev.treyer.sagapay.common.domain.Money;
-import dev.treyer.sagapay.common.v1.Empty;
 import dev.treyer.sagapay.ledger.v1.CheckAndReserveRequest;
 import dev.treyer.sagapay.ledger.v1.CheckAndReserveResponse;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
 import dev.treyer.sagapay.ledger.v1.ReleaseReservationRequest;
+import dev.treyer.sagapay.ledger.v1.ReleaseReservationResponse;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.config.LedgerProperties;
 import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
@@ -168,7 +168,8 @@ class LedgerGrpcClientAdapterTest {
                 .addService(new LedgerServiceGrpc.LedgerServiceImplBase() {
                     @Override
                     public void releaseReservation(
-                            ReleaseReservationRequest request, StreamObserver<Empty> responseObserver) {
+                            ReleaseReservationRequest request,
+                            StreamObserver<ReleaseReservationResponse> responseObserver) {
                         responseObserver.onError(
                                 code.toStatus().withDescription("refused").asRuntimeException());
                     }

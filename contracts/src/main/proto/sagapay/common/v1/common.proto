@@ -10,5 +10,3 @@ message Money {
   string currency = 1;   // ISO-4217, e.g. "EUR"
   string amount   = 2;   // signed decimal, e.g. "80.0000"
 }
-
-message Empty {}

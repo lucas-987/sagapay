@@ -14,7 +14,7 @@ option java_outer_classname = "LedgerProto";
 service LedgerService {
   rpc CheckAndReserve(CheckAndReserveRequest) returns (CheckAndReserveResponse);
   rpc PostTransfer(PostTransferRequest) returns (PostTransferResponse);
-  rpc ReleaseReservation(ReleaseReservationRequest) returns (sagapay.common.v1.Empty);
+  rpc ReleaseReservation(ReleaseReservationRequest) returns (ReleaseReservationResponse);
   rpc GetBalance(GetBalanceRequest) returns (GetBalanceResponse);
 }
 
@@ -51,6 +51,7 @@ message ReleaseReservationRequest {
   string transfer_id = 1;
   string reservation_id = 2;
 }
+message ReleaseReservationResponse {}
 
 message GetBalanceRequest {
   string account_id = 1;

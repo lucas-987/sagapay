@@ -4,6 +4,10 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import dev.treyer.sagapay.buildrules.naming.NamingRules;
+import dev.treyer.sagapay.buildrules.naming.Vocabulary;
+
+import java.nio.file.Path;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
@@ -13,6 +17,10 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 class ArchitectureTest {
 
     private static final String OUTBOX_ROW_TYPE = ".*\\.(OutboxRow|PublishableEvent)(\\$.*)?";
+
+    @ArchTest
+    static final ArchRule namesFollowTheDomain = NamingRules.namesFollowTheDomain(
+            "dev.treyer.sagapay.fraud", Vocabulary.read(Path.of("../common"), Path.of("")));
 
     @ArchTest
     static final ArchRule domainDependsOnNoOtherLayer = noClasses()

@@ -29,7 +29,7 @@ public class ActivityStreamController {
     }
 
     @GetMapping(path = "/v1/stream/activity", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter streamActivity() throws IOException {
+    public SseEmitter openActivityStream() throws IOException {
         UUID userId = CallerIdentity.requireUserId();
         SseEmitter emitter = new SseEmitter(timeoutMs);
         BufferedSseSink sink = sinks.create(emitter, userId);

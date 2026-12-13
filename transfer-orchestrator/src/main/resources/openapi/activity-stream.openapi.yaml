@@ -18,7 +18,7 @@ security:
 paths:
   /v1/stream/activity:
     get:
-      operationId: streamActivity
+      operationId: openActivityStream
       summary: Stream the activity of the caller's transfers
       description: >-
         Long-lived `text/event-stream` response. Each event is pushed to the sender and to the

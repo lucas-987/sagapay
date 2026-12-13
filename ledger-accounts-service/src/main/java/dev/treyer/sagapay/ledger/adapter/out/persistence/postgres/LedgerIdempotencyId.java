@@ -21,14 +21,6 @@ public class LedgerIdempotencyId implements Serializable {
         this.operation = Objects.requireNonNull(operation, "operation");
     }
 
-    public String getTransferId() {
-        return transferId;
-    }
-
-    public LedgerOperation getOperation() {
-        return operation;
-    }
-
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;

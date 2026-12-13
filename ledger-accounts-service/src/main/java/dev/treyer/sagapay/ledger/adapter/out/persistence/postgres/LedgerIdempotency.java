@@ -6,7 +6,6 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
-import java.util.Objects;
 
 /** Insert-only, enforced by the database role's grants. */
 @Entity
@@ -24,21 +23,7 @@ public class LedgerIdempotency {
 
     protected LedgerIdempotency() {}
 
-    public LedgerIdempotency(String transferId, LedgerOperation operation, String resultJson) {
-        this.id = new LedgerIdempotencyId(transferId, operation);
-        this.resultJson = Objects.requireNonNull(resultJson, "resultJson");
-        this.createdAt = Instant.now();
-    }
-
-    public LedgerIdempotencyId getId() {
-        return id;
-    }
-
     public String getResultJson() {
         return resultJson;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
     }
 }

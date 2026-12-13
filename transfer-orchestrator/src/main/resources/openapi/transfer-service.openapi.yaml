@@ -110,7 +110,7 @@ paths:
         '404': { $ref: '#/components/responses/TransferNotFound' }
         default: { $ref: '#/components/responses/InternalError' }
 
-  /v1/transfers/{id}/confirm:
+  /v1/transfers/{id}:confirm:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     post:
@@ -243,7 +243,7 @@ components:
           type: string
           description: >-
             the recipient's user id; a client that knows only a handle resolves it first with the
-            ledger's GET /v1/users/lookup
+            ledger's GET /v1/accounts:lookup
         amount: { $ref: '#/components/schemas/Money' }
         note: { type: string, maxLength: 200 }
     Transfer:

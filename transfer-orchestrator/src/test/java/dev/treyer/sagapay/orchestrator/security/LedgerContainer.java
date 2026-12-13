@@ -76,7 +76,7 @@ public final class LedgerContainer {
         Map<?, ?> response = RestClient.create()
                 .get()
                 .uri(
-                        "http://%s:%d/v1/users/lookup?handle={handle}"
+                        "http://%s:%d/v1/accounts:lookup?handle={handle}"
                                 .formatted(ledger.getHost(), ledger.getMappedPort(8081)),
                         handle)
                 .headers(headers -> headers.setBearerAuth(TestTokens.forSubject(UUID.randomUUID())))

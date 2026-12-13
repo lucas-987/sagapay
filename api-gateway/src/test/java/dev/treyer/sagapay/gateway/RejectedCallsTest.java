@@ -18,10 +18,12 @@ class RejectedCallsTest extends GatewayTestBase {
     private static final String[] ROUTED_PATHS = {
         "/v1/transfers",
         "/v1/transfers/9f0c1e2a-0000-4000-8000-000000000001",
+        "/v1/transfers/9f0c1e2a-0000-4000-8000-000000000001:confirm",
         "/v1/wallet",
         "/v1/wallet/postings",
-        "/v1/users/lookup",
-        "/v1/stream/activity"
+        "/v1/accounts:lookup",
+        "/v1/accounts:lookupNames",
+        "/v1/activity:stream"
     };
 
     static Stream<Arguments> credentialsAndPaths() {

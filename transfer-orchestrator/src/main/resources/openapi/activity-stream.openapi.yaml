@@ -16,7 +16,7 @@ security:
   - oidc: []
 
 paths:
-  /v1/stream/activity:
+  /v1/activity:stream:
     get:
       operationId: openActivityStream
       summary: Stream the activity of the caller's transfers

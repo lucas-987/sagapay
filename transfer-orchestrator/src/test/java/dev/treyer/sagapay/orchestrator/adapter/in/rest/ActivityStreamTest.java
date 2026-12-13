@@ -407,7 +407,7 @@ class ActivityStreamTest {
     @DisplayName("The stream refuses a caller without a valid token")
     void theStreamRefusesACallerWithoutAValidToken(String authorization, String challengePattern) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + "/v1/stream/activity"))
+                        URI.create("http://localhost:" + port + "/v1/activity:stream"))
                 .header("Accept", "text/event-stream");
         if (authorization != null) {
             request.header("Authorization", authorization);

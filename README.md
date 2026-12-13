@@ -215,7 +215,7 @@ set -a; . infra/keycloak.env; set +a    # exports MARCO_PASSWORD
 TOKEN=$(curl -s http://localhost:8180/realms/sagapay/protocol/openid-connect/token \
   -d grant_type=password -d client_id=sagapay-cli -d username=marco -d password="$MARCO_PASSWORD" \
   | jq -r .access_token)
-curl -N -H "Authorization: Bearer $TOKEN" -H 'Accept: text/event-stream' http://localhost:8080/v1/stream/activity
+curl -N -H "Authorization: Bearer $TOKEN" -H 'Accept: text/event-stream' http://localhost:8080/v1/activity:stream
 ```
 
 Terminal 1, the transfer:
@@ -228,7 +228,7 @@ TOKEN=$(curl -s http://localhost:8180/realms/sagapay/protocol/openid-connect/tok
   -d grant_type=password -d client_id=sagapay-cli -d username=marco -d password="$MARCO_PASSWORD" \
   | jq -r .access_token)
 
-RECIPIENT=$(curl -s -H "Authorization: Bearer $TOKEN" 'http://localhost:8080/v1/users/lookup?handle=ines' | jq -r .accountId)
+RECIPIENT=$(curl -s -H "Authorization: Bearer $TOKEN" 'http://localhost:8080/v1/accounts:lookup?handle=ines' | jq -r .accountId)
 
 # 1. Send the transfer: 202, the body holds the transfer id. The token expires after a few
 #    minutes: get a new one when a call answers 401.
@@ -243,7 +243,7 @@ ID=$(curl -s -X POST http://localhost:8080/v1/transfers \
 curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8080/v1/transfers/$ID | jq .status
 
 # 3. Confirm it with the configured code: 202.
-curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8080/v1/transfers/$ID/confirm \
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8080/v1/transfers/${ID}:confirm \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d "{\"verificationToken\": \"$SAGAPAY_FRAUD_VERIFICATION_CODE\"}"
 

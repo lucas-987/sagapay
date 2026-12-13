@@ -46,6 +46,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -69,6 +71,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -111,6 +114,9 @@ class TransferRestAdapterTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private WebApplicationContext context;
 
     @MockitoBean
     private JwtDecoder jwtDecoder;
@@ -387,7 +393,7 @@ class TransferRestAdapterTest {
         when(confirmTransferUseCase.confirmTransfer(transferId, recipient, "tok"))
                 .thenThrow(new TransferNotFoundException(transferId));
 
-        mockMvc.perform(post("/v1/transfers/{id}/confirm", transferId)
+        mockMvc.perform(post("/v1/transfers/{id}:confirm", transferId)
                         .with(token(recipient))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(CONFIRM_BODY))
@@ -395,7 +401,7 @@ class TransferRestAdapterTest {
                         404,
                         "Not Found",
                         "unknown transfer " + transferId,
-                        "/v1/transfers/" + transferId + "/confirm",
+                        "/v1/transfers/" + transferId + ":confirm",
                         "TRANSFER_NOT_FOUND"));
 
         verify(postClearedTransferUseCase, never()).postCleared(any());
@@ -407,7 +413,7 @@ class TransferRestAdapterTest {
     private static final UUID CALLER_ID = UUID.fromString("0a1b2c3d-0000-4000-8000-0000000000aa");
 
     private org.springframework.test.web.servlet.ResultActions confirm(UUID transferId) throws Exception {
-        return mockMvc.perform(post("/v1/transfers/{id}/confirm", transferId)
+        return mockMvc.perform(post("/v1/transfers/{id}:confirm", transferId)
                 .with(token(CALLER_ID))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(CONFIRM_BODY));
@@ -416,7 +422,7 @@ class TransferRestAdapterTest {
     private static String confirmProblem(int status, String title, String detail, String code, UUID transferId) {
         return """
                 {"title": "%s", "status": %d, "detail": "%s",
-                 "instance": "/v1/transfers/%s/confirm", "code": "%s"}""".formatted(title, status, detail, transferId, code);
+                 "instance": "/v1/transfers/%s:confirm", "code": "%s"}""".formatted(title, status, detail, transferId, code);
     }
 
     @Test
@@ -542,7 +548,7 @@ class TransferRestAdapterTest {
     void confirmWithoutATokenReturns401AndConfirmsNothing() throws Exception {
         UUID id = UUID.randomUUID();
 
-        mockMvc.perform(post("/v1/transfers/{id}/confirm", id)
+        mockMvc.perform(post("/v1/transfers/{id}:confirm", id)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(CONFIRM_BODY))
                 .andExpect(refusedAsUnauthenticated());
@@ -773,10 +779,10 @@ class TransferRestAdapterTest {
                 Arguments.of("the detail", get("/v1/transfers/{id}", "not-a-uuid"), "/v1/transfers/not-a-uuid"),
                 Arguments.of(
                         "the confirmation",
-                        post("/v1/transfers/{id}/confirm", "not-a-uuid")
+                        post("/v1/transfers/{id}:confirm", "not-a-uuid")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(CONFIRM_BODY),
-                        "/v1/transfers/not-a-uuid/confirm"));
+                        "/v1/transfers/not-a-uuid:confirm"));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -815,6 +821,23 @@ class TransferRestAdapterTest {
                                  "detail": "Failed to convert 'status' with value: 'LOST'",
                                  "instance": "/v1/transfers", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
         verify(listTransfersUseCase, never()).listTransfers(any(), any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void theConfirmationWrittenAsAVerbSegmentAnswers404() throws Exception {
+        // Built by hand: the shared MockMvc fails on any path the contract does not have.
+        MockMvc uncheckedMockMvc = MockMvcBuilders.webAppContextSetup(context)
+                .apply(springSecurity())
+                .build();
+
+        uncheckedMockMvc
+                .perform(post("/v1/transfers/{id}/confirm", UUID.randomUUID())
+                        .with(token(CALLER_ID))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(CONFIRM_BODY))
+                .andExpect(status().isNotFound());
+
+        verify(confirmTransferUseCase, never()).confirmTransfer(any(), any(), any());
     }
 
     @Test

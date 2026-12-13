@@ -36,7 +36,7 @@ class StoppedDownstreamTest {
     private int port;
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"/v1/transfers", "/v1/wallet", "/v1/stream/activity"})
+    @ValueSource(strings = {"/v1/transfers", "/v1/wallet", "/v1/activity:stream"})
     void aStoppedServiceIsAnsweredWithAServerErrorAndNotAHang(String path) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("Authorization", "Bearer " + TestTokens.valid())

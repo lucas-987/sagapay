@@ -73,7 +73,7 @@ class LedgerContractTest {
     @Test
     @DisplayName("The lookup declares its 404 as a problem document")
     void theLookupDeclaresItsNotFound() throws IOException {
-        Map<String, Object> notFound = response("/v1/users/lookup", "404");
+        Map<String, Object> notFound = response("/v1/accounts:lookup", "404");
 
         assertThat(notFound).isNotNull();
         assertThat(contentTypes(notFound)).containsExactly("application/problem+json");
@@ -85,10 +85,11 @@ class LedgerContractTest {
     @DisplayName("The names read declares its 200, 400, 401 and default")
     void theNamesReadDeclaresItsAnswers() throws IOException {
         Map<String, Object> responses =
-                (Map<String, Object>) getOperation("/v1/users/names").get("responses");
+                (Map<String, Object>) getOperation("/v1/accounts:lookupNames").get("responses");
 
         assertThat(responses.keySet()).containsExactly("200", "400", "401", "default");
-        assertThat(contentTypes(response("/v1/users/names", "400"))).containsExactly("application/problem+json");
+        assertThat(contentTypes(response("/v1/accounts:lookupNames", "400")))
+                .containsExactly("application/problem+json");
     }
 
     @SuppressWarnings("unchecked")
@@ -105,7 +106,7 @@ class LedgerContractTest {
     @Test
     @DisplayName("The names read bounds its ids as the use case does")
     void theNamesReadBoundsItsIdsAsTheUseCase() throws IOException {
-        assertThat(parameterSchema("/v1/users/names", "ids"))
+        assertThat(parameterSchema("/v1/accounts:lookupNames", "ids"))
                 .containsEntry("minItems", 1)
                 .containsEntry("maxItems", LookupAccountNamesUseCase.LOOKUP_ACCOUNT_NAMES_MAX_IDS);
     }

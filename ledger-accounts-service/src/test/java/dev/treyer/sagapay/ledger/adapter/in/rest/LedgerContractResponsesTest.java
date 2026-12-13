@@ -59,10 +59,10 @@ class LedgerContractResponsesTest {
                         null,
                         "",
                         List.of("validation.response.body.missing")),
-                Arguments.of("a refusal without a body", "/v1/users/names", 401, null, "", List.of()),
+                Arguments.of("a refusal without a body", "/v1/accounts:lookupNames", 401, null, "", List.of()),
                 Arguments.of(
                         "a refusal with a body",
-                        "/v1/users/names",
+                        "/v1/accounts:lookupNames",
                         401,
                         PROBLEM,
                         """

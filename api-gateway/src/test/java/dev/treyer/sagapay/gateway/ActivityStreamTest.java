@@ -35,7 +35,7 @@ class ActivityStreamTest extends GatewayTestBase {
         BlockingQueue<String> received = new LinkedBlockingQueue<>();
 
         CompletableFuture<HttpResponse<Stream<String>>> call = HttpClient.newHttpClient()
-                .sendAsync(requestFor("/v1/stream/activity", token).GET().build(), HttpResponse.BodyHandlers.ofLines());
+                .sendAsync(requestFor("/v1/activity:stream", token).GET().build(), HttpResponse.BodyHandlers.ofLines());
         CompletableFuture<Void> reading = call.thenAccept(
                 response -> response.body().filter(line -> !line.isEmpty()).forEach(received::add));
 
@@ -53,7 +53,7 @@ class ActivityStreamTest extends GatewayTestBase {
         laterEvents.tryEmitComplete();
         reading.get(5, TimeUnit.SECONDS);
         assertThat(TRANSFERS.received()).singleElement().satisfies(stub -> {
-            assertThat(stub.uri()).isEqualTo("/v1/stream/activity");
+            assertThat(stub.uri()).isEqualTo("/v1/activity:stream");
             assertThat(stub.header("Authorization")).isEqualTo("Bearer " + token);
         });
     }

@@ -67,7 +67,7 @@ class UserNamesTest {
         String query = String.join("&", ids.stream().map(id -> "ids=" + id).toList());
         String token = TestTokens.token().subject(UUID.randomUUID().toString()).build();
         HttpRequest request = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + "/v1/users/names?" + query))
+                        URI.create("http://localhost:" + port + "/v1/accounts:lookupNames?" + query))
                 .header("Authorization", "Bearer " + token)
                 .GET()
                 .build();

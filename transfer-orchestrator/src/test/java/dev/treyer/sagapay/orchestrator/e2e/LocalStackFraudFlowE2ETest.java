@@ -179,7 +179,7 @@ class LocalStackFraudFlowE2ETest {
 
     private static int confirm(RestClient through, UUID transferId, String token, String code) {
         return through.post()
-                .uri("/v1/transfers/{id}/confirm", transferId)
+                .uri("/v1/transfers/{id}:confirm", transferId)
                 .headers(headers -> headers.setBearerAuth(token))
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("{\"verificationToken\": \"%s\"}".formatted(code))

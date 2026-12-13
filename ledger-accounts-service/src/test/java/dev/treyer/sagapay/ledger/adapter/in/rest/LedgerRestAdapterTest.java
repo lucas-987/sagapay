@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -35,6 +36,8 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -75,6 +78,9 @@ class LedgerRestAdapterTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private WebApplicationContext context;
 
     @MockitoBean
     private GetWalletUseCase getWalletUseCase;
@@ -205,7 +211,7 @@ class LedgerRestAdapterTest {
         UUID accountId = UUID.randomUUID();
         when(lookupAccountUseCase.lookupByHandle("alice")).thenReturn(new AccountLookup(accountId, "Alice Martin"));
 
-        mockMvc.perform(get("/v1/users/lookup").param("handle", "alice"))
+        mockMvc.perform(get("/v1/accounts:lookup").param("handle", "alice"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accountId").value(accountId.toString()))
                 .andExpect(jsonPath("$.displayName").value("Alice Martin"));
@@ -215,7 +221,7 @@ class LedgerRestAdapterTest {
     void lookupAccountUnknownHandleReturns404WithRecipientNotFoundCode() throws Exception {
         when(lookupAccountUseCase.lookupByHandle("nobody")).thenThrow(new UnknownHandleException("nobody"));
 
-        mockMvc.perform(get("/v1/users/lookup").param("handle", "nobody"))
+        mockMvc.perform(get("/v1/accounts:lookup").param("handle", "nobody"))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentType("application/problem+json"))
                 .andExpect(jsonPath("$.code").value("RECIPIENT_NOT_FOUND"));
@@ -228,7 +234,7 @@ class LedgerRestAdapterTest {
         when(lookupAccountNamesUseCase.lookupNames(Set.of(alice, bob)))
                 .thenReturn(List.of(new AccountLookup(alice, "Alice Martin"), new AccountLookup(bob, "Bob Durand")));
 
-        mockMvc.perform(get("/v1/users/names").param("ids", alice.toString(), bob.toString()))
+        mockMvc.perform(get("/v1/accounts:lookupNames").param("ids", alice.toString(), bob.toString()))
                 .andExpect(status().isOk())
                 .andExpect(content().json("""
                                 {"items": [
@@ -242,7 +248,7 @@ class LedgerRestAdapterTest {
         UUID alice = UUID.randomUUID();
         when(lookupAccountNamesUseCase.lookupNames(Set.of(alice))).thenReturn(List.of());
 
-        mockMvc.perform(get("/v1/users/names").param("ids", alice.toString(), alice.toString()))
+        mockMvc.perform(get("/v1/accounts:lookupNames").param("ids", alice.toString(), alice.toString()))
                 .andExpect(status().isOk())
                 .andExpect(content().json("{\"items\": []}", JsonCompareMode.STRICT));
 
@@ -255,7 +261,7 @@ class LedgerRestAdapterTest {
                 Stream.generate(UUID::randomUUID).limit(50).map(UUID::toString).toArray(String[]::new);
         when(lookupAccountNamesUseCase.lookupNames(anySet())).thenReturn(List.of());
 
-        mockMvc.perform(get("/v1/users/names").param("ids", ids)).andExpect(status().isOk());
+        mockMvc.perform(get("/v1/accounts:lookupNames").param("ids", ids)).andExpect(status().isOk());
     }
 
     @Test
@@ -263,7 +269,7 @@ class LedgerRestAdapterTest {
         String[] ids =
                 Stream.generate(UUID::randomUUID).limit(51).map(UUID::toString).toArray(String[]::new);
 
-        mockMvc.perform(get("/v1/users/names").param("ids", ids))
+        mockMvc.perform(get("/v1/accounts:lookupNames").param("ids", ids))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType("application/problem+json"))
                 .andExpect(jsonPath("$.code").value("INVALID_ACCOUNT_IDS"))
@@ -276,7 +282,7 @@ class LedgerRestAdapterTest {
         String id = UUID.randomUUID().toString();
         String[] ids = Stream.generate(() -> id).limit(51).toArray(String[]::new);
 
-        mockMvc.perform(get("/v1/users/names").param("ids", ids))
+        mockMvc.perform(get("/v1/accounts:lookupNames").param("ids", ids))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_ACCOUNT_IDS"))
                 .andExpect(jsonPath("$.detail").value("ids must hold between 1 and 50 account ids"));
@@ -286,7 +292,7 @@ class LedgerRestAdapterTest {
     void namesPassesARequestWithoutIdsToTheUseCaseAndAnswersItsRefusal() throws Exception {
         when(lookupAccountNamesUseCase.lookupNames(Set.of())).thenThrow(new AccountIdsOutOfBoundsException());
 
-        mockMvc.perform(get("/v1/users/names"))
+        mockMvc.perform(get("/v1/accounts:lookupNames"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType("application/problem+json"))
                 .andExpect(jsonPath("$.code").value("INVALID_ACCOUNT_IDS"))
@@ -334,7 +340,7 @@ class LedgerRestAdapterTest {
 
     @Test
     void namesRefusesAnEmptyIdsValue() throws Exception {
-        mockMvc.perform(get("/v1/users/names").param("ids", ""))
+        mockMvc.perform(get("/v1/accounts:lookupNames").param("ids", ""))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_ACCOUNT_IDS"))
                 .andExpect(jsonPath("$.detail").value("ids must hold between 1 and 50 account ids"));
@@ -343,7 +349,8 @@ class LedgerRestAdapterTest {
 
     @Test
     void namesRefusesAMalformedIdAmongValidOnes() throws Exception {
-        mockMvc.perform(get("/v1/users/names").param("ids", UUID.randomUUID().toString(), "not-a-uuid"))
+        mockMvc.perform(get("/v1/accounts:lookupNames")
+                        .param("ids", UUID.randomUUID().toString(), "not-a-uuid"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType("application/problem+json"))
                 .andExpect(jsonPath("$.code").value("INVALID_ACCOUNT_IDS"))
@@ -353,7 +360,7 @@ class LedgerRestAdapterTest {
 
     @Test
     void namesRefusesAnIdThatTheJdkReadsButIsNotCanonical() throws Exception {
-        mockMvc.perform(get("/v1/users/names").param("ids", "1-1-1-1-1"))
+        mockMvc.perform(get("/v1/accounts:lookupNames").param("ids", "1-1-1-1-1"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType("application/problem+json"))
                 .andExpect(jsonPath("$.code").value("INVALID_ACCOUNT_IDS"))
@@ -363,13 +370,13 @@ class LedgerRestAdapterTest {
 
     @Test
     void lookupAccountWithoutAHandleIsAnsweredAsMalformed() throws Exception {
-        mockMvc.perform(get("/v1/users/lookup"))
+        mockMvc.perform(get("/v1/accounts:lookup"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType("application/problem+json"))
                 .andExpect(content().json("""
                                 {"title": "Bad Request", "status": 400,
                                  "detail": "Required parameter 'handle' is not present.",
-                                 "instance": "/v1/users/lookup", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
+                                 "instance": "/v1/accounts:lookup", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
         verifyNoInteractions(lookupAccountUseCase);
     }
 
@@ -426,6 +433,18 @@ class LedgerRestAdapterTest {
                 .andExpect(content().json("""
                                 {"title": "Internal Server Error", "status": 500,
                                  "detail": "unexpected error", "instance": "/v1/wallet", "code": "INTERNAL_ERROR"}""", JsonCompareMode.STRICT));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+            strings = {"/v1/users/lookup?handle=alice", "/v1/users/names?ids=0a1b2c3d-0000-4000-8000-0000000000aa"})
+    void aPathWithAVerbSegmentAnswers404(String path) throws Exception {
+        // Built by hand: the shared MockMvc fails on any path the contract does not have.
+        MockMvc uncheckedMockMvc = MockMvcBuilders.webAppContextSetup(context).build();
+
+        uncheckedMockMvc.perform(get(path)).andExpect(status().isNotFound());
+
+        verifyNoInteractions(lookupAccountUseCase, lookupAccountNamesUseCase);
     }
 
     @Test

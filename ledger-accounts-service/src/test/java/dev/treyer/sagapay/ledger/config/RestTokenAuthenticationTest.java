@@ -29,6 +29,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -124,8 +125,8 @@ class RestTokenAuthenticationTest {
         return Stream.of(
                         "/v1/wallet",
                         "/v1/wallet/postings",
-                        "/v1/users/lookup?handle=nobody",
-                        "/v1/users/names?ids=" + UUID.randomUUID())
+                        "/v1/accounts:lookup?handle=nobody",
+                        "/v1/accounts:lookupNames?ids=" + UUID.randomUUID())
                 .flatMap(path -> tokens.stream().map(token -> {
                     Object[] kind = token.get();
                     return Arguments.of(path, kind[0], kind[1], kind[2]);
@@ -168,7 +169,7 @@ class RestTokenAuthenticationTest {
                 new Account(UUID.randomUUID(), "found-" + UUID.randomUUID(), "Found", "EUR", new BigDecimal("1.00")));
 
         HttpResponse<String> response =
-                get("/v1/users/lookup?handle=" + account.getHandle(), tokenOf(UUID.randomUUID()));
+                get("/v1/accounts:lookup?handle=" + account.getHandle(), tokenOf(UUID.randomUUID()));
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(JsonMapper.builder()
@@ -184,11 +185,27 @@ class RestTokenAuthenticationTest {
         Account account = accounts.create(
                 new Account(UUID.randomUUID(), "named-" + UUID.randomUUID(), "Named", "EUR", new BigDecimal("1.00")));
 
-        HttpResponse<String> response = get("/v1/users/names?ids=" + account.getId(), tokenOf(UUID.randomUUID()));
+        HttpResponse<String> response =
+                get("/v1/accounts:lookupNames?ids=" + account.getId(), tokenOf(UUID.randomUUID()));
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(JsonMapper.builder().build().readTree(response.body()).toString())
                 .isEqualTo("{\"items\":[{\"accountId\":\"%s\",\"displayName\":\"Named\"}]}".formatted(account.getId()));
+    }
+
+    @Test
+    void aCustomMethodIsMatchedWithoutAQueryString() throws Exception {
+        HttpResponse<String> response = get("/v1/accounts:lookup", tokenOf(UUID.randomUUID()));
+
+        // The refusal of the missing handle: the request reached the operation.
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(JsonMapper.builder().build().readValue(response.body(), Map.class))
+                .isEqualTo(Map.of(
+                        "title", "Bad Request",
+                        "status", 400,
+                        "detail", "Required parameter 'handle' is not present.",
+                        "instance", "/v1/accounts:lookup",
+                        "code", "MALFORMED_REQUEST"));
     }
 
     static Stream<String> subjectsThatAreNotAnAccount() {

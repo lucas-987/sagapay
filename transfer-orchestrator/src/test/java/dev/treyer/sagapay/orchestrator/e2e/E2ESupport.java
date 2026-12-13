@@ -45,7 +45,7 @@ final class E2ESupport {
     static UUID lookupAccountId(RestClient ledgerRest, String handle, String token) {
         Map<?, ?> response = ledgerRest
                 .get()
-                .uri("/v1/users/lookup?handle={handle}", handle)
+                .uri("/v1/accounts:lookup?handle={handle}", handle)
                 .headers(headers -> headers.setBearerAuth(token))
                 .retrieve()
                 .body(Map.class);

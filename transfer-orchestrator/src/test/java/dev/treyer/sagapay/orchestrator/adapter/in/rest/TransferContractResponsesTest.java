@@ -67,7 +67,7 @@ class TransferContractResponsesTest {
                 Arguments.of(
                         "a code the status does not carry on that operation",
                         "POST",
-                        TRANSFER + "/confirm",
+                        TRANSFER + ":confirm",
                         409,
                         PROBLEM,
                         """
@@ -100,11 +100,11 @@ class TransferContractResponsesTest {
                         "",
                         List.of("validation.response.body.missing")),
                 Arguments.of(
-                        "the refusal of the activity stream", "GET", "/v1/stream/activity", 401, null, "", List.of()),
+                        "the refusal of the activity stream", "GET", "/v1/activity:stream", 401, null, "", List.of()),
                 Arguments.of(
                         "a refusal with a body",
                         "GET",
-                        "/v1/stream/activity",
+                        "/v1/activity:stream",
                         401,
                         PROBLEM,
                         """
@@ -113,7 +113,7 @@ class TransferContractResponsesTest {
                 Arguments.of(
                         "a code the activity stream does not declare",
                         "GET",
-                        "/v1/stream/activity",
+                        "/v1/activity:stream",
                         500,
                         PROBLEM,
                         """
@@ -122,7 +122,7 @@ class TransferContractResponsesTest {
                 Arguments.of(
                         "an open activity stream",
                         "GET",
-                        "/v1/stream/activity",
+                        "/v1/activity:stream",
                         200,
                         "text/event-stream",
                         ":open\n\n",

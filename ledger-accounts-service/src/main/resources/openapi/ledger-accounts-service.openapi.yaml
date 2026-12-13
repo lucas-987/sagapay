@@ -94,7 +94,7 @@ paths:
                       code: { enum: [ACCOUNT_NOT_FOUND] }
         default: { $ref: '#/components/responses/InternalError' }
 
-  /v1/users/lookup:
+  /v1/accounts:lookup:
     get:
       operationId: lookupAccount
       summary: Resolve a handle to an account (recipient preview before a transfer)
@@ -137,7 +137,7 @@ paths:
                       code: { enum: [RECIPIENT_NOT_FOUND] }
         default: { $ref: '#/components/responses/InternalError' }
 
-  /v1/users/names:
+  /v1/accounts:lookupNames:
     get:
       operationId: lookupAccountNames
       summary: Display names of accounts, by id (counterparty names of a list)

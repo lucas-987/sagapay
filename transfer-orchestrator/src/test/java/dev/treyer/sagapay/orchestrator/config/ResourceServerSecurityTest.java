@@ -178,7 +178,7 @@ class ResourceServerSecurityTest {
     private static final List<Endpoint> USER_ENDPOINTS = List.of(
             new Endpoint("GET", "/v1/transfers", null),
             new Endpoint("GET", "/v1/transfers/" + SOME_TRANSFER, null),
-            new Endpoint("POST", "/v1/transfers/" + SOME_TRANSFER + "/confirm", "{\"verificationToken\": \"x\"}"),
+            new Endpoint("POST", "/v1/transfers/" + SOME_TRANSFER + ":confirm", "{\"verificationToken\": \"x\"}"),
             new Endpoint("POST", "/v1/transfers", BODY));
 
     static Stream<Arguments> everyEndpointWithEveryBadToken() {
@@ -304,6 +304,32 @@ class ResourceServerSecurityTest {
     /** A signed-in call that no contract declares, so its answer is not checked against them. */
     private int statusOfAnUncontractedCall(String method, String path) throws Exception {
         return call(method, path, TestTokens.forSubject(OWNER)).statusCode();
+    }
+
+    @ParameterizedTest(name = "query \"{0}\"")
+    @ValueSource(strings = {"", "?source=retry"})
+    void aCustomMethodIsMatchedAndItsIdEndsAtTheColon(String query) throws Exception {
+        HttpResponse<String> response = send(
+                "POST",
+                "/v1/transfers/" + SOME_TRANSFER + ":confirm" + query,
+                TestTokens.forSubject(OWNER),
+                "{\"verificationToken\": \"x\"}");
+
+        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat(JSON.readValue(response.body(), Map.class).get("detail"))
+                .isEqualTo("unknown transfer " + SOME_TRANSFER);
+    }
+
+    static Stream<Arguments> pathsWithAVerbSegment() {
+        return Stream.of(
+                Arguments.of("POST", "/v1/transfers/" + SOME_TRANSFER + "/confirm"),
+                Arguments.of("GET", "/v1/stream/activity"));
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("pathsWithAVerbSegment")
+    void aPathWithAVerbSegmentAnswers404ToASignedInUser(String method, String path) throws Exception {
+        assertThat(statusOfAnUncontractedCall(method, path)).isEqualTo(404);
     }
 
     @Test

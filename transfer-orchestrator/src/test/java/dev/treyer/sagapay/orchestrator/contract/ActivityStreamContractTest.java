@@ -29,8 +29,8 @@ class ActivityStreamContractTest {
     void describesOnlyTheGetOfTheActivityStream() {
         Map<String, Object> paths = map(DOC, "paths");
 
-        assertThat(paths.keySet()).containsExactly("/v1/stream/activity");
-        assertThat(map(paths, "/v1/stream/activity").keySet()).containsExactly("get");
+        assertThat(paths.keySet()).containsExactly("/v1/activity:stream");
+        assertThat(map(paths, "/v1/activity:stream").keySet()).containsExactly("get");
     }
 
     @Test
@@ -216,7 +216,7 @@ class ActivityStreamContractTest {
     }
 
     private static Map<String, Object> get() {
-        return map(map(map(DOC, "paths"), "/v1/stream/activity"), "get");
+        return map(map(map(DOC, "paths"), "/v1/activity:stream"), "get");
     }
 
     private static Map<String, Object> resolve(Map<String, Object> node) {

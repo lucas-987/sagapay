@@ -28,7 +28,7 @@ public class ActivityStreamController {
         this.timeoutMs = properties.timeoutMs();
     }
 
-    @GetMapping(path = "/v1/stream/activity", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @GetMapping(path = "/v1/activity:stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter openActivityStream() throws IOException {
         UUID userId = CallerIdentity.requireUserId();
         SseEmitter emitter = new SseEmitter(timeoutMs);

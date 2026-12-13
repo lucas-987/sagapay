@@ -124,7 +124,7 @@ class FraudSagaE2ETest {
     private void confirm(UUID transferId, UUID senderId) {
         orchestrator()
                 .post()
-                .uri("/v1/transfers/{id}/confirm", transferId)
+                .uri("/v1/transfers/{id}:confirm", transferId)
                 .header("Authorization", E2ESupport.bearer(senderId))
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("{\"verificationToken\": \"%s\"}".formatted(VERIFICATION_CODE))

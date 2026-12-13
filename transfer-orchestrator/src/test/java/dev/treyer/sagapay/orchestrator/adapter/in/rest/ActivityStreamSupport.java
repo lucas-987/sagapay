@@ -141,7 +141,7 @@ public final class ActivityStreamSupport {
 
         /** {@code baseUrl} is the address of whatever serves the stream, a gateway or the service itself. */
         public Stream(HttpClient http, String baseUrl, String token) throws IOException, InterruptedException {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/stream/activity"))
+            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/activity:stream"))
                     .header("Accept", "text/event-stream")
                     .header("Authorization", "Bearer " + token)
                     .build();

@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.ledger.adapter.out.persistence;
+package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.ledger.application.port.out.AccountPort;
 import dev.treyer.sagapay.ledger.domain.Account;
@@ -11,11 +11,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Component
-class AccountPersistenceAdapter implements AccountPort {
+class AccountPostgresAdapter implements AccountPort {
 
-    private final AccountRepository repository;
+    private final AccountJpaRepository repository;
 
-    AccountPersistenceAdapter(AccountRepository repository) {
+    AccountPostgresAdapter(AccountJpaRepository repository) {
         this.repository = repository;
     }
 

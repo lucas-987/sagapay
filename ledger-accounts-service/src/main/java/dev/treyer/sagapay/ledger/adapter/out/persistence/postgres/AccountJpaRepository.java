@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.ledger.adapter.out.persistence;
+package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.ledger.domain.Account;
 import jakarta.persistence.LockModeType;
@@ -12,7 +12,7 @@ import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface AccountRepository extends JpaRepository<Account, UUID> {
+public interface AccountJpaRepository extends JpaRepository<Account, UUID> {
 
     /** Serializes concurrent debits on the same account so two transfers can't both
      * read the balance before either writes it back. */

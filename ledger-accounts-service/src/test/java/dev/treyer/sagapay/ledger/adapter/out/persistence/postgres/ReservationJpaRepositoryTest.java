@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.ledger.adapter.out.persistence;
+package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import dev.treyer.sagapay.ledger.domain.Account;
@@ -26,13 +26,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
-class ReservationRepositoryTest {
+class ReservationJpaRepositoryTest {
 
     @Autowired
-    private ReservationRepository reservations;
+    private ReservationJpaRepository reservations;
 
     @Autowired
-    private AccountRepository accounts;
+    private AccountJpaRepository accounts;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;

@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.ledger.adapter.out.persistence;
+package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.ledger.domain.Reservation;
 import dev.treyer.sagapay.ledger.domain.ReservationStatus;
@@ -11,7 +11,7 @@ import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface ReservationRepository extends JpaRepository<Reservation, UUID> {
+public interface ReservationJpaRepository extends JpaRepository<Reservation, UUID> {
 
     Optional<Reservation> findByTransferId(String transferId);
 

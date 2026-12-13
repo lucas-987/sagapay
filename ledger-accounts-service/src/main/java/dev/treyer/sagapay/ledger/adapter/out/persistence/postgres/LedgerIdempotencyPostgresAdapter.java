@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.ledger.adapter.out.persistence;
+package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.ledger.application.port.out.LedgerIdempotencyPort;
 import dev.treyer.sagapay.ledger.domain.LedgerIdempotency;
@@ -8,11 +8,11 @@ import org.springframework.stereotype.Component;
 import java.util.Optional;
 
 @Component
-class LedgerIdempotencyPersistenceAdapter implements LedgerIdempotencyPort {
+class LedgerIdempotencyPostgresAdapter implements LedgerIdempotencyPort {
 
-    private final LedgerIdempotencyRepository repository;
+    private final LedgerIdempotencyJpaRepository repository;
 
-    LedgerIdempotencyPersistenceAdapter(LedgerIdempotencyRepository repository) {
+    LedgerIdempotencyPostgresAdapter(LedgerIdempotencyJpaRepository repository) {
         this.repository = repository;
     }
 

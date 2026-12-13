@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.ledger.adapter.out.persistence;
+package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.ledger.domain.Posting;
 import org.springframework.data.domain.Pageable;
@@ -10,7 +10,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-public interface PostingRepository extends JpaRepository<Posting, UUID> {
+public interface PostingJpaRepository extends JpaRepository<Posting, UUID> {
 
     /** The casts are required: a parameter used only in {@code ? is null} gives
      * Postgres no type, and it rejects the query when the value is null. */
@@ -20,7 +20,7 @@ public interface PostingRepository extends JpaRepository<Posting, UUID> {
             + "     or p.createdAt > :afterCreatedAt "
             + "     or (p.createdAt = :afterCreatedAt and p.id > :afterId)) "
             + "order by p.createdAt asc, p.id asc")
-    List<Posting> findPage(
+    List<Posting> listPage(
             @Param("accountId") UUID accountId,
             @Param("from") Instant from,
             @Param("afterCreatedAt") Instant afterCreatedAt,

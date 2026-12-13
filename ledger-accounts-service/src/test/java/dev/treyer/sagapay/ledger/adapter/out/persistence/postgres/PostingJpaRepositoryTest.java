@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.ledger.adapter.out.persistence;
+package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import dev.treyer.sagapay.ledger.domain.Account;
@@ -23,13 +23,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * timestamps, which the entity constructor does not allow. */
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
-class PostingRepositoryTest {
+class PostingJpaRepositoryTest {
 
     @Autowired
-    private PostingRepository postings;
+    private PostingJpaRepository postings;
 
     @Autowired
-    private AccountRepository accounts;
+    private AccountJpaRepository accounts;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -55,62 +55,62 @@ class PostingRepositoryTest {
     }
 
     @Test
-    void findPageWithNoFiltersDoesNotThrow_regressionForTypeInferenceBug() {
+    void listPageWithNoFiltersDoesNotThrow_regressionForTypeInferenceBug() {
         UUID accountId = newAccount();
         insertPosting(accountId, Instant.now());
 
         // Both from and the cursor null: Postgres needs the casts to type them.
-        List<Posting> page = postings.findPage(accountId, null, null, null, PageRequest.of(0, 10));
+        List<Posting> page = postings.listPage(accountId, null, null, null, PageRequest.of(0, 10));
 
         assertThat(page).hasSize(1);
     }
 
     @Test
-    void findPageOrdersByCreatedAtAscending() {
+    void listPageOrdersByCreatedAtAscending() {
         UUID accountId = newAccount();
         Instant base = Instant.now().minus(1, ChronoUnit.HOURS);
         UUID p1 = insertPosting(accountId, base);
         UUID p2 = insertPosting(accountId, base.plusSeconds(10));
         UUID p3 = insertPosting(accountId, base.plusSeconds(20));
 
-        List<Posting> page = postings.findPage(accountId, null, null, null, PageRequest.of(0, 10));
+        List<Posting> page = postings.listPage(accountId, null, null, null, PageRequest.of(0, 10));
 
         assertThat(page).extracting(Posting::getId).containsExactly(p1, p2, p3);
     }
 
     @Test
-    void findPageFromFilterExcludesEarlierPostings() {
+    void listPageFromFilterExcludesEarlierPostings() {
         UUID accountId = newAccount();
         Instant base = Instant.now().minus(1, ChronoUnit.HOURS);
         insertPosting(accountId, base);
         UUID p2 = insertPosting(accountId, base.plusSeconds(10));
         UUID p3 = insertPosting(accountId, base.plusSeconds(20));
 
-        List<Posting> page = postings.findPage(accountId, base.plusSeconds(5), null, null, PageRequest.of(0, 10));
+        List<Posting> page = postings.listPage(accountId, base.plusSeconds(5), null, null, PageRequest.of(0, 10));
 
         assertThat(page).extracting(Posting::getId).containsExactly(p2, p3);
     }
 
     @Test
-    void findPageKeysetPaginationCoversAllRowsExactlyOnceAcrossMultiplePages() {
+    void listPageKeysetPaginationCoversAllRowsExactlyOnceAcrossMultiplePages() {
         UUID accountId = newAccount();
         Instant base = Instant.now().minus(1, ChronoUnit.HOURS);
         UUID p1 = insertPosting(accountId, base);
         UUID p2 = insertPosting(accountId, base.plusSeconds(1));
         UUID p3 = insertPosting(accountId, base.plusSeconds(2));
 
-        List<Posting> firstPage = postings.findPage(accountId, null, null, null, PageRequest.of(0, 2));
+        List<Posting> firstPage = postings.listPage(accountId, null, null, null, PageRequest.of(0, 2));
         assertThat(firstPage).extracting(Posting::getId).containsExactly(p1, p2);
 
         Posting last = firstPage.get(firstPage.size() - 1);
         List<Posting> secondPage =
-                postings.findPage(accountId, null, last.getCreatedAt(), last.getId(), PageRequest.of(0, 2));
+                postings.listPage(accountId, null, last.getCreatedAt(), last.getId(), PageRequest.of(0, 2));
 
         assertThat(secondPage).extracting(Posting::getId).containsExactly(p3);
     }
 
     @Test
-    void findPageBreaksTiesById_whenTwoPostingsShareTheExactSameCreatedAt() {
+    void listPageBreaksTiesById_whenTwoPostingsShareTheExactSameCreatedAt() {
         UUID accountId = newAccount();
         // Debit and credit share an instant. Whatever order the ids give, each row
         // must appear exactly once across the two pages.
@@ -118,12 +118,12 @@ class PostingRepositoryTest {
         UUID pA = insertPosting(accountId, sameInstant);
         UUID pB = insertPosting(accountId, sameInstant);
 
-        List<Posting> firstPage = postings.findPage(accountId, null, null, null, PageRequest.of(0, 1));
+        List<Posting> firstPage = postings.listPage(accountId, null, null, null, PageRequest.of(0, 1));
         assertThat(firstPage).hasSize(1);
         Posting first = firstPage.get(0);
 
         List<Posting> secondPage =
-                postings.findPage(accountId, null, first.getCreatedAt(), first.getId(), PageRequest.of(0, 1));
+                postings.listPage(accountId, null, first.getCreatedAt(), first.getId(), PageRequest.of(0, 1));
 
         assertThat(secondPage).hasSize(1);
         assertThat(List.of(first.getId(), secondPage.get(0).getId())).containsExactlyInAnyOrder(pA, pB);

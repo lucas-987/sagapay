@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.ledger.adapter.out.persistence;
+package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.ledger.domain.LedgerIdempotency;
 import dev.treyer.sagapay.ledger.domain.LedgerIdempotencyId;
@@ -7,7 +7,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-public interface LedgerIdempotencyRepository extends JpaRepository<LedgerIdempotency, LedgerIdempotencyId> {
+public interface LedgerIdempotencyJpaRepository extends JpaRepository<LedgerIdempotency, LedgerIdempotencyId> {
 
     /** @return 1 when this call is first; 0 when a concurrent replay already stored
      * its result, which must then be read back. */

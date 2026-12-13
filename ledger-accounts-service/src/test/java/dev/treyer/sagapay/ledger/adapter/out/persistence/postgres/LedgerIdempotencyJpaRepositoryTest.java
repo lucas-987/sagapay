@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.ledger.adapter.out.persistence;
+package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import dev.treyer.sagapay.ledger.domain.LedgerIdempotency;
@@ -16,10 +16,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
-class LedgerIdempotencyRepositoryTest {
+class LedgerIdempotencyJpaRepositoryTest {
 
     @Autowired
-    private LedgerIdempotencyRepository idempotency;
+    private LedgerIdempotencyJpaRepository idempotency;
 
     @Test
     void insertIfAbsentReturnsOneOnFirstInsertThenZeroOnConflict() {

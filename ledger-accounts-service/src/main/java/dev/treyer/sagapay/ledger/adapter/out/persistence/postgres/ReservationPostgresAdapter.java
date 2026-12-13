@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.ledger.adapter.out.persistence;
+package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.ledger.application.port.out.ReservationPort;
 import dev.treyer.sagapay.ledger.domain.Reservation;
@@ -9,11 +9,11 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 @Component
-class ReservationPersistenceAdapter implements ReservationPort {
+class ReservationPostgresAdapter implements ReservationPort {
 
-    private final ReservationRepository repository;
+    private final ReservationJpaRepository repository;
 
-    ReservationPersistenceAdapter(ReservationRepository repository) {
+    ReservationPostgresAdapter(ReservationJpaRepository repository) {
         this.repository = repository;
     }
 

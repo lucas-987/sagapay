@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.ledger.adapter.in.grpc;
 
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
-import dev.treyer.sagapay.ledger.adapter.out.persistence.AccountRepository;
+import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.AccountJpaRepository;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.security.TestJwtConfiguration;
 import dev.treyer.sagapay.ledger.security.TestTokens;
@@ -32,7 +32,7 @@ class GrpcTracingInterceptorConfigTest {
     private GrpcChannelFactory channelFactory;
 
     @Autowired
-    private AccountRepository accounts;
+    private AccountJpaRepository accounts;
 
     @Autowired
     private TestObservationRegistry observationRegistry;

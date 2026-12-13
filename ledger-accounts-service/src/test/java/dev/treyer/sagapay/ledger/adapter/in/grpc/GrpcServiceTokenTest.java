@@ -2,8 +2,8 @@ package dev.treyer.sagapay.ledger.adapter.in.grpc;
 
 import dev.treyer.sagapay.common.v1.Money;
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
-import dev.treyer.sagapay.ledger.adapter.out.persistence.AccountRepository;
-import dev.treyer.sagapay.ledger.adapter.out.persistence.ReservationRepository;
+import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.AccountJpaRepository;
+import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.ReservationJpaRepository;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.domain.ReservationStatus;
 import dev.treyer.sagapay.ledger.security.KeySetServer;
@@ -63,10 +63,10 @@ class GrpcServiceTokenTest {
     private GrpcChannelFactory channelFactory;
 
     @Autowired
-    private AccountRepository accounts;
+    private AccountJpaRepository accounts;
 
     @Autowired
-    private ReservationRepository reservations;
+    private ReservationJpaRepository reservations;
 
     private UUID newAccount() {
         return accounts.save(new Account("test-" + UUID.randomUUID(), "Test User", "EUR", new BigDecimal("100.0000")))

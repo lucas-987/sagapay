@@ -2,9 +2,9 @@ package dev.treyer.sagapay.ledger.application.service;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
-import dev.treyer.sagapay.ledger.adapter.out.persistence.AccountRepository;
-import dev.treyer.sagapay.ledger.adapter.out.persistence.PostingRepository;
-import dev.treyer.sagapay.ledger.adapter.out.persistence.ReservationRepository;
+import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.AccountJpaRepository;
+import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.PostingJpaRepository;
+import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.ReservationJpaRepository;
 import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
 import dev.treyer.sagapay.ledger.application.port.in.ExpireReservationsUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.GetBalanceUseCase;
@@ -89,13 +89,13 @@ class LedgerServiceTest {
     private ExpireReservationsUseCase expireReservationsUseCase;
 
     @Autowired
-    private AccountRepository accounts;
+    private AccountJpaRepository accounts;
 
     @Autowired
-    private PostingRepository postings;
+    private PostingJpaRepository postings;
 
     @Autowired
-    private ReservationRepository reservations;
+    private ReservationJpaRepository reservations;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;

@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.ledger.adapter.out.persistence;
+package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.ledger.application.port.out.PostingPort;
 import dev.treyer.sagapay.ledger.domain.Posting;
@@ -11,11 +11,11 @@ import java.util.List;
 import java.util.UUID;
 
 @Component
-class PostingPersistenceAdapter implements PostingPort {
+class PostingPostgresAdapter implements PostingPort {
 
-    private final PostingRepository repository;
+    private final PostingJpaRepository repository;
 
-    PostingPersistenceAdapter(PostingRepository repository) {
+    PostingPostgresAdapter(PostingJpaRepository repository) {
         this.repository = repository;
     }
 
@@ -28,6 +28,6 @@ class PostingPersistenceAdapter implements PostingPort {
     public List<Posting> findPage(UUID accountId, Instant from, PostingCursor after, int maxRows) {
         Instant afterCreatedAt = after == null ? null : after.createdAt();
         UUID afterId = after == null ? null : after.id();
-        return repository.findPage(accountId, from, afterCreatedAt, afterId, PageRequest.of(0, maxRows));
+        return repository.listPage(accountId, from, afterCreatedAt, afterId, PageRequest.of(0, maxRows));
     }
 }

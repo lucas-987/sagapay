@@ -136,7 +136,7 @@ class LedgerCredentialFailureSagaTest {
     }
 
     private List<String> steps(Transfer transfer) {
-        return sagaSteps.findByTransferId(transfer.getId()).stream()
+        return sagaSteps.listStepsOfTransfer(transfer.getId()).stream()
                 .map(step -> step.step() + " " + step.outcome())
                 .toList();
     }

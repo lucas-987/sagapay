@@ -104,7 +104,7 @@ class SagaStepPersistenceAdapterTest {
         entityManager.flush();
         entityManager.clear();
 
-        assertThat(adapter().findByTransferId(transferId)).containsExactly(step);
+        assertThat(adapter().listStepsOfTransfer(transferId)).containsExactly(step);
     }
 
     @Test
@@ -139,7 +139,7 @@ class SagaStepPersistenceAdapterTest {
         entityManager.flush();
         entityManager.clear();
 
-        assertThat(adapter().findByTransferId(transferId))
+        assertThat(adapter().listStepsOfTransfer(transferId))
                 .containsExactly(
                         new SagaStep.Reserve.Reserved(transferId, AT),
                         new SagaStep.Screen.Opened(transferId, AT, DEADLINE),

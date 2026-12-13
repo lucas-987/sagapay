@@ -148,7 +148,7 @@ class SagaServiceTest {
         Instant after = Instant.now();
 
         Transfer reloaded = transferRepository.findById(transfer.getId()).orElseThrow();
-        List<SagaStep> steps = sagaSteps.findByTransferId(transfer.getId());
+        List<SagaStep> steps = sagaSteps.listStepsOfTransfer(transfer.getId());
         // The column keeps microseconds: one microsecond of rounding either way.
         assertThat(steps)
                 .filteredOn(SagaStep.Screen.Opened.class::isInstance)
@@ -199,7 +199,7 @@ class SagaServiceTest {
         assertThat(eventTypesFor(transfer.getId()))
                 .containsExactly("TransferInitiated", "FundsReserved", "TransferPosted");
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN OK", "POST OK");
-        assertThat(sagaSteps.findByTransferId(transfer.getId()))
+        assertThat(sagaSteps.listStepsOfTransfer(transfer.getId()))
                 .filteredOn(SagaStep.Screen.Cleared.class::isInstance)
                 .singleElement()
                 .isInstanceOfSatisfying(SagaStep.Screen.Cleared.class, step -> {
@@ -264,7 +264,8 @@ class SagaServiceTest {
         assertThat(reloaded.getFraudScore()).isEqualByComparingTo("0.9000");
         assertThat(reloaded.getFraudReasons()).containsExactly("VELOCITY", "NEW_RECIPIENT");
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY");
-        SagaStep.Confirm.Opened blockStep = SagaStep.confirmationOpenedIn(sagaSteps.findByTransferId(transfer.getId()))
+        SagaStep.Confirm.Opened blockStep = SagaStep.confirmationOpenedIn(
+                        sagaSteps.listStepsOfTransfer(transfer.getId()))
                 .orElseThrow();
         // The column keeps microseconds: one microsecond of rounding either way.
         assertThat(blockStep.deadline())
@@ -412,7 +413,7 @@ class SagaServiceTest {
                 .isEqualTo(TransferStatus.FAILED);
         assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
         assertThat(failedEventReasonFor(transfer.getId())).isEqualTo("INSUFFICIENT_FUNDS");
-        assertThat(sagaSteps.findByTransferId(transfer.getId()))
+        assertThat(sagaSteps.listStepsOfTransfer(transfer.getId()))
                 .singleElement()
                 .isInstanceOfSatisfying(
                         SagaStep.Reserve.Rejected.class,
@@ -479,7 +480,7 @@ class SagaServiceTest {
         assertThat(after.getFailureReason()).isEqualTo(FailureReason.RESERVE_REJECTED);
         assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated", "TransferFailed");
         assertThat(failedEventReasonFor(transfer.getId())).isEqualTo("RESERVE_REJECTED");
-        assertThat(sagaSteps.findByTransferId(transfer.getId()))
+        assertThat(sagaSteps.listStepsOfTransfer(transfer.getId()))
                 .singleElement()
                 .isInstanceOfSatisfying(
                         SagaStep.Reserve.Rejected.class,
@@ -489,7 +490,7 @@ class SagaServiceTest {
     }
 
     private List<String> stepsFor(UUID transferId) {
-        return sagaSteps.findByTransferId(transferId).stream()
+        return sagaSteps.listStepsOfTransfer(transferId).stream()
                 .map(step -> step.step() + " " + step.outcome())
                 .toList();
     }
@@ -522,7 +523,7 @@ class SagaServiceTest {
                         "POST FAILED",
                         "RELEASE RETRY",
                         "RELEASE COMPENSATED");
-        assertThat(sagaSteps.findByTransferId(transfer.getId()))
+        assertThat(sagaSteps.listStepsOfTransfer(transfer.getId()))
                 .filteredOn(SagaStep.Post.Rejected.class::isInstance)
                 .singleElement()
                 .isInstanceOfSatisfying(
@@ -561,7 +562,7 @@ class SagaServiceTest {
         assertThat(stepsFor(transfer.getId()))
                 .containsExactly(
                         "RESERVE OK", "SCREEN RETRY", "SCREEN OK", "POST FAILED", "RELEASE RETRY", "RELEASE FAILED");
-        assertThat(sagaSteps.findByTransferId(transfer.getId()))
+        assertThat(sagaSteps.listStepsOfTransfer(transfer.getId()))
                 .last()
                 .isInstanceOfSatisfying(
                         SagaStep.Release.Rejected.class,
@@ -934,7 +935,7 @@ class SagaServiceTest {
 
         sagaService.confirmTransfer(transfer.getId(), transfer.getSenderId(), VERIFICATION_CODE);
 
-        assertThat(sagaSteps.findByTransferId(transfer.getId()))
+        assertThat(sagaSteps.listStepsOfTransfer(transfer.getId()))
                 .filteredOn(SagaStep.Confirm.Confirmed.class::isInstance)
                 .singleElement()
                 .isInstanceOf(SagaStep.Confirm.Confirmed.class);

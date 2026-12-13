@@ -10,5 +10,5 @@ public interface SagaStepPort {
     void save(SagaStep step);
 
     /** Oldest first. */
-    List<SagaStep> findByTransferId(UUID transferId);
+    List<SagaStep> listStepsOfTransfer(UUID transferId);
 }

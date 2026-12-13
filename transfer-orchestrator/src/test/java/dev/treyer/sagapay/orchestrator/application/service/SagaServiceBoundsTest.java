@@ -52,6 +52,6 @@ class SagaServiceBoundsTest {
         assertThat(service.listTransfers(USER_ID, Direction.ALL, null, null, limit)
                         .items())
                 .isEmpty();
-        verify(transfers).findPageForUser(USER_ID, true, true, null, null, null, limit + 1);
+        verify(transfers).listPageForUser(USER_ID, true, true, null, null, null, limit + 1);
     }
 }

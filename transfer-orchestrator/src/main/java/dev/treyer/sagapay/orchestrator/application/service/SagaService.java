@@ -122,7 +122,7 @@ public class SagaService
             UUID idempotencyKey,
             String note) {
         UUID id = UUID.randomUUID();
-        int inserted = transfers.insertIfAbsent(
+        boolean initiated = transfers.tryInitiate(
                 id,
                 idempotencyKey,
                 senderId,
@@ -134,11 +134,11 @@ public class SagaService
                 note);
 
         Transfer transfer = transfers
-                .findBySenderIdAndIdempotencyKey(senderId, idempotencyKey)
+                .lookupByIdempotencyKey(senderId, idempotencyKey)
                 .orElseThrow(() -> new IllegalStateException(
                         "transfer row vanished for sender " + senderId + " / idempotency key " + idempotencyKey));
 
-        if (inserted == 0 && !transfer.isSameRequest(recipientId, amount, note)) {
+        if (!initiated && !transfer.isSameRequest(recipientId, amount, note)) {
             log.info(
                     "idempotency key reused for a different transfer",
                     kv("transfer.id", transfer.getId()),
@@ -147,11 +147,11 @@ public class SagaService
             throw new IdempotencyKeyReusedException(idempotencyKey);
         }
 
-        if (inserted == 1) {
+        if (initiated) {
             outbox.save(new OutgoingTransferEvent.TransferInitiated(transfer, clock.instant()));
             log.info("transfer initiated", kv("transfer.id", transfer.getId()));
         }
-        return new Result(transfer, inserted == 1);
+        return new Result(transfer, initiated);
     }
 
     @Override
@@ -302,16 +302,12 @@ public class SagaService
         Instant cutoff = clock.instant().minusMillis(repriseGracePeriodMs);
         List<Reprise> reprises = List.of(
                 new Reprise(
-                        () -> transfers.findByStatusAndUpdatedAtBefore(
-                                TransferStatus.INITIATED, cutoff, repriseBatchSize),
+                        () -> transfers.listStuck(TransferStatus.INITIATED, cutoff, repriseBatchSize),
                         transfer -> reserve(transfer.getId())),
                 new Reprise(
-                        () -> transfers.findByStatusAndUpdatedAtBefore(
-                                TransferStatus.CLEARED, cutoff, repriseBatchSize),
+                        () -> transfers.listStuck(TransferStatus.CLEARED, cutoff, repriseBatchSize),
                         transfer -> post(transfer.getId())),
-                new Reprise(
-                        () -> transfers.findFailedWithPendingRelease(cutoff, repriseBatchSize),
-                        this::releaseReservation));
+                new Reprise(() -> transfers.listReleasesPending(cutoff, repriseBatchSize), this::releaseReservation));
         int resumed = 0;
         try {
             for (Reprise reprise : reprises) {
@@ -341,11 +337,11 @@ public class SagaService
                 new Deadline(
                         TransferStatus.SCREENING,
                         FailureReason.SCREENING_TIMEOUT,
-                        () -> transfers.findOverdueScreenings(now, overdueBatchSize)),
+                        () -> transfers.listOverdueScreenings(now, overdueBatchSize)),
                 new Deadline(
                         TransferStatus.BLOCKED,
                         FailureReason.VERIFICATION_EXPIRED,
-                        () -> transfers.findOverdueConfirmations(now, overdueBatchSize)));
+                        () -> transfers.listOverdueConfirmations(now, overdueBatchSize)));
         int ended = 0;
         try {
             for (Deadline deadline : deadlines) {
@@ -409,7 +405,7 @@ public class SagaService
         UUID afterId = after == null ? null : after.id();
 
         // limit + 1: the extra row only signals a next page.
-        List<Transfer> rows = transfers.findPageForUser(
+        List<Transfer> rows = transfers.listPageForUser(
                 userId, includeSent, includeReceived, status, afterCreatedAt, afterId, limit + 1);
         boolean hasMore = rows.size() > limit;
         List<Transfer> items = hasMore ? rows.subList(0, limit) : rows;
@@ -420,10 +416,10 @@ public class SagaService
     @Override
     public TransferWithSteps getTransfer(UUID transferId, UUID userId) {
         Transfer transfer = transfers
-                .findById(transferId)
+                .find(transferId)
                 .filter(found -> userId.equals(found.getSenderId()) || userId.equals(found.getRecipientId()))
                 .orElseThrow(() -> new TransferNotFoundException(transferId));
-        List<SagaStep> steps = sagaSteps.findByTransferId(transferId);
+        List<SagaStep> steps = sagaSteps.listStepsOfTransfer(transferId);
         return new TransferWithSteps(
                 transfer,
                 SenderOnlyDetails.steps(steps, transfer.getSenderId(), userId),
@@ -442,7 +438,7 @@ public class SagaService
     @Override
     public Transfer confirmTransfer(UUID transferId, UUID senderId, String code) {
         Transfer transfer = transfers
-                .findById(transferId)
+                .find(transferId)
                 .filter(found -> senderId.equals(found.getSenderId()))
                 .orElseThrow(() -> new TransferNotFoundException(transferId));
         if (isExpired(transfer)) {
@@ -479,7 +475,7 @@ public class SagaService
         if (transfer.getStatus() != TransferStatus.BLOCKED) {
             return false;
         }
-        return openConfirmation(transfer, sagaSteps.findByTransferId(transfer.getId()))
+        return openConfirmation(transfer, sagaSteps.listStepsOfTransfer(transfer.getId()))
                 .isPastDeadline(clock.instant());
     }
 
@@ -490,6 +486,6 @@ public class SagaService
     }
 
     private Transfer requireTransfer(UUID transferId) {
-        return transfers.findById(transferId).orElseThrow(() -> new TransferNotFoundException(transferId));
+        return transfers.find(transferId).orElseThrow(() -> new TransferNotFoundException(transferId));
     }
 }

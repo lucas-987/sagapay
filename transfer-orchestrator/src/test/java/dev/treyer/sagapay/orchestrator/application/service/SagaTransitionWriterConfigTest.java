@@ -39,9 +39,9 @@ class SagaTransitionWriterConfigTest {
         SagaStepPort sagaSteps = mock(SagaStepPort.class);
         UUID transferId = UUID.randomUUID();
         UUID reservationId = UUID.randomUUID();
-        when(transfers.transitionWithReservation(
+        when(transfers.tryAdvanceToScreening(
                         transferId, TransferStatus.INITIATED, TransferStatus.SCREENING, reservationId, EXPIRES_AT))
-                .thenReturn(1);
+                .thenReturn(true);
         Transfer transfer = new Transfer(
                 transferId,
                 UUID.randomUUID(),
@@ -95,9 +95,9 @@ class SagaTransitionWriterConfigTest {
         when(screening.getCurrency()).thenReturn("EUR");
         when(screening.getStatus()).thenReturn(TransferStatus.SCREENING);
         when(screening.getReservationExpiresAt()).thenReturn(Instant.now().plusSeconds(3600));
-        when(transfers.findById(transferId)).thenReturn(Optional.of(screening));
-        when(transfers.transitionToBlocked(eq(transferId), eq(score), eq(reasons), any()))
-                .thenReturn(1);
+        when(transfers.find(transferId)).thenReturn(Optional.of(screening));
+        when(transfers.tryApplyFlagged(eq(transferId), eq(score), eq(reasons), any()))
+                .thenReturn(true);
 
         new ApplicationContextRunner()
                 .withBean(TransferPort.class, () -> transfers)

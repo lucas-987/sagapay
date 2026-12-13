@@ -12,8 +12,8 @@ import java.util.UUID;
 
 public interface TransferPort {
 
-    /** @return 0 when a transfer with this sender and idempotency key already exists. */
-    int insertIfAbsent(
+    /** @return false when a transfer with this sender and idempotency key already exists. */
+    boolean tryInitiate(
             UUID id,
             UUID idempotencyKey,
             UUID senderId,
@@ -24,27 +24,27 @@ public interface TransferPort {
             String currency,
             String note);
 
-    Optional<Transfer> findById(UUID id);
+    Optional<Transfer> find(UUID id);
 
-    Optional<Transfer> findBySenderIdAndIdempotencyKey(UUID senderId, UUID idempotencyKey);
+    Optional<Transfer> lookupByIdempotencyKey(UUID senderId, UUID idempotencyKey);
 
     /** At most {@code limit}, the longest in {@code status} first, then by id. */
-    List<Transfer> findByStatusAndUpdatedAtBefore(TransferStatus status, Instant cutoff, int limit);
+    List<Transfer> listStuck(TransferStatus status, Instant cutoff, int limit);
 
     /** FAILED transfers whose reservation is still to release, FAILED since before
      * {@code cutoff}: at most {@code limit}, in the same order. */
-    List<Transfer> findFailedWithPendingRelease(Instant cutoff, int limit);
+    List<Transfer> listReleasesPending(Instant cutoff, int limit);
 
     /** At most {@code limit} transfers in screening whose screening deadline is before {@code now},
      * the oldest deadline first, then by id. */
-    List<Transfer> findOverdueScreenings(Instant now, int limit);
+    List<Transfer> listOverdueScreenings(Instant now, int limit);
 
     /** At most {@code limit} blocked transfers whose confirmation deadline is before {@code now}, the
      * oldest deadline first, then by id. */
-    List<Transfer> findOverdueConfirmations(Instant now, int limit);
+    List<Transfer> listOverdueConfirmations(Instant now, int limit);
 
     /** Newest first, strictly after {@code (afterCreatedAt, afterId)} when given. */
-    List<Transfer> findPageForUser(
+    List<Transfer> listPageForUser(
             UUID userId,
             boolean includeSent,
             boolean includeReceived,
@@ -53,28 +53,31 @@ public interface TransferPort {
             UUID afterId,
             int maxRows);
 
-    /** The transition methods return 0 when the transfer is not in {@code fromStatus}. */
-    int transitionWithReservation(
+    /** The transition methods return false when the transfer is not in the status they leave. */
+    boolean tryAdvanceToScreening(
             UUID id,
             TransferStatus fromStatus,
             TransferStatus toStatus,
             UUID reservationId,
             Instant reservationExpiresAt);
 
-    int transitionStatus(UUID id, TransferStatus fromStatus, TransferStatus toStatus);
+    boolean tryAdvanceToPosted(UUID id, TransferStatus fromStatus, TransferStatus toStatus);
 
-    /** The three screening outcomes return 0 as well once the screening deadline is past at {@code now}. */
-    int transitionToCleared(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now);
+    /** The three screening outcomes return false as well once the screening deadline is past at {@code now}. */
+    boolean tryApplyCleared(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now);
 
-    int transitionToBlocked(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now);
+    boolean tryApplyFlagged(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now);
 
     /** A flagged transfer whose reservation leaves the sender no time to confirm. */
-    int transitionFlaggedToExpired(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now);
+    boolean tryExpireFlagged(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now);
 
     /** Only while the confirmation deadline is not past at {@code now}. */
-    int transitionBlockedToCleared(UUID id, Instant now);
+    boolean tryConfirm(UUID id, Instant now);
 
-    int transitionToFailed(UUID id, TransferStatus fromStatus, TransferStatus toStatus, FailureReason failureReason);
+    boolean tryAdvanceToFailed(UUID id, TransferStatus fromStatus, FailureReason failureReason);
 
-    void setReleasePending(UUID id, boolean pending);
+    void markReleasePending(UUID id);
+
+    /** Nothing is left to release: the ledger released the reservation, or refused to. */
+    void markReleaseSettled(UUID id);
 }

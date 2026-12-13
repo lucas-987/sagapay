@@ -25,7 +25,7 @@ class TransferPersistenceAdapter implements TransferPort {
     }
 
     @Override
-    public int insertIfAbsent(
+    public boolean tryInitiate(
             UUID id,
             UUID idempotencyKey,
             UUID senderId,
@@ -35,45 +35,53 @@ class TransferPersistenceAdapter implements TransferPort {
             BigDecimal amount,
             String currency,
             String note) {
-        return repository.insertIfAbsent(
-                id, idempotencyKey, senderId, senderAccountId, recipientId, recipientAccountId, amount, currency, note);
+        return isApplied(repository.insertIfAbsent(
+                id,
+                idempotencyKey,
+                senderId,
+                senderAccountId,
+                recipientId,
+                recipientAccountId,
+                amount,
+                currency,
+                note));
     }
 
     @Override
-    public Optional<Transfer> findById(UUID id) {
+    public Optional<Transfer> find(UUID id) {
         return repository.findById(id);
     }
 
     @Override
-    public Optional<Transfer> findBySenderIdAndIdempotencyKey(UUID senderId, UUID idempotencyKey) {
+    public Optional<Transfer> lookupByIdempotencyKey(UUID senderId, UUID idempotencyKey) {
         return repository.findBySenderIdAndIdempotencyKey(senderId, idempotencyKey);
     }
 
     @Override
-    public List<Transfer> findByStatusAndUpdatedAtBefore(TransferStatus status, Instant cutoff, int limit) {
+    public List<Transfer> listStuck(TransferStatus status, Instant cutoff, int limit) {
         return repository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAscIdAsc(
                 status, cutoff, PageRequest.ofSize(limit));
     }
 
     @Override
-    public List<Transfer> findFailedWithPendingRelease(Instant cutoff, int limit) {
+    public List<Transfer> listReleasesPending(Instant cutoff, int limit) {
         return repository.findFailedWithPendingRelease(cutoff, PageRequest.ofSize(limit));
     }
 
     @Override
-    public List<Transfer> findOverdueScreenings(Instant now, int limit) {
+    public List<Transfer> listOverdueScreenings(Instant now, int limit) {
         return repository.findOverdue(
                 TransferStatus.SCREENING.name(), now, limit, SagaStepName.SCREEN.name(), SagaStepOutcome.RETRY.name());
     }
 
     @Override
-    public List<Transfer> findOverdueConfirmations(Instant now, int limit) {
+    public List<Transfer> listOverdueConfirmations(Instant now, int limit) {
         return repository.findOverdue(
                 TransferStatus.BLOCKED.name(), now, limit, SagaStepName.CONFIRM.name(), SagaStepOutcome.RETRY.name());
     }
 
     @Override
-    public List<Transfer> findPageForUser(
+    public List<Transfer> listPageForUser(
             UUID userId,
             boolean includeSent,
             boolean includeReceived,
@@ -86,49 +94,59 @@ class TransferPersistenceAdapter implements TransferPort {
     }
 
     @Override
-    public int transitionWithReservation(
+    public boolean tryAdvanceToScreening(
             UUID id,
             TransferStatus fromStatus,
             TransferStatus toStatus,
             UUID reservationId,
             Instant reservationExpiresAt) {
-        return repository.transitionWithReservation(id, fromStatus, toStatus, reservationId, reservationExpiresAt);
+        return isApplied(
+                repository.transitionWithReservation(id, fromStatus, toStatus, reservationId, reservationExpiresAt));
     }
 
     @Override
-    public int transitionStatus(UUID id, TransferStatus fromStatus, TransferStatus toStatus) {
-        return repository.transitionStatus(id, fromStatus, toStatus);
+    public boolean tryAdvanceToPosted(UUID id, TransferStatus fromStatus, TransferStatus toStatus) {
+        return isApplied(repository.transitionStatus(id, fromStatus, toStatus));
     }
 
     @Override
-    public int transitionToCleared(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now) {
-        return repository.transitionToCleared(id, fraudScore, fraudReasons, now);
+    public boolean tryApplyCleared(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now) {
+        return isApplied(repository.transitionToCleared(id, fraudScore, fraudReasons, now));
     }
 
     @Override
-    public int transitionToBlocked(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now) {
-        return repository.transitionToBlocked(id, fraudScore, fraudReasons, now);
+    public boolean tryApplyFlagged(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now) {
+        return isApplied(repository.transitionToBlocked(id, fraudScore, fraudReasons, now));
     }
 
     @Override
-    public int transitionFlaggedToExpired(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now) {
-        return repository.transitionFlaggedToExpired(id, fraudScore, fraudReasons, now);
+    public boolean tryExpireFlagged(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now) {
+        return isApplied(repository.transitionFlaggedToExpired(id, fraudScore, fraudReasons, now));
     }
 
     @Override
-    public int transitionBlockedToCleared(UUID id, Instant now) {
-        return repository.transitionBlockedToCleared(
-                id, now, SagaStepName.CONFIRM.name(), SagaStepOutcome.RETRY.name());
+    public boolean tryConfirm(UUID id, Instant now) {
+        return isApplied(repository.transitionBlockedToCleared(
+                id, now, SagaStepName.CONFIRM.name(), SagaStepOutcome.RETRY.name()));
     }
 
     @Override
-    public int transitionToFailed(
-            UUID id, TransferStatus fromStatus, TransferStatus toStatus, FailureReason failureReason) {
-        return repository.transitionToFailed(id, fromStatus, toStatus, failureReason);
+    public boolean tryAdvanceToFailed(UUID id, TransferStatus fromStatus, FailureReason failureReason) {
+        return isApplied(repository.transitionToFailed(id, fromStatus, TransferStatus.FAILED, failureReason));
     }
 
     @Override
-    public void setReleasePending(UUID id, boolean pending) {
-        repository.setReleasePending(id, pending);
+    public void markReleasePending(UUID id) {
+        repository.setReleasePending(id, true);
+    }
+
+    @Override
+    public void markReleaseSettled(UUID id) {
+        repository.setReleasePending(id, false);
+    }
+
+    // A transition names its transfer by id, so it changes that row or none.
+    private static boolean isApplied(int changedRows) {
+        return changedRows == 1;
     }
 }

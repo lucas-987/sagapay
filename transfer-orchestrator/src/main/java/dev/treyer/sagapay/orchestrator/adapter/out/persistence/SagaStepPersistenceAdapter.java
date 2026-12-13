@@ -24,7 +24,7 @@ class SagaStepPersistenceAdapter implements SagaStepPort {
     }
 
     @Override
-    public List<SagaStep> findByTransferId(UUID transferId) {
+    public List<SagaStep> listStepsOfTransfer(UUID transferId) {
         return repository.findByTransferIdOrderByAtAscIdAsc(transferId).stream()
                 .map(mapper::sagaStepFromSagaStepEntity)
                 .toList();

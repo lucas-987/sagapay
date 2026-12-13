@@ -41,6 +41,10 @@
         <palantir-java-format.version>2.101.0</palantir-java-format.version>
         <jacoco.version>0.8.15</jacoco.version>
         <jacoco.minimum.line>0.00</jacoco.minimum.line>
+        <frontend-maven-plugin.version>2.0.2</frontend-maven-plugin.version>
+        <node.version>v26.15.0</node.version>
+        <!-- The package.json script verify runs on the contracts: `format` rewrites them instead. -->
+        <contracts.npm.script>format:check</contracts.npm.script>
         <openapi-generator.version>7.25.0</openapi-generator.version>
         <logstash-logback.version>8.0</logstash-logback.version>
         <openapi-request-validator.version>3.0.0</openapi-request-validator.version>
@@ -210,6 +214,51 @@
                         <goals>
                             <goal>check</goal>
                         </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <!--
+              Root only, since one npm project covers the contracts of every module. Bound to
+              verify so that the image builds, which stop at package, need no Node.
+            -->
+            <plugin>
+                <groupId>com.github.eirslett</groupId>
+                <artifactId>frontend-maven-plugin</artifactId>
+                <version>${frontend-maven-plugin.version}</version>
+                <inherited>false</inherited>
+                <configuration>
+                    <installDirectory>${project.build.directory}</installDirectory>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>install-node-and-npm</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>install-node-and-npm</goal>
+                        </goals>
+                        <configuration>
+                            <nodeVersion>${node.version}</nodeVersion>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>npm-ci</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>npm</goal>
+                        </goals>
+                        <configuration>
+                            <arguments>ci</arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>contracts-format</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>npm</goal>
+                        </goals>
+                        <configuration>
+                            <arguments>run ${contracts.npm.script}</arguments>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>

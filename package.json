@@ -1,0 +1,12 @@
+{
+  "name": "sagapay",
+  "private": true,
+  "scripts": {
+    "prettier:contracts": "prettier \"*/src/main/resources/{openapi,asyncapi}/*.yaml\"",
+    "format": "npm run prettier:contracts -- --write",
+    "format:check": "npm run prettier:contracts -- --check"
+  },
+  "devDependencies": {
+    "prettier": "3.10.2"
+  }
+}

@@ -45,6 +45,23 @@ interfaces from it, in `interfaceOnly` mode (no controller is generated):
 
 - `ledger-accounts-service/src/main/resources/openapi/ledger-accounts-service.openapi.yaml`
 - `transfer-orchestrator/src/main/resources/openapi/transfer-service.openapi.yaml`
+- `transfer-orchestrator/src/main/resources/openapi/activity-stream.openapi.yaml`, whose models
+  alone are generated
+
+The `contracts` module also holds `events.asyncapi.yaml`, the AsyncAPI document of the Kafka
+events.
+
+### Formatting the contracts
+
+Prettier formats the OpenAPI and AsyncAPI documents (`.prettierrc.json`). `./mvnw verify` fails
+on a document Prettier would change and names it. To rewrite them:
+
+```bash
+./mvnw -N verify -Dcontracts.npm.script=format
+```
+
+The build downloads its own Node and npm into `target/`, so neither has to be installed. Prettier
+does not turn a long quoted or plain description into a `>-` block: write it as one.
 
 ### Regenerating the contracts
 

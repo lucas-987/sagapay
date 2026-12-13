@@ -49,6 +49,10 @@ record Layer(List<String> segments) {
         return segments.get(2);
     }
 
+    boolean isOutbox() {
+        return segments.equals(List.of("adapter", "out", "outbox"));
+    }
+
     boolean isOutboundAdapter() {
         return startsWith("adapter", "out") && segments.size() == 4;
     }

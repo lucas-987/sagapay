@@ -41,3 +41,46 @@ interface LoadAccountPort {
 interface ReserveWidgetPort {
     void reserve(String id);
 }
+
+interface HasAccountPort {
+    boolean hasAccount(String id);
+}
+
+interface RequireAccountPort {
+    void require(String id);
+}
+
+interface RegisterMoneyPort {
+    void register(String id);
+
+    void register(int amount);
+}
+
+interface ExpireMoneyPort {
+    void expire(String id);
+
+    default void expire() {
+        expire("");
+    }
+
+    static void register() {}
+}
+
+interface AccountHoldingPort {
+    void register(String id);
+}
+
+interface RegisterPostingPort extends AccountHoldingPort {}
+
+interface RegisterAccountPort extends AccountHoldingPort {
+    @Override
+    void register(String id);
+}
+
+interface ExpireAccountPort extends AccountHoldingPort {
+    void expire(String id);
+}
+
+interface FundsStorePort {
+    String owner();
+}

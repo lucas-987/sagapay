@@ -44,11 +44,11 @@ final class TypeNames {
             breaches.add("starts with no business term");
         } else if (layer.isInboundPort() && type.isInterface()) {
             breaches.addAll(inboundPortBreaches(type));
-        } else if (layer.isOutboundPort() && type.isInterface()) {
+        } else if (layer.isOutboundPort() && isOutboundPort(type)) {
             outboundPortBreach(type).ifPresent(breaches::add);
         }
         if (!type.isInterface()
-                && implementsPortOf(type, ".application.port.in")
+                && interfacesOf(type, ".application.port.in").findAny().isPresent()
                 && !type.getSimpleName().endsWith("Service")) {
             breaches.add("is not named <Subject>Service");
         }
@@ -104,7 +104,7 @@ final class TypeNames {
         String name = port.getSimpleName();
         if (name.endsWith(PORT)) {
             String stem = name.substring(0, name.length() - PORT.length());
-            if (namesASubjectAndItsRole(stem) || declaresOneOperation(port) && namesAnOperation(stem)) {
+            if (namesASubjectAndItsRole(stem) || offersOneOperation(port) && namesAnOperation(stem)) {
                 return Optional.empty();
             }
         }
@@ -134,6 +134,16 @@ final class TypeNames {
         return port.getMethods().stream().filter(TypeNames::isAbstract).count() == 1;
     }
 
+    // An inherited operation is offered too, and one declared again is still a single one.
+    private static boolean offersOneOperation(JavaClass port) {
+        return port.getAllMethods().stream()
+                        .filter(TypeNames::isAbstract)
+                        .map(method -> List.of(method.getName(), method.getRawParameterTypes()))
+                        .distinct()
+                        .count()
+                == 1;
+    }
+
     private static boolean isAbstract(JavaMethod method) {
         return method.getModifiers().contains(JavaModifier.ABSTRACT);
     }
@@ -159,8 +169,11 @@ final class TypeNames {
                 breaches.add("is not named <Subject>" + capitalize(layer.channel()) + "Adapter");
             }
         }
-        if (hasMethodAnnotatedWith(type, SCHEDULED) && !isNamedInChannel(name, layer, "Job", "scheduler")) {
-            breaches.add("is not a <Subject><Action>Job of adapter.in.scheduler");
+        // The outbox relay calls no use case, so its job stands beside the table it reads.
+        if (hasMethodAnnotatedWith(type, SCHEDULED)
+                && !isNamedInChannel(name, layer, "Job", "scheduler")
+                && !(layer.isOutbox() && name.endsWith("Job"))) {
+            breaches.add("is not a <Subject><Action>Job of adapter.in.scheduler or adapter.out.outbox");
         }
         if (hasMethodAnnotatedWith(type, KAFKA_LISTENER) && !isNamedInChannel(name, layer, "Listener", "kafka")) {
             breaches.add("is not a <Subject>Listener of adapter.in.kafka");
@@ -172,7 +185,8 @@ final class TypeNames {
     }
 
     private static List<String> outboundAdapterBreaches(JavaClass type, Layer layer) {
-        boolean implementsOutboundPort = !type.isInterface() && implementsPortOf(type, ".application.port.out");
+        boolean implementsOutboundPort = !type.isInterface()
+                && interfacesOf(type, ".application.port.out").anyMatch(TypeNames::isOutboundPort);
         boolean springData = type.isAssignableTo(SPRING_DATA_REPOSITORY);
         if (!implementsOutboundPort && !springData) {
             return List.of();
@@ -187,9 +201,14 @@ final class TypeNames {
         return type.getSimpleName().endsWith(suffix) ? List.of() : List.of("is not named <Subject>" + suffix);
     }
 
-    private static boolean implementsPortOf(JavaClass type, String portPackage) {
+    private static Stream<JavaClass> interfacesOf(JavaClass type, String portPackage) {
         return type.getAllRawInterfaces().stream()
-                .anyMatch(port -> port.getPackageName().endsWith(portPackage));
+                .filter(port -> port.getPackageName().endsWith(portPackage));
+    }
+
+    // No adapter can implement a sealed outbound interface: it is the data a port carries.
+    private static boolean isOutboundPort(JavaClass type) {
+        return type.isInterface() && !type.reflect().isSealed();
     }
 
     private static boolean hasMethodAnnotatedWith(JavaClass type, String annotation) {

@@ -40,6 +40,8 @@ class NamingRulesTest {
     private static final String UNNAMED_CONVERSION = ": converts without naming its source";
     private static final String WRONG_SOURCE = ": does not name its source";
     private static final String DERIVED_QUERY = ": names a derived query or a lock";
+    private static final String NOT_A_JOB =
+            ": is not a <Subject><Action>Job of adapter.in.scheduler or adapter.out.outbox";
     private static final String NOT_A_PORT_NAME =
             ": is not named <Subject><Role>Port, nor <Verb><Subject>Port with a single operation";
 
@@ -98,6 +100,9 @@ class NamingRulesTest {
                 passes("application.port.in.PostPostingUseCase"),
                 passes("application.port.in.GetAccountQuery"),
                 breaks(
+                        "application.port.in.MoneyReserver",
+                        "application.port.in.MoneyReserver: is not named <Subject>Service"),
+                breaks(
                         "application.port.in.ReserveAccountUseCase",
                         "application.port.in.ReserveAccountUseCase: does not declare exactly one method"),
                 breaks(
@@ -147,6 +152,13 @@ class NamingRulesTest {
                 breaksAsAPortName("ReserveAccountFundsPort"),
                 breaksAsAPortName("LoadAccountPort"),
                 breaksAsAPortName("ReserveWidgetPort"),
+                breaksAsAPortName("HasAccountPort"),
+                breaksAsAPortName("RequireAccountPort"),
+                passes("application.port.out.RegisterPostingPort"),
+                passes("application.port.out.RegisterAccountPort"),
+                breaksAsAPortName("ExpireAccountPort"),
+                breaksAsAPortName("RegisterMoneyPort"),
+                passes("application.port.out.ExpireMoneyPort"),
                 passes("application.service.AccountService"),
                 passes("application.service.ReservationSettings"),
                 breaks(
@@ -178,13 +190,11 @@ class NamingRulesTest {
                         "adapter.in.grpc.AccountRpcService",
                         "adapter.in.grpc.AccountRpcService: is not named <Subject>GrpcAdapter"),
                 passes("adapter.in.scheduler.AccountExpiryJob"),
-                breaks(
-                        "adapter.in.scheduler.AccountExpiry",
-                        "adapter.in.scheduler.AccountExpiry: is not a <Subject><Action>Job of adapter.in.scheduler"),
+                breaks("adapter.in.scheduler.AccountExpiry", "adapter.in.scheduler.AccountExpiry" + NOT_A_JOB),
                 breaks(
                         "adapter.in.scheduler.AccountSweeper",
                         "adapter.in.scheduler.AccountSweeper: holds the blacklisted word Sweeper",
-                        "adapter.in.scheduler.AccountSweeper: is not a <Subject><Action>Job of adapter.in.scheduler"),
+                        "adapter.in.scheduler.AccountSweeper" + NOT_A_JOB),
                 passes("adapter.in.kafka.AccountListener"),
                 breaks(
                         "adapter.in.kafka.AccountConsumer",
@@ -213,8 +223,7 @@ class NamingRulesTest {
                         "adapter.out.persistence.StrayController: serves requests outside adapter.in.<channel>"),
                 breaks(
                         "adapter.out.persistence.AccountCleanupJob",
-                        "adapter.out.persistence.AccountCleanupJob:"
-                                + " is not a <Subject><Action>Job of adapter.in.scheduler"),
+                        "adapter.out.persistence.AccountCleanupJob" + NOT_A_JOB),
                 breaks(
                         "adapter.out.persistence.StrayListener",
                         "adapter.out.persistence.StrayListener: is not a <Subject>Listener of adapter.in.kafka"),
@@ -268,10 +277,24 @@ class NamingRulesTest {
                 breaks(
                         "adapter.in.UnchanneledController",
                         "adapter.in.UnchanneledController: serves requests outside adapter.in.<channel>"),
+                breaks("adapter.in.kafka.AccountExpiryJob", "adapter.in.kafka.AccountExpiryJob" + NOT_A_JOB),
+                passes("adapter.out.outbox.AccountRelayJob"),
+                breaks("adapter.out.outbox.AccountRelay", "adapter.out.outbox.AccountRelay" + NOT_A_JOB),
+                passes("application.port.out.OutgoingAccountEvent"),
+                passes("application.port.out.AccountClosure"),
                 breaks(
-                        "adapter.in.kafka.AccountExpiryJob",
-                        "adapter.in.kafka.AccountExpiryJob:"
-                                + " is not a <Subject><Action>Job of adapter.in.scheduler"));
+                        "application.port.out.OutgoingPostingEvent",
+                        "application.port.out.OutgoingPostingEvent.amount()" + NO_VERB,
+                        "application.port.out.OutgoingPostingEvent.currency(String)" + NO_VERB,
+                        "application.port.out.OutgoingPostingEvent.postedAt()" + NO_VERB),
+                breaks(
+                        "application.port.out.OutgoingFundsEvent",
+                        "application.port.out.OutgoingFundsEvent.owner()" + NO_VERB),
+                breaks("domain.AccountOutcome", "domain.AccountOutcome.owner()" + NO_VERB),
+                breaks("application.port.out.FundsStorePort", "application.port.out.FundsStorePort.owner()" + NO_VERB),
+                breaks(
+                        "application.port.out.OutgoingMoneyEvent",
+                        "application.port.out.OutgoingMoneyEvent.owner()" + NO_VERB));
     }
 
     private static Arguments passes(String fixture) {

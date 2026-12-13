@@ -35,3 +35,12 @@ interface ExpireAccountUseCase {}
 interface AccountReader {
     String getAccount();
 }
+
+sealed interface ReserveMoneyUseCase permits MoneyReserver {
+    void reserveMoney();
+}
+
+final class MoneyReserver implements ReserveMoneyUseCase {
+    @Override
+    public void reserveMoney() {}
+}

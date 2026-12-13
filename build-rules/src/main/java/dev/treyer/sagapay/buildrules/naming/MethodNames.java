@@ -6,6 +6,7 @@ import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.domain.JavaType;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -26,7 +27,7 @@ final class MethodNames {
     }
 
     List<String> breaches(JavaMethod method, Layer layer) {
-        if (isNamedByTheCompilerOrBySupertype(method)) {
+        if (isNamedByTheCompilerOrBySupertype(method) || isComponentOfSealedData(method, layer)) {
             return List.of();
         }
         List<String> breaches = new ArrayList<>(Blacklist.breaches(method.getName(), layer));
@@ -71,6 +72,25 @@ final class MethodNames {
             return true;
         }
         return !isStatic && !method.getModifiers().contains(JavaModifier.PRIVATE) && isOverride(method);
+    }
+
+    // A record keeps its component names, and so does the sealed type that declares them for all.
+    private static boolean isComponentOfSealedData(JavaMethod method, Layer layer) {
+        if (!layer.isOutboundPort()
+                || !method.getModifiers().contains(JavaModifier.ABSTRACT)
+                || !method.getRawParameterTypes().isEmpty()) {
+            return false;
+        }
+        Class<?> owner = method.getOwner().reflect();
+        return owner.isSealed()
+                && Arrays.stream(owner.getPermittedSubclasses())
+                        .allMatch(permitted -> isRecordWith(permitted, method.getName()));
+    }
+
+    private static boolean isRecordWith(Class<?> type, String component) {
+        return type.isRecord()
+                && Arrays.stream(type.getRecordComponents())
+                        .anyMatch(held -> held.getName().equals(component));
     }
 
     private static boolean isOverride(JavaMethod method) {

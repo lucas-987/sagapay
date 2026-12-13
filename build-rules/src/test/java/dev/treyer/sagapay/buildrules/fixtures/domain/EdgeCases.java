@@ -12,6 +12,8 @@ enum AccountKind {
     static AccountKind widen() {
         return CURRENT;
     }
+
+    void narrow() {}
 }
 
 class AccountRouting {

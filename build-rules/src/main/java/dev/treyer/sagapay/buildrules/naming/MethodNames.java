@@ -89,9 +89,8 @@ final class MethodNames {
                 .filter(other -> other.getModifiers().contains(JavaModifier.BRIDGE)
                         && other.getName().equals(method.getName()))
                 .flatMap(bridge -> bridge.getMethodCallsFromSelf().stream())
-                .anyMatch(call -> call.getTargetOwner().equals(method.getOwner())
-                        && hasSignatureOf(
-                                method, call.getName(), call.getTarget().getRawParameterTypes()));
+                .anyMatch(call ->
+                        hasSignatureOf(method, call.getName(), call.getTarget().getRawParameterTypes()));
     }
 
     private static boolean hasSignatureOf(JavaMethod method, String name, List<JavaClass> parameterTypes) {

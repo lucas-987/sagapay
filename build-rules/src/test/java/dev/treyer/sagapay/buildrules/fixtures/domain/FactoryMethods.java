@@ -8,6 +8,12 @@ class AccountOf {
     }
 }
 
+class AccountHiddenFactory {
+    private static AccountHiddenFactory of(String owner) {
+        return null;
+    }
+}
+
 class AccountOfOwner {
     static AccountOfOwner ofOwner(String owner) {
         return null;

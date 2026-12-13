@@ -239,7 +239,15 @@ class NamingRulesTest {
                 passes("application.port.out.AccountDraft"),
                 breaks("domain.Accounting", "domain.Accounting" + NO_TERM),
                 breaks("domain.AccountFailure", "domain.AccountFailure" + NOT_AN_EXCEPTION_NAME),
-                breaks("domain.AccountKind", "domain.AccountKind.widen()" + NOT_A_FACTORY_NAME),
+                breaks(
+                        "domain.AccountKind",
+                        "domain.AccountKind.widen()" + NOT_A_FACTORY_NAME,
+                        "domain.AccountKind.narrow()" + NO_VERB),
+                breaks("domain.AccountHiddenFactory", "domain.AccountHiddenFactory.of(String)" + NOT_A_FACTORY_NAME),
+                breaks(
+                        "application.service.PostingStorageService",
+                        "application.service.PostingStorageService:"
+                                + " implements an outbound port outside adapter.out.<role>.<technology>"),
                 breaks("domain.AccountRunnable", "domain.AccountRunnable.run(String)" + NO_VERB),
                 breaks(
                         "domain.AccountWrappers",

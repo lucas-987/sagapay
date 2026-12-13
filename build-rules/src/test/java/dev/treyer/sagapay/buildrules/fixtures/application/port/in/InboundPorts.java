@@ -44,3 +44,7 @@ final class MoneyReserver implements ReserveMoneyUseCase {
     @Override
     public void reserveMoney() {}
 }
+
+interface SaveAccountUseCase {
+    void saveAccount();
+}

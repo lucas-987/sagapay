@@ -24,6 +24,7 @@ class VocabularyTest {
             "readingVerbs", "[get]",
             "predicateVerbs", "[is]",
             "refusingVerbs", "[require]",
+            "outboundPortVerbs", "[save]",
             "staticFactories", "[newInstance, 'from*']",
             "selfConversions", "[toString]");
 
@@ -61,6 +62,7 @@ class VocabularyTest {
                         List.of("get"),
                         List.of("is"),
                         List.of("require"),
+                        List.of("save"),
                         List.of("newInstance", "from*"),
                         List.of("toString")));
     }
@@ -76,6 +78,7 @@ class VocabularyTest {
                         List.of("get"),
                         List.of("is"),
                         List.of("require"),
+                        List.of("save"),
                         List.of("newInstance", "from*"),
                         List.of("toString")));
     }
@@ -145,6 +148,7 @@ class VocabularyTest {
             no reading verb         | readingVerbs    | []          | camelCase
             no predicate verb       | predicateVerbs  | []          | camelCase
             no refusing verb        | refusingVerbs   | []          | camelCase
+            no outbound port verb   | outboundPortVerbs | []        | camelCase
             no static factory       | staticFactories | []          | camelCase
             a star inside a factory | staticFactories | ['fr*om']   | camelCase
             no self-conversion      | selfConversions | []          | camelCase

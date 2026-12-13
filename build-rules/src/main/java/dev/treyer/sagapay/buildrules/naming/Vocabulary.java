@@ -17,6 +17,7 @@ import java.util.stream.Stream;
  * The words the names of one module are judged against, read from the naming-vocabulary.yaml
  * files the contract checks read too.
  *
+ * @param outboundPortVerbs verbs open to the methods of an outbound port, and to nothing else
  * @param staticFactories names a static factory may carry, a trailing {@code *} marking a prefix
  * @param selfConversions names a method may carry to convert its own object
  */
@@ -26,6 +27,7 @@ public record Vocabulary(
         List<String> readingVerbs,
         List<String> predicateVerbs,
         List<String> refusingVerbs,
+        List<String> outboundPortVerbs,
         List<String> staticFactories,
         List<String> selfConversions) {
 
@@ -43,6 +45,7 @@ public record Vocabulary(
                 shared.readingVerbs,
                 shared.predicateVerbs,
                 shared.refusingVerbs,
+                shared.outboundPortVerbs,
                 shared.staticFactories,
                 shared.selfConversions);
     }
@@ -56,6 +59,7 @@ public record Vocabulary(
                 common.words("readingVerbs", Casing.CAMEL),
                 common.words("predicateVerbs", Casing.CAMEL),
                 common.words("refusingVerbs", Casing.CAMEL),
+                common.words("outboundPortVerbs", Casing.CAMEL),
                 common.words("staticFactories", Casing.CAMEL_OR_PREFIX),
                 common.words("selfConversions", Casing.CAMEL));
     }

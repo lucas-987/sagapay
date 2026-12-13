@@ -24,6 +24,9 @@ class AccountPostgresAdapter implements AccountStorePort {
     public void register(String id) {}
 
     @Override
+    public void save(String id) {}
+
+    @Override
     public int computeHeldAmount(String id) {
         return 0;
     }

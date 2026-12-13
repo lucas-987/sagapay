@@ -207,7 +207,7 @@ final class TypeNames {
     }
 
     // No adapter can implement a sealed outbound interface: it is the data a port carries.
-    private static boolean isOutboundPort(JavaClass type) {
+    static boolean isOutboundPort(JavaClass type) {
         return type.isInterface() && !type.reflect().isSealed();
     }
 

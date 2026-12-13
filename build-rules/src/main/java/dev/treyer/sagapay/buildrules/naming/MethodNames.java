@@ -49,7 +49,7 @@ final class MethodNames {
         } else if (createsItsOwnType(method) && !hasFactoryName(method)) {
             breaches.add("creates its own type without a factory name");
         } else if (layer.isCore() && !method.getModifiers().contains(JavaModifier.PRIVATE)) {
-            verbBreach(words).ifPresent(breaches::add);
+            verbBreach(method, words, layer).ifPresent(breaches::add);
         }
         return breaches;
     }
@@ -222,7 +222,7 @@ final class MethodNames {
         return named ? Optional.empty() : Optional.of("does not name its source");
     }
 
-    private Optional<String> verbBreach(List<String> words) {
+    private Optional<String> verbBreach(JavaMethod method, List<String> words, Layer layer) {
         String verb = words.getFirst();
         if (verb.equals("try")) {
             boolean commands = words.stream()
@@ -234,7 +234,13 @@ final class MethodNames {
         boolean known = vocabulary.commandVerbs().contains(verb)
                 || vocabulary.readingVerbs().contains(verb)
                 || vocabulary.predicateVerbs().contains(verb)
-                || vocabulary.refusingVerbs().contains(verb);
+                || vocabulary.refusingVerbs().contains(verb)
+                || isOutboundPortOperation(method, layer)
+                        && vocabulary.outboundPortVerbs().contains(verb);
         return known ? Optional.empty() : Optional.of("starts with no verb of its service");
+    }
+
+    private static boolean isOutboundPortOperation(JavaMethod method, Layer layer) {
+        return layer.isOutboundPort() && TypeNames.isOutboundPort(method.getOwner());
     }
 }

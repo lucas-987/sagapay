@@ -26,3 +26,8 @@ interface PostingStorePort {
 }
 
 interface PostingStore {}
+
+// Data a port carries, not a port: the verbs of the outbound ports are not open to it.
+record AccountSnapshot(String owner) {
+    void save() {}
+}

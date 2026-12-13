@@ -26,6 +26,7 @@ class NamingRulesTest {
             List.of("get", "find", "list", "lookup", "compute"),
             List.of("is", "has", "can", "should", "try"),
             List.of("require"),
+            List.of("save"),
             List.of("newInstance", "from*"),
             List.of("toString", "toPlainString", "toSettings"));
 
@@ -131,7 +132,6 @@ class NamingRulesTest {
                         "application.port.out.PostingStorePort.findById(String)" + DERIVED_QUERY,
                         "application.port.out.PostingStorePort.findForUpdate(String)" + DERIVED_QUERY,
                         "application.port.out.PostingStorePort.listByOwnerAndStatus(String)" + DERIVED_QUERY,
-                        "application.port.out.PostingStorePort.save(String)" + NO_VERB,
                         "application.port.out.PostingStorePort.insertPosting(String)" + NO_VERB,
                         "application.port.out.PostingStorePort.getByOwner(String)" + DERIVED_QUERY,
                         "application.port.out.PostingStorePort.readByOwner(String)" + DERIVED_QUERY,
@@ -142,6 +142,11 @@ class NamingRulesTest {
                         "application.port.out.PostingStorePort.countByOwner(String)" + NO_VERB,
                         "application.port.out.PostingStorePort.existsByOwner(String)" + DERIVED_QUERY,
                         "application.port.out.PostingStorePort.existsByOwner(String)" + NO_VERB),
+                breaks("application.port.out.AccountSnapshot", "application.port.out.AccountSnapshot.save()" + NO_VERB),
+                breaks(
+                        "application.port.in.SaveAccountUseCase",
+                        "application.port.in.SaveAccountUseCase: starts with no command verb of its service",
+                        "application.port.in.SaveAccountUseCase.saveAccount()" + NO_VERB),
                 breaks("application.port.out.PostingStore", "application.port.out.PostingStore" + NOT_A_PORT_NAME),
                 passes("application.port.out.FundsReservationPort"),
                 passes("application.port.out.ReserveFundsPort"),

@@ -13,5 +13,7 @@ public interface AccountStorePort {
 
     void register(String id);
 
+    void save(String id);
+
     int computeHeldAmount(String id);
 }

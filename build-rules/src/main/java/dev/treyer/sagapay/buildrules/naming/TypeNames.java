@@ -74,7 +74,7 @@ final class TypeNames {
                 .max(Comparator.comparingInt(String::length));
     }
 
-    private static String pluralOf(String term) {
+    static String pluralOf(String term) {
         return term.matches(".*[^aeiou]y") ? term.substring(0, term.length() - 1) + "ies" : term + "s";
     }
 
@@ -235,7 +235,7 @@ final class TypeNames {
         return Character.toUpperCase(word.charAt(0)) + word.substring(1);
     }
 
-    private static String decapitalize(String word) {
+    static String decapitalize(String word) {
         return Character.toLowerCase(word.charAt(0)) + word.substring(1);
     }
 }

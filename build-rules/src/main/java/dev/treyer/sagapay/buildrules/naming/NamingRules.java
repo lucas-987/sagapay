@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.buildrules.naming;
 
 import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaField;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.lang.ArchCondition;
@@ -14,7 +15,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
 /**
  * The naming rules of the backend, shared by every module's architecture test. A violation names
- * the class or method below the base package, and the rule it breaks.
+ * the class, method or field below the base package, and the rule it breaks.
  */
 public final class NamingRules {
 
@@ -29,12 +30,14 @@ public final class NamingRules {
         private final String basePackage;
         private final TypeNames typeNames;
         private final MethodNames methodNames;
+        private final FieldNames fieldNames;
 
         FollowTheVocabulary(String basePackage, Vocabulary vocabulary) {
             super("be named after the domain's vocabulary");
             this.basePackage = basePackage;
             this.typeNames = new TypeNames(vocabulary);
             this.methodNames = new MethodNames(vocabulary);
+            this.fieldNames = new FieldNames(basePackage);
         }
 
         @Override
@@ -45,6 +48,11 @@ public final class NamingRules {
             }
             String name = type.getName().substring(basePackage.length() + 1).replace('$', '.');
             typeNames.breaches(type, layer).forEach(breach -> report(events, type, name, breach));
+            for (JavaField field : type.getFields()) {
+                fieldNames
+                        .breach(field)
+                        .ifPresent(breach -> report(events, type, name + "." + field.getName(), breach));
+            }
             for (JavaMethod method : type.getMethods()) {
                 String parameters = method.getRawParameterTypes().stream()
                         .map(JavaClass::getSimpleName)

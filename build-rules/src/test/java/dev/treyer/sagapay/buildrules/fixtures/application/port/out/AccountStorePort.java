@@ -5,6 +5,8 @@ import java.util.Optional;
 public interface AccountStorePort {
     record Held(String owner) {}
 
+    interface Receipt {}
+
     Optional<String> find(String id);
 
     Optional<String> lookupByOwner(String owner);

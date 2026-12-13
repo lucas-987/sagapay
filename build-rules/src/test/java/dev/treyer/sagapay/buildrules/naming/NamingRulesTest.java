@@ -43,6 +43,7 @@ class NamingRulesTest {
     private static final String DERIVED_QUERY = ": names a derived query or a lock";
     private static final String NOT_A_JOB =
             ": is not a <Subject><Action>Job of adapter.in.scheduler or adapter.out.outbox";
+    private static final String NOT_ITS_PORT = ": is not named, in the singular or plural, after its port: ";
     private static final String NOT_A_PORT_NAME =
             ": is not named <Subject><Role>Port, nor <Verb><Subject>Port with a single operation";
 
@@ -166,6 +167,17 @@ class NamingRulesTest {
                 passes("application.port.out.ExpireMoneyPort"),
                 passes("application.service.AccountService"),
                 passes("application.service.ReservationSettings"),
+                passes("application.service.AccountFieldsAfterPorts"),
+                passes("application.service.AccountFieldsOfOtherTypes"),
+                passes("application.service.AccountCaptures"),
+                breaks(
+                        "application.service.AccountFieldsNamedFreely",
+                        "application.service.AccountFieldsNamedFreely.accounts" + NOT_ITS_PORT + "accountStore",
+                        "application.service.AccountFieldsNamedFreely.accountStorePort" + NOT_ITS_PORT + "accountStore",
+                        "application.service.AccountFieldsNamedFreely.history" + NOT_ITS_PORT + "accountHistory"),
+                breaks(
+                        "application.service.AccountHoldings",
+                        "application.service.AccountHoldings.store" + NOT_ITS_PORT + "accountStore"),
                 breaks(
                         "application.service.FundsReserver",
                         "application.service.FundsReserver: is not named <Subject>Service"),

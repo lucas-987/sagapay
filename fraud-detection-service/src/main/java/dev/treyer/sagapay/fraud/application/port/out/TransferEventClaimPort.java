@@ -4,6 +4,6 @@ import java.util.UUID;
 
 public interface TransferEventClaimPort {
 
-    /** @return false when this consumer had already recorded the event. */
-    boolean tryRecord(UUID eventId, String consumer);
+    /** @return false when this consumer had already processed the event. */
+    boolean tryMarkProcessed(UUID eventId, String consumer);
 }

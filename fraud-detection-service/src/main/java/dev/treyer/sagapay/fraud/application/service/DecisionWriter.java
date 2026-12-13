@@ -39,7 +39,7 @@ class DecisionWriter {
     /** @return false when the event was already handled, in which case nothing is written. */
     @Transactional
     boolean tryRecord(TransferWithReservedFunds transfer, SenderActivity activity, FraudAssessment assessment) {
-        if (!claims.tryRecord(transfer.eventId(), CONSUMER)) {
+        if (!claims.tryMarkProcessed(transfer.eventId(), CONSUMER)) {
             return false;
         }
         if (assessment.decision() == FraudDecision.FLAGGED) {

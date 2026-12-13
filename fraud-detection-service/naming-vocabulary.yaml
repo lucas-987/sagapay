@@ -1,2 +1,2 @@
 terms: [Fraud, Assessment, Rule, Score, Case, Sender, Recipient, Transfer]
-commandVerbs: [evaluate, record, initiate, enqueue]
+commandVerbs: [evaluate, record, initiate, enqueue, mark]

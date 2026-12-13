@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.buildrules.fixtures.application.service;
 
 import dev.treyer.sagapay.buildrules.fixtures.application.port.in.ReserveFundsUseCase;
+import dev.treyer.sagapay.buildrules.fixtures.application.port.out.AccountDraft;
 import dev.treyer.sagapay.buildrules.fixtures.application.port.out.AccountHistoryPort;
 import dev.treyer.sagapay.buildrules.fixtures.application.port.out.AccountStorePort;
 import dev.treyer.sagapay.buildrules.fixtures.application.port.out.OutgoingAccountEvent;
@@ -18,6 +19,7 @@ class AccountFieldsAfterPorts {
 class AccountFieldsOfOtherTypes {
     ReserveFundsUseCase accounts;
     OutgoingAccountEvent closed;
+    AccountDraft pending;
     AccountStorePort.Held owner;
     List<AccountStorePort> stores;
     AccountStorePort.Receipt receipt;

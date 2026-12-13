@@ -27,7 +27,17 @@ interface PostingStorePort {
 
 interface PostingStore {}
 
-// Data a port carries, not a port: the verbs of the outbound ports are not open to it.
+// Data a port carries, not a port: the verbs of the outbound ports are not open to it, whether a
+// record or the sealed type of several.
+sealed interface AccountChange {
+    void save();
+
+    record AccountRenaming() implements AccountChange {
+        @Override
+        public void save() {}
+    }
+}
+
 record AccountSnapshot(String owner) {
     void save() {}
 }

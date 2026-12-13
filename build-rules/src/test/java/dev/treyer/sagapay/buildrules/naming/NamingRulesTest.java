@@ -143,6 +143,7 @@ class NamingRulesTest {
                         "application.port.out.PostingStorePort.countByOwner(String)" + NO_VERB,
                         "application.port.out.PostingStorePort.existsByOwner(String)" + DERIVED_QUERY,
                         "application.port.out.PostingStorePort.existsByOwner(String)" + NO_VERB),
+                breaks("application.port.out.AccountChange", "application.port.out.AccountChange.save()" + NO_VERB),
                 breaks("application.port.out.AccountSnapshot", "application.port.out.AccountSnapshot.save()" + NO_VERB),
                 breaks(
                         "application.port.in.SaveAccountUseCase",
@@ -170,6 +171,9 @@ class NamingRulesTest {
                 passes("application.service.AccountFieldsAfterPorts"),
                 passes("application.service.AccountFieldsOfOtherTypes"),
                 passes("application.service.AccountCaptures"),
+                breaks(
+                        "adapter.in.rest.AccountHolder",
+                        "adapter.in.rest.AccountHolder.accounts" + NOT_ITS_PORT + "accountStore"),
                 breaks(
                         "application.service.AccountFieldsNamedFreely",
                         "application.service.AccountFieldsNamedFreely.accounts" + NOT_ITS_PORT + "accountStore",

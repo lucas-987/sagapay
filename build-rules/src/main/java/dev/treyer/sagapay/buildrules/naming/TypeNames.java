@@ -1,0 +1,189 @@
+package dev.treyer.sagapay.buildrules.naming;
+
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaMethod;
+import com.tngtech.archunit.core.domain.JavaModifier;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.Stream;
+
+/** The patterns a type's name follows, by package and by what the type is. */
+final class TypeNames {
+
+    private static final String EXCEPTION = "Exception";
+    private static final String SPRING_DATA_REPOSITORY = "org.springframework.data.repository.Repository";
+    private static final String JPA_REPOSITORY = "org.springframework.data.jpa.repository.JpaRepository";
+    private static final List<String> REQUEST_ADAPTERS = List.of(
+            "org.springframework.web.bind.annotation.RestController",
+            "org.springframework.grpc.server.service.GrpcService");
+    private static final String SCHEDULED = "org.springframework.scheduling.annotation.Scheduled";
+    private static final String KAFKA_LISTENER = "org.springframework.kafka.annotation.KafkaListener";
+    private static final String CONFIGURATION = "org.springframework.context.annotation.Configuration";
+    private static final String CONFIGURATION_PROPERTIES =
+            "org.springframework.boot.context.properties.ConfigurationProperties";
+
+    private final Vocabulary vocabulary;
+
+    TypeNames(Vocabulary vocabulary) {
+        this.vocabulary = vocabulary;
+    }
+
+    /** A nested type is read with its enclosing one, so the patterns judge top-level types only. */
+    List<String> breaches(JavaClass type, Layer layer) {
+        List<String> breaches = new ArrayList<>(Blacklist.breaches(type.getSimpleName(), layer));
+        if (type.getEnclosingClass().isPresent()) {
+            return breaches;
+        }
+        if (layer.isCore() && type.isAssignableTo(Throwable.class)) {
+            exceptionBreach(type.getSimpleName()).ifPresent(breaches::add);
+        } else if (layer.isDomain() && termStarting(type.getSimpleName()).isEmpty()) {
+            breaches.add("starts with no business term");
+        } else if (layer.isInboundPort() && type.isInterface()) {
+            breaches.addAll(inboundPortBreaches(type));
+        } else if (layer.isOutboundPort() && type.isInterface()) {
+            if (!type.getSimpleName().endsWith("Port")) {
+                breaches.add("is not named ...Port");
+            }
+        }
+        if (!type.isInterface()
+                && implementsPortOf(type, ".application.port.in")
+                && !type.getSimpleName().endsWith("Service")) {
+            breaches.add("is not named <Subject>Service");
+        }
+        breaches.addAll(inboundAdapterBreaches(type, layer));
+        breaches.addAll(outboundAdapterBreaches(type, layer));
+        breaches.addAll(configurationBreaches(type));
+        return breaches;
+    }
+
+    private Optional<String> exceptionBreach(String name) {
+        boolean follows = termStarting(name)
+                .filter(term -> name.endsWith(EXCEPTION) && name.length() > term.length() + EXCEPTION.length())
+                .isPresent();
+        return follows ? Optional.empty() : Optional.of("is not named <Term><Condition>Exception");
+    }
+
+    /** The longest term, or its plural, that the name starts with as whole words. */
+    private Optional<String> termStarting(String name) {
+        return vocabulary.terms().stream()
+                .flatMap(term -> Stream.of(term, pluralOf(term)))
+                .filter(term ->
+                        name.equals(term) || name.startsWith(term) && Character.isUpperCase(name.charAt(term.length())))
+                .max(Comparator.comparingInt(String::length));
+    }
+
+    private static String pluralOf(String term) {
+        return term.matches(".*[^aeiou]y") ? term.substring(0, term.length() - 1) + "ies" : term + "s";
+    }
+
+    private List<String> inboundPortBreaches(JavaClass type) {
+        Optional<InboundPortName> named = InboundPortName.fromTypeName(type.getSimpleName());
+        if (named.isEmpty()) {
+            return List.of("is neither a ...UseCase nor a ...Query");
+        }
+        boolean query = named.get().query();
+        String action = named.get().action();
+        String verb = Words.split(action).getFirst();
+        List<String> breaches = new ArrayList<>();
+        List<String> verbs = query ? vocabulary.readingVerbs() : vocabulary.commandVerbs();
+        if (!verbs.contains(decapitalize(verb))) {
+            breaches.add(query ? "starts with no reading verb" : "starts with no command verb of its service");
+        }
+        if (!actsOnATerm(action.substring(verb.length()))) {
+            breaches.add("acts on no business term");
+        }
+        if (type.getMethods().stream().filter(TypeNames::isAbstract).count() != 1) {
+            breaches.add("does not declare exactly one method");
+        }
+        return breaches;
+    }
+
+    private static boolean isAbstract(JavaMethod method) {
+        return method.getModifiers().contains(JavaModifier.ABSTRACT);
+    }
+
+    private boolean actsOnATerm(String object) {
+        List<String> words = Words.split(object);
+        for (int start = 0; start < words.size(); start++) {
+            if (termStarting(String.join("", words.subList(start, words.size())))
+                    .isPresent()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<String> inboundAdapterBreaches(JavaClass type, Layer layer) {
+        List<String> breaches = new ArrayList<>();
+        String name = type.getSimpleName();
+        if (REQUEST_ADAPTERS.stream().anyMatch(type::isAnnotatedWith)) {
+            if (!layer.isInbound()) {
+                breaches.add("serves requests outside adapter.in.<channel>");
+            } else if (!name.endsWith(capitalize(layer.channel()) + "Adapter")) {
+                breaches.add("is not named <Subject>" + capitalize(layer.channel()) + "Adapter");
+            }
+        }
+        if (hasMethodAnnotatedWith(type, SCHEDULED) && !isNamedInChannel(name, layer, "Job", "scheduler")) {
+            breaches.add("is not a <Subject><Action>Job of adapter.in.scheduler");
+        }
+        if (hasMethodAnnotatedWith(type, KAFKA_LISTENER) && !isNamedInChannel(name, layer, "Listener", "kafka")) {
+            breaches.add("is not a <Subject>Listener of adapter.in.kafka");
+        }
+        if (layer.isSeed() && !name.endsWith("Seeder")) {
+            breaches.add("is not named <Subject>Seeder");
+        }
+        return breaches;
+    }
+
+    private static List<String> outboundAdapterBreaches(JavaClass type, Layer layer) {
+        boolean implementsOutboundPort = !type.isInterface() && implementsPortOf(type, ".application.port.out");
+        boolean springData = type.isAssignableTo(SPRING_DATA_REPOSITORY);
+        if (!implementsOutboundPort && !springData) {
+            return List.of();
+        }
+        if (!layer.isOutboundAdapter()) {
+            String kind = springData ? "is a Spring Data repository" : "implements an outbound port";
+            return List.of(kind + " outside adapter.out.<role>.<technology>");
+        }
+        // A Spring Data JPA interface is named after what it extends, not after the database.
+        String technology = type.isAssignableTo(JPA_REPOSITORY) ? "Jpa" : capitalize(layer.technology());
+        String suffix = springData ? technology + "Repository" : capitalize(layer.technology()) + "Adapter";
+        return type.getSimpleName().endsWith(suffix) ? List.of() : List.of("is not named <Subject>" + suffix);
+    }
+
+    private static boolean implementsPortOf(JavaClass type, String portPackage) {
+        return type.getAllRawInterfaces().stream()
+                .anyMatch(port -> port.getPackageName().endsWith(portPackage));
+    }
+
+    private static boolean hasMethodAnnotatedWith(JavaClass type, String annotation) {
+        return type.getMethods().stream().anyMatch(method -> method.isAnnotatedWith(annotation));
+    }
+
+    private static boolean isNamedInChannel(String name, Layer layer, String suffix, String channel) {
+        return layer.isInbound() && layer.channel().equals(channel) && name.endsWith(suffix);
+    }
+
+    private static List<String> configurationBreaches(JavaClass type) {
+        List<String> breaches = new ArrayList<>();
+        if (type.isAnnotatedWith(CONFIGURATION) && !type.getSimpleName().endsWith("Config")) {
+            breaches.add("is not named <Subject>Config");
+        }
+        if (type.isAnnotatedWith(CONFIGURATION_PROPERTIES)
+                && !type.getSimpleName().endsWith("Properties")) {
+            breaches.add("is not named <Subject>Properties");
+        }
+        return breaches;
+    }
+
+    private static String capitalize(String word) {
+        return Character.toUpperCase(word.charAt(0)) + word.substring(1);
+    }
+
+    private static String decapitalize(String word) {
+        return Character.toLowerCase(word.charAt(0)) + word.substring(1);
+    }
+}

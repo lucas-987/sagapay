@@ -1,0 +1,37 @@
+package dev.treyer.sagapay.buildrules.fixtures.application.port.in;
+
+interface PostPostingUseCase {
+    void postPosting();
+}
+
+interface GetAccountQuery {
+    String getAccount();
+}
+
+interface ReserveAccountUseCase {
+    void reserveAccount();
+
+    void register();
+}
+
+interface RegisterAccountUseCase {
+    void register();
+}
+
+interface GetAccountUseCase {
+    String getAccount();
+}
+
+interface RegisterAccountQuery {
+    void registerAccount();
+}
+
+interface PostWidgetUseCase {
+    void postWidget();
+}
+
+interface ExpireAccountUseCase {}
+
+interface AccountReader {
+    String getAccount();
+}

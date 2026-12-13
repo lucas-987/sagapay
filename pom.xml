@@ -19,6 +19,7 @@
     <description>SagaPay payments MVP - multi-module</description>
 
     <modules>
+        <module>build-rules</module>
         <module>common</module>
         <module>contracts</module>
         <module>ledger-accounts-service</module>
@@ -37,6 +38,8 @@
         <protobuf-plugin.version>5.1.8</protobuf-plugin.version>
         <maven-pmd-plugin.version>3.28.0</maven-pmd-plugin.version>
         <archunit.version>1.5.1</archunit.version>
+        <!-- The version maven-pmd-plugin brings, so that a rule is tested by the engine that runs it. -->
+        <pmd.version>7.17.0</pmd.version>
         <spotless.version>3.10.3</spotless.version>
         <palantir-java-format.version>2.101.0</palantir-java-format.version>
         <jacoco.version>0.8.15</jacoco.version>
@@ -79,6 +82,16 @@
                 <groupId>dev.treyer.sagapay</groupId>
                 <artifactId>common</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.treyer.sagapay</groupId>
+                <artifactId>build-rules</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.tngtech.archunit</groupId>
+                <artifactId>archunit</artifactId>
+                <version>${archunit.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.tngtech.archunit</groupId>

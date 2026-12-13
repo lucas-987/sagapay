@@ -1,2 +1,7 @@
+terms: [Money, Amount, Currency]
 readingVerbs: [get, find, list, lookup, compute]
+predicateVerbs: [is, has, can, should, try]
+refusingVerbs: [require]
+staticFactories: [newInstance, 'from*']
+selfConversions: [toString, toPlainString, toSettings]
 eventParticiples: [Initiated, Reserved, Posted, Blocked, Failed, Cleared, Flagged]

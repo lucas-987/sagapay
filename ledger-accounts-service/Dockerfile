@@ -5,6 +5,7 @@
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /workspace
 COPY pom.xml .
+COPY build-rules/pom.xml build-rules/
 COPY common/pom.xml common/
 COPY contracts/pom.xml contracts/
 COPY ledger-accounts-service/pom.xml ledger-accounts-service/

@@ -8,7 +8,6 @@ import org.yaml.snakeyaml.Yaml;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -239,12 +238,6 @@ class EventsAsyncApiTest {
         assertThat(map(properties, "subject").get("type")).isEqualTo("string");
         assertThat(map(properties, "traceparent").get("type")).isEqualTo(List.of("string", "null"));
         assertThat(map(properties, "data")).isEqualTo(Map.of("type", "object"));
-    }
-
-    @Test
-    void theGatewayDraftIsGone() {
-        assertThat(Path.of(System.getProperty("user.dir"), "openapi-reference", "gateway.openapi.yaml"))
-                .doesNotExist();
     }
 
     private static Map<String, Object> schema(String name) {

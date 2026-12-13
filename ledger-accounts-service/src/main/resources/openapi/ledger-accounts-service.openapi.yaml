@@ -97,10 +97,8 @@ paths:
       operationId: lookupAccount
       summary: Resolve a handle to an account (recipient preview before a transfer)
       description: >-
-        Simplified subset of user-profile-service's lookupRecipient (see
-        contracts/openapi-reference/user-profile-service.openapi.yaml), served by
-        ledger-accounts-service because accounts already carry a handle and a
-        display name. Exact handle match only; never returns balance or currency.
+        Recipient lookup served by ledger-accounts-service, because accounts already carry a handle
+        and a display name. Exact handle match only; never returns balance or currency.
       parameters:
         - name: handle
           in: query

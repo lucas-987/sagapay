@@ -63,6 +63,19 @@ on a document Prettier would change and names it. To rewrite them:
 The build downloads its own Node and npm into `target/`, so neither has to be installed. Prettier
 does not turn a long quoted or plain description into a `>-` block: write it as one.
 
+### Linting the contract names
+
+`./mvnw verify` also fails on a name the contracts' rules refuse: buf's standard rules for the
+proto files (`buf.yaml`), and Spectral for the rest (`.spectral.js`): the verb of each
+`operationId` and RPC, from the list of its service, the case of the schema names, and each
+event's name and data schema. It refuses what those rules do not cover: a document that is not
+OpenAPI 3.1 or AsyncAPI 3.0, and a channel message that is not a `$ref` to the component of the
+same name. To run the check alone:
+
+```bash
+./mvnw -N verify
+```
+
 ### Regenerating the contracts
 
 ```bash

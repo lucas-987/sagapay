@@ -4,9 +4,15 @@
   "scripts": {
     "prettier:contracts": "prettier \"*/src/main/resources/{openapi,asyncapi}/*.yaml\"",
     "format": "npm run prettier:contracts -- --write",
-    "format:check": "npm run prettier:contracts -- --check"
+    "format:check": "npm run prettier:contracts -- --check",
+    "lint:contracts": "buf lint && buf build --exclude-imports --output target/protobuf-descriptors.json && spectral lint --ruleset .spectral.js --fail-severity warn --fail-on-unmatched-globs \"*/src/main/resources/{openapi,asyncapi}/*.yaml\" target/protobuf-descriptors.json"
   },
   "devDependencies": {
+    "@bufbuild/buf": "1.76.0",
+    "@stoplight/spectral-cli": "6.17.1",
     "prettier": "3.10.2"
+  },
+  "scarfSettings": {
+    "enabled": false
   }
 }

@@ -3,13 +3,13 @@ info:
   title: SagaPay Activity Stream API
   version: 1.0.0
   description: >-
-    Server-sent events pushed to a signed-in user about the transfers they send or receive.
-    Served by the transfer orchestrator, exposed via api-gateway under `/v1`. The document is
-    hand-written; the models of its events are generated from it, the endpoint is not. No
-    event carries a balance (the client reads `GET /v1/wallet` again after `transfer.posted`
-    and `transfer.failed`), and none carries the fraud decision, score or reasons. The
-    stream replays nothing: it declares no `Last-Event-ID` header. Every error is a problem
-    document (RFC 9457) whose code is narrowed to the codes its status carries.
+    Server-sent events pushed to a signed-in user about the transfers they send or receive. Served
+    by the transfer orchestrator, exposed via api-gateway under `/v1`. The document is hand-written;
+    the models of its events are generated from it, the endpoint is not. No event carries a balance
+    (the client reads `GET /v1/wallet` again after `transfer.posted` and `transfer.failed`), and
+    none carries the fraud decision, score or reasons. The stream replays nothing: it declares no
+    `Last-Event-ID` header. Every error is a problem document (RFC 9457) whose code is narrowed to
+    the codes its status carries.
 servers:
   - url: https://api.sagapay.treyer.dev
 security:
@@ -22,8 +22,8 @@ paths:
       summary: Stream the activity of the caller's transfers
       description: >-
         Long-lived `text/event-stream` response. Each event is pushed to the sender and to the
-        recipient of the transfer, and the SSE `id` is the id of the Kafka event (CloudEvent)
-        it comes from. The `cause` of `transfer.failed` and the `confirmationDeadline` of
+        recipient of the transfer, and the SSE `id` is the id of the Kafka event (CloudEvent) it
+        comes from. The `cause` of `transfer.failed` and the `confirmationDeadline` of
         `transfer.blocked` are sent to the sender only. Comment lines (`: open` when the stream
         opens, then `: ping` at a fixed interval) keep an idle connection open through proxies;
         clients ignore them.
@@ -55,8 +55,8 @@ components:
           schema: { type: string }
     InternalError:
       description: >-
-        an unexpected failure (code INTERNAL_ERROR); the status is fixed at 500 so
-        that no other status passes for it
+        an unexpected failure (code INTERNAL_ERROR); the status is fixed at 500 so that no other
+        status passes for it
       content:
         application/problem+json:
           schema:
@@ -142,5 +142,5 @@ components:
         cause:
           type: string
           description: >-
-            Code of `transfers.failure_reason`, for example `INSUFFICIENT_FUNDS`. Sent to the
-            sender only and absent for the recipient, since it could reveal the sender's balance.
+            Code of `transfers.failure_reason`, for example `INSUFFICIENT_FUNDS`. Sent to the sender
+            only and absent for the recipient, since it could reveal the sender's balance.

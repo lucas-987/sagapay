@@ -3,10 +3,9 @@ info:
   title: SagaPay Ledger / Accounts API (read-only REST surface)
   version: 1.0.0
   description: >-
-    Wallet reads (balance, available, postings). Money mutations go
-    EXCLUSIVELY through gRPC (ledger.proto), never REST. Every error is a
-    problem document (RFC 9457) whose code is narrowed, per operation and
-    status, to the codes that status carries there.
+    Wallet reads (balance, available, postings). Money mutations go EXCLUSIVELY through gRPC
+    (ledger.proto), never REST. Every error is a problem document (RFC 9457) whose code is narrowed,
+    per operation and status, to the codes that status carries there.
 servers:
   - url: https://api.sagapay.treyer.dev
 security:
@@ -18,8 +17,8 @@ paths:
       operationId: getWallet
       summary: My balance
       description: >-
-        The wallet of the caller: the account is the subject of the bearer token,
-        and a request cannot name another one.
+        The wallet of the caller: the account is the subject of the bearer token, and a request
+        cannot name another one.
       responses:
         '200':
           description: balance
@@ -50,12 +49,16 @@ paths:
       operationId: listPostings
       summary: My ledger postings (append-only, cursor pagination)
       description: >-
-        The postings of the caller's own account, taken from the subject of the
-        bearer token, as on GET /v1/wallet.
+        The postings of the caller's own account, taken from the subject of the bearer token, as on
+        GET /v1/wallet.
       parameters:
         - { name: from, in: query, schema: { type: string, format: date-time } }
         - { name: cursor, in: query, schema: { type: string } }
-        - { name: limit, in: query, schema: { type: integer, default: 100, minimum: 1, maximum: 500 } }
+        - {
+            name: limit,
+            in: query,
+            schema: { type: integer, default: 100, minimum: 1, maximum: 500 },
+          }
       responses:
         '200':
           description: page of postings
@@ -70,9 +73,8 @@ paths:
                   nextCursor: { type: [string, 'null'] }
         '400':
           description: >-
-            a cursor this API did not issue (code INVALID_CURSOR), or a from or
-            limit that is not a date-time or an integer in its bounds (code
-            MALFORMED_REQUEST)
+            a cursor this API did not issue (code INVALID_CURSOR), or a from or limit that is not a
+            date-time or an integer in its bounds (code MALFORMED_REQUEST)
           content:
             application/problem+json:
               schema:
@@ -140,11 +142,11 @@ paths:
       operationId: lookupAccountNames
       summary: Display names of accounts, by id (counterparty names of a list)
       description: >-
-        Answers the display name of each known account among at most 50 ids, in one
-        request, for any signed-in user: the token's subject is not used. One item per
-        known id, each id once even when repeated, in no guaranteed order; an unknown id
-        is left out. Nothing else about an account is returned. At least one id and at
-        most 50 are required, each a UUID, otherwise 400 with code INVALID_ACCOUNT_IDS.
+        Answers the display name of each known account among at most 50 ids, in one request, for any
+        signed-in user: the token's subject is not used. One item per known id, each id once even
+        when repeated, in no guaranteed order; an unknown id is left out. Nothing else about an
+        account is returned. At least one id and at most 50 are required, each a UUID, otherwise 400
+        with code INVALID_ACCOUNT_IDS.
       parameters:
         - name: ids
           in: query
@@ -169,7 +171,8 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/AccountName' }
         '400':
-          description: no id, more than 50 ids, or an id that is not a UUID (code INVALID_ACCOUNT_IDS)
+          description: >-
+            no id, more than 50 ids, or an id that is not a UUID (code INVALID_ACCOUNT_IDS)
           content:
             application/problem+json:
               schema:
@@ -195,8 +198,8 @@ components:
           schema: { type: string }
     InternalError:
       description: >-
-        an unexpected failure (code INTERNAL_ERROR); the status is fixed at 500 so
-        that no other status passes for it
+        an unexpected failure (code INTERNAL_ERROR); the status is fixed at 500 so that no other
+        status passes for it
       content:
         application/problem+json:
           schema:
@@ -233,7 +236,11 @@ components:
         id: { type: string }
         entryGroup: { type: string }
         leg: { type: string, enum: [DEBIT, CREDIT] }
-        reason: { type: string, examples: [RESERVE_HOLD, RELEASE_HOLD, TRANSFER_SETTLE, TRANSFER_REVERSE] }
+        reason:
+          {
+            type: string,
+            examples: [RESERVE_HOLD, RELEASE_HOLD, TRANSFER_SETTLE, TRANSFER_REVERSE],
+          }
         amount: { $ref: '#/components/schemas/Money' }
         refTransferId: { type: string }
         createdAt: { type: string, format: date-time }

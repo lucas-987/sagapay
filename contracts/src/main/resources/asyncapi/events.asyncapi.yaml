@@ -4,8 +4,8 @@ info:
   version: 1.0.0
   description: >-
     Kafka is the only asynchronous channel of v0.1. Values are JSON in a CloudEvents envelope,
-    `type` = `<Event>.v1`, `data` = the payload of the event. The envelope `id` is the id of
-    the outbox row the event is published from, so a replay carries the same `id`.
+    `type` = `<Event>.v1`, `data` = the payload of the event. The envelope `id` is the id of the
+    outbox row the event is published from, so a replay carries the same `id`.
 servers:
   kafka:
     host: kafka:9092
@@ -92,7 +92,9 @@ components:
     TransferBlocked:
       name: TransferBlocked
       title: TransferBlocked
-      summary: The fraud screening held the transfer and it waits for the sender's confirmation. Carries no fraud decision, score or reason.
+      summary: >-
+        The fraud screening held the transfer and it waits for the sender's confirmation. Carries no
+        fraud decision, score or reason.
       contentType: application/json
       payload:
         allOf:
@@ -103,7 +105,8 @@ components:
     TransferFailed:
       name: TransferFailed
       title: TransferFailed
-      summary: The transfer is refused or abandoned; `reason` is the code of `transfers.failure_reason`.
+      summary: >-
+        The transfer is refused or abandoned; `reason` is the code of `transfers.failure_reason`.
       contentType: application/json
       payload:
         allOf:
@@ -143,7 +146,11 @@ components:
         type: { type: string, example: TransferPosted.v1 }
         time: { type: string, format: date-time }
         subject: { type: string, description: Id of the transfer }
-        traceparent: { type: [string, 'null'], description: Null in the body; the W3C header travels as a Kafka header }
+        traceparent:
+          {
+            type: [string, 'null'],
+            description: Null in the body; the W3C header travels as a Kafka header,
+          }
         data: { type: object }
     TransferEventPayload:
       type: object
@@ -199,7 +206,14 @@ components:
             reason:
               type: string
               description: Code of `transfers.failure_reason`.
-              enum: [INSUFFICIENT_FUNDS, RESERVE_REJECTED, POST_REJECTED, SCREENING_TIMEOUT, VERIFICATION_EXPIRED]
+              enum:
+                [
+                  INSUFFICIENT_FUNDS,
+                  RESERVE_REJECTED,
+                  POST_REJECTED,
+                  SCREENING_TIMEOUT,
+                  VERIFICATION_EXPIRED,
+                ]
     FraudResultPayload:
       type: object
       description: The fields every payload of `payments.fraud.results` carries.

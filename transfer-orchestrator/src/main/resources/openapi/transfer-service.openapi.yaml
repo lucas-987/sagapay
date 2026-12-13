@@ -3,10 +3,9 @@ info:
   title: SagaPay Transfer Orchestrator API
   version: 1.0.0
   description: >-
-    Creation and tracking of P2P transfers. Orchestrated saga. Exposed via
-    api-gateway under `/v1`. Every error is a problem document (RFC 9457) whose
-    code is narrowed, per operation and status, to the codes that status
-    carries there.
+    Creation and tracking of P2P transfers. Orchestrated saga. Exposed via api-gateway under `/v1`.
+    Every error is a problem document (RFC 9457) whose code is narrowed, per operation and status,
+    to the codes that status carries there.
 servers:
   - url: https://api.sagapay.treyer.dev
 security:
@@ -26,13 +25,15 @@ paths:
             schema: { $ref: '#/components/schemas/CreateTransferRequest' }
       responses:
         '202':
-          description: transfer accepted, new or the existing one of a repeated send (reservation in progress or done)
+          description: >-
+            transfer accepted, new or the existing one of a repeated send (reservation in progress
+            or done)
           content: { application/json: { schema: { $ref: '#/components/schemas/Transfer' } } }
         '400':
           description: >-
-            no Idempotency-Key or one that is not a UUID, a body that cannot be
-            read or lacks a required field, a toUserId that is not a UUID, or an
-            amount that is not a valid sum of money (code MALFORMED_REQUEST)
+            no Idempotency-Key or one that is not a UUID, a body that cannot be read or lacks a
+            required field, a toUserId that is not a UUID, or an amount that is not a valid sum of
+            money (code MALFORMED_REQUEST)
           content:
             application/problem+json:
               schema:
@@ -43,10 +44,9 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '422':
           description: >-
-            the Idempotency-Key was already used by this sender for a different
-            request (code IDEMPOTENCY_KEY_REUSED). The ledger is not called before
-            the 202: a refusal of the ledger (insufficient funds, unknown
-            recipient) ends the transfer FAILED with its reason.
+            the Idempotency-Key was already used by this sender for a different request (code
+            IDEMPOTENCY_KEY_REUSED). The ledger is not called before the 202: a refusal of the
+            ledger (insufficient funds, unknown recipient) ends the transfer FAILED with its reason.
           content:
             application/problem+json:
               schema:
@@ -59,10 +59,18 @@ paths:
       operationId: listTransfers
       summary: My transfers
       parameters:
-        - { name: direction, in: query, schema: { type: string, enum: [SENT, RECEIVED, ALL], default: ALL } }
+        - {
+            name: direction,
+            in: query,
+            schema: { type: string, enum: [SENT, RECEIVED, ALL], default: ALL },
+          }
         - { name: status, in: query, schema: { $ref: '#/components/schemas/TransferStatus' } }
         - { name: cursor, in: query, schema: { type: string } }
-        - { name: limit, in: query, schema: { type: integer, default: 50, minimum: 1, maximum: 200 } }
+        - {
+            name: limit,
+            in: query,
+            schema: { type: integer, default: 50, minimum: 1, maximum: 200 },
+          }
       responses:
         '200':
           description: page
@@ -75,9 +83,8 @@ paths:
                   nextCursor: { type: [string, 'null'] }
         '400':
           description: >-
-            a cursor this API did not issue (code INVALID_CURSOR), or a direction,
-            a status or a limit outside what the parameter allows (code
-            MALFORMED_REQUEST)
+            a cursor this API did not issue (code INVALID_CURSOR), or a direction, a status or a
+            limit outside what the parameter allows (code MALFORMED_REQUEST)
           content:
             application/problem+json:
               schema:
@@ -123,8 +130,8 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/Transfer' } } }
         '400':
           description: >-
-            an id that is not a UUID, or a body that cannot be read or has no
-            verificationToken (code MALFORMED_REQUEST)
+            an id that is not a UUID, or a body that cannot be read or has no verificationToken
+            (code MALFORMED_REQUEST)
           content:
             application/problem+json:
               schema:
@@ -185,8 +192,7 @@ components:
                   code: { enum: [MALFORMED_REQUEST] }
     TransferNotFound:
       description: >-
-        no transfer has this id, or the caller is not one of its parties (code
-        TRANSFER_NOT_FOUND)
+        no transfer has this id, or the caller is not one of its parties (code TRANSFER_NOT_FOUND)
       content:
         application/problem+json:
           schema:
@@ -203,8 +209,8 @@ components:
           schema: { type: string }
     InternalError:
       description: >-
-        an unexpected failure (code INTERNAL_ERROR); the status is fixed at 500 so
-        that no other status passes for it
+        an unexpected failure (code INTERNAL_ERROR); the status is fixed at 500 so that no other
+        status passes for it
       content:
         application/problem+json:
           schema:
@@ -225,7 +231,7 @@ components:
       required: [currency, amount]
       properties:
         currency: { type: string, examples: [EUR] }
-        amount: { type: string, examples: ["80.00"] }
+        amount: { type: string, examples: ['80.00'] }
     TransferStatus:
       type: string
       enum: [INITIATED, RESERVED, SCREENING, CLEARED, POSTED, SETTLED, FAILED, BLOCKED, REVERSED]
@@ -235,7 +241,9 @@ components:
       properties:
         toUserId:
           type: string
-          description: the recipient's user id; a client that knows only a handle resolves it first with the ledger's GET /v1/users/lookup
+          description: >-
+            the recipient's user id; a client that knows only a handle resolves it first with the
+            ledger's GET /v1/users/lookup
         amount: { $ref: '#/components/schemas/Money' }
         note: { type: string, maxLength: 200 }
     Transfer:
@@ -264,7 +272,8 @@ components:
       enum: [RESERVE, SCREEN, CONFIRM, POST, RELEASE, REVERSE]
     SagaStepOutcome:
       type: string
-      description: 'RETRY: the step is still open, waiting for a verdict, a confirmation or a release.'
+      description: >-
+        RETRY: the step is still open, waiting for a verdict, a confirmation or a release.
       enum: [OK, FAILED, RETRY, COMPENSATED]
     TransferDetail:
       allOf:
@@ -278,7 +287,9 @@ components:
             confirmationDeadline:
               type: [string, 'null']
               format: date-time
-              description: 'Instant by which the sender must confirm, given to the sender while the transfer is BLOCKED: null otherwise and for the recipient.'
+              description: >-
+                Instant by which the sender must confirm, given to the sender while the transfer is
+                BLOCKED: null otherwise and for the recipient.
     Problem:
       type: object
       description: RFC 9457 problem document; code is the application error code.

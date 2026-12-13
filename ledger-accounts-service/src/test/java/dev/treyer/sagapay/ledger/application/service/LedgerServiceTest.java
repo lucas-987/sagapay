@@ -9,15 +9,19 @@ import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
 import dev.treyer.sagapay.ledger.application.port.in.ExpireOverdueReservationsUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.GetBalanceQuery;
 import dev.treyer.sagapay.ledger.application.port.in.GetWalletQuery;
+import dev.treyer.sagapay.ledger.application.port.in.HandleUnknownException;
 import dev.treyer.sagapay.ledger.application.port.in.ListPostingsQuery;
+import dev.treyer.sagapay.ledger.application.port.in.LookupAccountQuery;
 import dev.treyer.sagapay.ledger.application.port.in.PostTransferUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ReleaseReservationUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ReserveFundsUseCase;
 import dev.treyer.sagapay.ledger.domain.Account;
+import dev.treyer.sagapay.ledger.domain.AccountLookup;
 import dev.treyer.sagapay.ledger.domain.AmountNotPositiveException;
 import dev.treyer.sagapay.ledger.domain.CurrencyMismatchException;
 import dev.treyer.sagapay.ledger.domain.Posting;
 import dev.treyer.sagapay.ledger.domain.PostingLeg;
+import dev.treyer.sagapay.ledger.domain.PostingPage;
 import dev.treyer.sagapay.ledger.domain.Reservation;
 import dev.treyer.sagapay.ledger.domain.ReservationNotMatchedException;
 import dev.treyer.sagapay.ledger.domain.ReservationResult;
@@ -84,6 +88,9 @@ class LedgerServiceTest {
 
     @Autowired
     private ListPostingsQuery listPostingsQuery;
+
+    @Autowired
+    private LookupAccountQuery lookupAccountQuery;
 
     @Autowired
     private ExpireOverdueReservationsUseCase expireOverdueReservationsUseCase;
@@ -172,6 +179,43 @@ class LedgerServiceTest {
         assertThatThrownBy(() -> listPostingsQuery.listPostings(unknown, null, null, 10))
                 .isExactlyInstanceOf(AccountNotFoundException.class)
                 .hasMessage("unknown account " + unknown);
+    }
+
+    @Test
+    void listPostingsAnswersOnePageAtATimeInTheOrderPosted() {
+        Account from = newAccount("EUR", "100.0000");
+        Account to = newAccount("EUR", "0.0000");
+        List<String> transferIds =
+                List.of(UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        for (String transferId : transferIds) {
+            Money amount = Money.newInstance("10.00", "EUR");
+            reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), amount);
+            postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
+        }
+
+        PostingPage first = listPostingsQuery.listPostings(to.getId(), null, null, 1);
+        PostingPage second = listPostingsQuery.listPostings(to.getId(), null, first.next(), 1);
+
+        assertThat(first.items()).extracting(Posting::getTransferId).containsExactly(transferIds.get(0));
+        assertThat(second.items()).extracting(Posting::getTransferId).containsExactly(transferIds.get(1));
+        assertThat(second.next()).isNull();
+    }
+
+    @Test
+    void lookupAccountAnswersTheHolderOfAHandle() {
+        Account account = newAccount("EUR", "0.0000");
+
+        assertThat(lookupAccountQuery.lookupAccount(account.getHandle()))
+                .isEqualTo(new AccountLookup(account.getId(), "Test User"));
+    }
+
+    @Test
+    void lookupAccountRefusesAHandleNobodyHolds() {
+        String handle = "nobody-" + UUID.randomUUID();
+
+        assertThatThrownBy(() -> lookupAccountQuery.lookupAccount(handle))
+                .isExactlyInstanceOf(HandleUnknownException.class)
+                .hasMessage("unknown handle " + handle);
     }
 
     @Test
@@ -421,7 +465,7 @@ class LedgerServiceTest {
     }
 
     @Test
-    void reserveFundsReplayWithDifferentAccountThrowsIdempotencyConflict() {
+    void reserveFundsReplayWithDifferentAccountThrowsTransferReplayMismatch() {
         Account account = newAccount("EUR", "100.0000");
         Account otherAccount = newAccount("EUR", "100.0000");
         String transferId = UUID.randomUUID().toString();
@@ -434,7 +478,7 @@ class LedgerServiceTest {
 
     /** A row stored before the recipient was recorded has no recipient to compare. */
     @Test
-    void reserveFundsReplayOfARowWithoutRecipientThrowsIdempotencyConflict() {
+    void reserveFundsReplayOfARowWithoutRecipientThrowsTransferReplayMismatch() {
         Account account = newAccount("EUR", "100.0000");
         String transferId = UUID.randomUUID().toString();
         jdbcTemplate.update(
@@ -448,7 +492,7 @@ class LedgerServiceTest {
     }
 
     @Test
-    void reserveFundsReplayWithDifferentAmountThrowsIdempotencyConflict() {
+    void reserveFundsReplayWithDifferentAmountThrowsTransferReplayMismatch() {
         Account account = newAccount("EUR", "100.0000");
         String transferId = UUID.randomUUID().toString();
         reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, Money.newInstance("30.00", "EUR"));
@@ -684,7 +728,7 @@ class LedgerServiceTest {
     }
 
     @Test
-    void postTransferReplayWithDifferentDestinationThrowsIdempotencyConflict() {
+    void postTransferReplayWithDifferentDestinationThrowsTransferReplayMismatch() {
         Account from = newAccount("EUR", "100.0000");
         Account to = newAccount("EUR", "0.0000");
         Account otherTo = newAccount("EUR", "0.0000");

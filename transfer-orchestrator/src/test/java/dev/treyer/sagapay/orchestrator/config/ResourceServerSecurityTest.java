@@ -236,6 +236,76 @@ class ResourceServerSecurityTest {
                 .isEqualTo(403);
     }
 
+    private HttpResponse<String> call(String method, String path, String token) throws Exception {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .method(method, HttpRequest.BodyPublishers.noBody());
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static void assertIsProblem(HttpResponse<String> response, int status, Map<String, Object> problem) {
+        assertThat(response.statusCode()).isEqualTo(status);
+        assertThat(response.headers().firstValue("Content-Type")).hasValue("application/problem+json");
+        assertThat(JSON.readValue(response.body(), Map.class)).isEqualTo(problem);
+    }
+
+    @ParameterizedTest(name = "GET {0}")
+    @ValueSource(strings = {"/v1/unknown", "/v1"})
+    void aSignedInUserSeesThatAnUnknownPathOfTheApiIsNotFound(String path) throws Exception {
+        HttpResponse<String> response = call("GET", path, TestTokens.forSubject(OWNER));
+
+        assertIsProblem(
+                response,
+                404,
+                Map.of(
+                        "title", "Not Found",
+                        "status", 404,
+                        "detail", "no resource at this path",
+                        "instance", path,
+                        "code", "RESOURCE_NOT_FOUND"));
+    }
+
+    static Stream<Arguments> methodsAPathDoesNotAnswer() {
+        return Stream.of(
+                Arguments.of("DELETE", "/v1/transfers/" + SOME_TRANSFER),
+                Arguments.of("POST", "/v1/transfers/" + SOME_TRANSFER + ":cancel"));
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("methodsAPathDoesNotAnswer")
+    void aMethodAPathDoesNotAnswerIsRefusedAsNotAllowed(String method, String path) throws Exception {
+        HttpResponse<String> response = call(method, path, TestTokens.forSubject(OWNER));
+
+        assertIsProblem(
+                response,
+                405,
+                Map.of(
+                        "title", "Method Not Allowed",
+                        "status", 405,
+                        "detail", "this path does not answer this method",
+                        "instance", path,
+                        "code", "METHOD_NOT_ALLOWED"));
+        assertThat(response.headers().firstValue("Allow")).hasValue("GET");
+    }
+
+    @Test
+    void anUnknownPathOfTheApiIsRefusedWithoutBodyToACallWithoutAToken() throws Exception {
+        assertIsRefusedWithoutBody(call("GET", "/v1/unknown", null));
+    }
+
+    @Test
+    void aMethodHealthDoesNotAnswerIsStillRefusedAsOutsideTheApi() throws Exception {
+        assertIsRefusedWithoutBody(call("POST", "/actuator/health", null));
+        assertThat(statusOfAnUncontractedCall("POST", "/actuator/health")).isEqualTo(403);
+    }
+
+    /** A signed-in call that no contract declares, so its answer is not checked against them. */
+    private int statusOfAnUncontractedCall(String method, String path) throws Exception {
+        return call(method, path, TestTokens.forSubject(OWNER)).statusCode();
+    }
+
     @Test
     void aSignedInUserSeesTheRealStatusOfARequestSpringRejectsBeforeTheController() throws Exception {
         HttpResponse<String> response = send("POST", "/v1/transfers", TestTokens.forSubject(OWNER), "{not json");

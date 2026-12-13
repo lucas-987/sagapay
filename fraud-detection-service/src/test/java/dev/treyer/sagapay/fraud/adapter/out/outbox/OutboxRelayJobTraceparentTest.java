@@ -24,7 +24,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-class OutboxPollerTraceparentTest {
+class OutboxRelayJobTraceparentTest {
 
     private static final String TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
     private static final String SPAN_ID = "00f067aa0ba902b7";
@@ -38,7 +38,7 @@ class OutboxPollerTraceparentTest {
     private final Span span = mock(Span.class);
     private final TraceContext context = mock(TraceContext.class);
 
-    private final OutboxPoller poller = new OutboxPoller(
+    private final OutboxRelayJob relay = new OutboxRelayJob(
             outbox,
             kafka,
             JsonMapper.builder().build(),
@@ -66,7 +66,7 @@ class OutboxPollerTraceparentTest {
         when(context.sampled()).thenReturn("null".equals(sampled) ? null : Boolean.valueOf(sampled));
         when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null));
 
-        poller.drain();
+        relay.drain();
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<ProducerRecord<String, String>> sent = ArgumentCaptor.forClass(ProducerRecord.class);
@@ -84,7 +84,7 @@ class OutboxPollerTraceparentTest {
         when(kafka.send(any(ProducerRecord.class)))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker down")));
 
-        poller.drain();
+        relay.drain();
 
         ArgumentCaptor<Throwable> recorded = ArgumentCaptor.forClass(Throwable.class);
         var order = inOrder(span);

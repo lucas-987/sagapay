@@ -49,10 +49,10 @@ import static org.mockito.Mockito.verify;
 // never competes with the explicit drain() calls below.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(properties = "outbox.poll-interval-ms=3600000")
-class OutboxPollerTest {
+class OutboxRelayJobTest {
 
     @Autowired
-    private OutboxPoller poller;
+    private OutboxRelayJob relay;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -120,10 +120,10 @@ class OutboxPollerTest {
     void aResultPublishedTwiceKeepsTheIdentityOfItsRow() {
         UUID transfer = UUID.randomUUID();
         UUID rowId = insertRow(UUID.randomUUID(), transfer, "TransferCleared", "{\"transferId\":\"" + transfer + "\"}");
-        poller.drain();
+        relay.drain();
         jdbc.update("update outbox set published_at = null where id = ?", rowId);
 
-        poller.drain();
+        relay.drain();
 
         List<ConsumerRecord<String, String>> records = recordsOf(transfer);
         assertThat(records).hasSize(2);
@@ -144,7 +144,7 @@ class OutboxPollerTest {
                 "{\"transferId\":\"%s\",\"senderId\":\"%s\",\"decision\":\"%s\",\"score\":0.7,\"reasons\":[\"NEW_RECIPIENT\"],\"modelVersion\":\"rules-v1\",\"ts\":\"2026-03-01T10:15:30Z\"}"
                         .formatted(transfer, sender, decision));
 
-        poller.drain();
+        relay.drain();
 
         List<ConsumerRecord<String, String>> records = recordsOf(transfer);
         assertThat(records).hasSize(1);
@@ -165,7 +165,7 @@ class OutboxPollerTest {
         UUID transfer = UUID.randomUUID();
         insertRow(UUID.randomUUID(), transfer, "TransferCleared", "{\"transferId\":\"" + transfer + "\"}");
 
-        poller.drain();
+        relay.drain();
 
         ConsumerRecord<String, String> record = recordsOf(transfer).getFirst();
         String traceparent =
@@ -179,16 +179,16 @@ class OutboxPollerTest {
     void aRowAlreadyPublishedIsNotPublishedAgain() {
         UUID transfer = UUID.randomUUID();
         insertRow(UUID.randomUUID(), transfer, "TransferCleared", "{\"transferId\":\"" + transfer + "\"}");
-        poller.drain();
+        relay.drain();
 
-        poller.drain();
+        relay.drain();
 
         assertThat(recordsOf(transfer)).hasSize(1);
     }
 
     @Test
     void aDrainWithNothingToSendSendsNothing() {
-        poller.drain();
+        relay.drain();
 
         verify(kafka, never()).send(any(ProducerRecord.class));
     }
@@ -202,7 +202,7 @@ class OutboxPollerTest {
                 from generate_series(1, 101) n
                 """);
 
-        poller.drain();
+        relay.drain();
 
         assertThat(jdbc.queryForObject(
                         "select count(*) from outbox where published_at is not null and created_at between timestamptz '2026-04-01 00:00:00+00' and timestamptz '2026-04-02 00:00:00+00'",
@@ -213,7 +213,7 @@ class OutboxPollerTest {
                         String.class))
                 .containsExactly("10:01:41");
 
-        poller.drain();
+        relay.drain();
 
         assertThat(jdbc.queryForObject("select count(*) from outbox where published_at is null", Integer.class))
                 .isZero();
@@ -228,7 +228,7 @@ class OutboxPollerTest {
         insertRowCreatedAt(T0.plusSeconds(3), newest);
         insertRowCreatedAt(T0.plusSeconds(1), oldest);
 
-        poller.drain();
+        relay.drain();
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<ProducerRecord<String, String>> sent = ArgumentCaptor.forClass(ProducerRecord.class);
@@ -250,14 +250,14 @@ class OutboxPollerTest {
                 .when(kafka)
                 .send(recordKeyedBy(second));
 
-        poller.drain();
+        relay.drain();
 
         assertThat(isPublished(firstRow)).isTrue();
         assertThat(isPublished(secondRow)).isFalse();
         assertThat(jdbc.queryForObject("select count(*) from outbox_quarantine", Integer.class))
                 .isZero();
 
-        poller.drain();
+        relay.drain();
 
         assertThat(isPublished(secondRow)).isTrue();
         assertThat(recordsOf(first)).hasSize(1);
@@ -276,8 +276,8 @@ class OutboxPollerTest {
                 .when(kafka)
                 .send(recordKeyedBy(stuck));
 
-        poller.drain();
-        poller.drain();
+        relay.drain();
+        relay.drain();
 
         assertThat(isPublished(stuckRow)).isFalse();
         assertThat(isPublished(otherRow)).isTrue();
@@ -300,10 +300,10 @@ class OutboxPollerTest {
                 .doCallRealMethod()
                 .when(kafka)
                 .send(recordKeyedBy(key));
-        poller.drain();
+        relay.drain();
 
         jdbc.update("delete from outbox_quarantine where aggregate_id = ?", key);
-        poller.drain();
+        relay.drain();
 
         assertThat(recordsOf(key).stream()
                         .map(r -> jsonMapper.readTree(r.value()).get("id").asString()))
@@ -338,10 +338,10 @@ class OutboxPollerTest {
                 .send(any(ProducerRecord.class));
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
-            Future<?> first = pool.submit(poller::drain);
+            Future<?> first = pool.submit(relay::drain);
             assertThat(firstIsSending.await(60, TimeUnit.SECONDS)).isTrue();
 
-            Future<?> second = pool.submit(poller::drain);
+            Future<?> second = pool.submit(relay::drain);
 
             assertThatCode(() -> second.get(30, TimeUnit.SECONDS)).doesNotThrowAnyException();
             secondIsDone.countDown();

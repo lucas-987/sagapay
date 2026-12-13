@@ -31,14 +31,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** What a run does when a row cannot be sent; the queries themselves are tested on a real database. */
-class OutboxPollerFailureTest {
+class OutboxRelayJobFailureTest {
 
     private final OutboxTable outbox = mock(OutboxTable.class);
 
     @SuppressWarnings("unchecked")
     private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
 
-    private final OutboxPoller poller = new OutboxPoller(
+    private final OutboxRelayJob relay = new OutboxRelayJob(
             outbox,
             kafka,
             JsonMapper.builder().build(),
@@ -89,7 +89,7 @@ class OutboxPollerFailureTest {
     void aRunWithoutTheLockReadsAndSendsNothing() {
         when(outbox.tryLockPublisher()).thenReturn(false);
 
-        poller.drain();
+        relay.drain();
 
         verify(outbox, never()).listPublishable(100);
         verify(kafka, never()).send(any(ProducerRecord.class));
@@ -105,7 +105,7 @@ class OutboxPollerFailureTest {
         rows(sent, failing, after);
         sendFailsFor(KEY_2, new IllegalStateException("broker down"));
 
-        assertThatCode(poller::drain).doesNotThrowAnyException();
+        assertThatCode(relay::drain).doesNotThrowAnyException();
 
         verify(outbox).markPublished(idOf(sent));
         verify(outbox, never()).markPublished(idOf(failing));
@@ -124,7 +124,7 @@ class OutboxPollerFailureTest {
         rows(tooLarge, sameKey, otherKey);
         sendFailsFor(KEY_1, new KafkaProducerException(null, "send failed", new RecordTooLargeException("too large")));
 
-        assertThatCode(poller::drain).doesNotThrowAnyException();
+        assertThatCode(relay::drain).doesNotThrowAnyException();
 
         verify(outbox).quarantine(eq(KEY_1), eq(idOf(tooLarge)), contains("RecordTooLargeException"));
         verify(kafka, times(1)).send(argThat(keyedBy(KEY_1)));
@@ -142,7 +142,7 @@ class OutboxPollerFailureTest {
         PublishableEvent otherKey = row(KEY_2);
         rows(malformed, otherKey);
 
-        assertThatCode(poller::drain).doesNotThrowAnyException();
+        assertThatCode(relay::drain).doesNotThrowAnyException();
 
         verify(outbox).quarantine(eq(KEY_1), eq(idOf(malformed)), any());
         verify(kafka, times(1)).send(any(ProducerRecord.class));
@@ -155,7 +155,7 @@ class OutboxPollerFailureTest {
         PublishableEvent second = row(KEY_1);
         rows(first, second);
 
-        poller.drain();
+        relay.drain();
 
         var order = inOrder(outbox);
         order.verify(outbox).markPublished(idOf(first));

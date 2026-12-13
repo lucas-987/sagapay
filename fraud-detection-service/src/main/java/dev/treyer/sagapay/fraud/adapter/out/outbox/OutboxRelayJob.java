@@ -30,9 +30,9 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
  * after it keep their order; a permanent one sets its key aside, and the other keys go on.
  */
 @Component
-class OutboxPoller {
+class OutboxRelayJob {
 
-    private static final Logger log = LoggerFactory.getLogger(OutboxPoller.class);
+    private static final Logger log = LoggerFactory.getLogger(OutboxRelayJob.class);
 
     private static final String TRACEPARENT_VERSION = "00";
 
@@ -43,7 +43,7 @@ class OutboxPoller {
     private final int batchSize;
     private final String topic;
 
-    OutboxPoller(
+    OutboxRelayJob(
             OutboxTable outbox,
             KafkaTemplate<String, String> kafkaTemplate,
             JsonMapper jsonMapper,

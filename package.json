@@ -5,6 +5,7 @@
     "prettier:contracts": "prettier \"*/src/main/resources/{openapi,asyncapi}/*.yaml\"",
     "format": "npm run prettier:contracts -- --write",
     "format:check": "npm run prettier:contracts -- --check",
+    "test:contract-rules": "node --test --test-concurrency=2 \"spectral/*.test.mjs\"",
     "lint:contracts": "buf lint && buf build --exclude-imports --output target/protobuf-descriptors.json && spectral lint --ruleset .spectral.js --fail-severity warn --fail-on-unmatched-globs \"*/src/main/resources/{openapi,asyncapi}/*.yaml\" target/protobuf-descriptors.json"
   },
   "devDependencies": {

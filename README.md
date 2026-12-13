@@ -72,8 +72,8 @@ event's name and data schema. An `operationId` and an RPC also act on a business
 service, and an event is a business term of any service and a participle; the terms of a service
 are in the `naming-vocabulary.yaml` of its module. It refuses what those rules do not cover: a
 document that is not OpenAPI 3.1 or AsyncAPI 3.0, webhooks, callbacks and `components.pathItems`,
-and a channel message that is not a `$ref` to the component of the same name. To run the check
-alone:
+and a channel message that is not a `$ref` to the component of the same name. The rules have tests
+of their own, in `spectral/`, run by `verify` before the contracts are linted. To run both alone:
 
 ```bash
 ./mvnw -N verify

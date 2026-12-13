@@ -261,6 +261,16 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>contract-rules-test</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>npm</goal>
+                        </goals>
+                        <configuration>
+                            <arguments>run test:contract-rules</arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>contracts-lint</id>
                         <phase>verify</phase>
                         <goals>

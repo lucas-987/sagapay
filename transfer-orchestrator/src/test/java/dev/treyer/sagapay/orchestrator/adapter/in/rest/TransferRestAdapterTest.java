@@ -148,7 +148,7 @@ class TransferRestAdapterTest {
     }
 
     @Test
-    void createTransferReturns202AndDispatchesAdvanceWhenNewlyCreated() throws Exception {
+    void initiateTransferReturns202AndDispatchesAdvanceWhenNewlyCreated() throws Exception {
         UUID senderId = UUID.randomUUID();
         UUID recipientId = UUID.randomUUID();
         Transfer transfer = newTransfer(senderId, recipientId);
@@ -175,7 +175,7 @@ class TransferRestAdapterTest {
     }
 
     @Test
-    void createTransferReturns202AndDoesNotDispatchAdvanceOnRepeat() throws Exception {
+    void initiateTransferReturns202AndDoesNotDispatchAdvanceOnRepeat() throws Exception {
         UUID senderId = UUID.randomUUID();
         UUID recipientId = UUID.randomUUID();
         Transfer transfer = newTransfer(senderId, recipientId);
@@ -201,7 +201,7 @@ class TransferRestAdapterTest {
     }
 
     @Test
-    void createTransferWithoutIdempotencyKeyReturns400() throws Exception {
+    void initiateTransferWithoutIdempotencyKeyReturns400() throws Exception {
         mockMvc.perform(post("/v1/transfers")
                         .with(token(UUID.randomUUID()))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -217,7 +217,7 @@ class TransferRestAdapterTest {
     }
 
     @Test
-    void createTransferWithAKeyAlreadyUsedForAnotherRequestReturns422() throws Exception {
+    void initiateTransferWithAKeyAlreadyUsedForAnotherRequestReturns422() throws Exception {
         UUID key = UUID.fromString("0a1b2c3d-0000-4000-8000-0000000000e5");
         when(initiateTransferUseCase.initiateTransfer(any(), any(), any(), any(), any(), eq(key), any()))
                 .thenThrow(new IdempotencyKeyReusedException(key));
@@ -237,7 +237,7 @@ class TransferRestAdapterTest {
     }
 
     @Test
-    void createTransferWithABodyThatIsNotJsonIsAnsweredAsMalformed() throws Exception {
+    void initiateTransferWithABodyThatIsNotJsonIsAnsweredAsMalformed() throws Exception {
         mockMvc.perform(post("/v1/transfers")
                         .with(token(UUID.randomUUID()))
                         .header("Idempotency-Key", UUID.randomUUID())
@@ -253,7 +253,7 @@ class TransferRestAdapterTest {
     }
 
     @Test
-    void createTransferNamingTheRecipientByHandleOnlyReturns400AndCreatesNothing() throws Exception {
+    void initiateTransferNamingTheRecipientByHandleOnlyReturns400AndCreatesNothing() throws Exception {
         mockMvc.perform(post("/v1/transfers")
                         .with(token(UUID.randomUUID()))
                         .header("Idempotency-Key", UUID.randomUUID())
@@ -300,7 +300,7 @@ class TransferRestAdapterTest {
     }
 
     @Test
-    void createTransferTakesTheSenderFromTheTokenWhateverTheHeaderClaims() throws Exception {
+    void initiateTransferTakesTheSenderFromTheTokenWhateverTheHeaderClaims() throws Exception {
         UUID senderId = UUID.randomUUID();
         UUID recipientId = UUID.randomUUID();
         Transfer transfer = newTransfer(senderId, recipientId);
@@ -324,7 +324,7 @@ class TransferRestAdapterTest {
     }
 
     @Test
-    void createTransferWithoutATokenReturns401AndCreatesNothing() throws Exception {
+    void initiateTransferWithoutATokenReturns401AndCreatesNothing() throws Exception {
         mockMvc.perform(post("/v1/transfers")
                         .header("X-User-Id", UUID.randomUUID())
                         .header("Idempotency-Key", UUID.randomUUID())
@@ -336,7 +336,7 @@ class TransferRestAdapterTest {
     }
 
     @Test
-    void createTransferWithATokenWhoseSubjectIsNotAUuidReturns401AndCreatesNothing(CapturedOutput output)
+    void initiateTransferWithATokenWhoseSubjectIsNotAUuidReturns401AndCreatesNothing(CapturedOutput output)
             throws Exception {
         mockMvc.perform(post("/v1/transfers")
                         .with(jwt().jwt(jwt -> jwt.subject("not-a-uuid")))
@@ -352,7 +352,7 @@ class TransferRestAdapterTest {
     }
 
     @Test
-    void createTransferWithATokenWithoutSubjectReturns401AndCreatesNothing() throws Exception {
+    void initiateTransferWithATokenWithoutSubjectReturns401AndCreatesNothing() throws Exception {
         mockMvc.perform(post("/v1/transfers")
                         .with(jwt().jwt(jwt -> jwt.claim("scope", "any").claims(claims -> claims.remove("sub"))))
                         .header("Idempotency-Key", UUID.randomUUID())

@@ -13,7 +13,7 @@ import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferCursor;
 import dev.treyer.sagapay.transfer.api.V1Api;
 import dev.treyer.sagapay.transfer.model.ConfirmBlockedTransferRequest;
-import dev.treyer.sagapay.transfer.model.CreateTransferRequest;
+import dev.treyer.sagapay.transfer.model.InitiateTransferRequest;
 import dev.treyer.sagapay.transfer.model.ListTransfers200Response;
 import dev.treyer.sagapay.transfer.model.TransferDetail;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -58,8 +58,8 @@ public class TransferRestAdapter implements V1Api {
     }
 
     @Override
-    public ResponseEntity<dev.treyer.sagapay.transfer.model.Transfer> createTransfer(
-            UUID idempotencyKey, CreateTransferRequest request) {
+    public ResponseEntity<dev.treyer.sagapay.transfer.model.Transfer> initiateTransfer(
+            UUID idempotencyKey, InitiateTransferRequest request) {
         UUID senderId = CallerIdentity.requireUserId();
         UUID recipientId = toRecipientId(request.getToUserId());
         Money amount = toMoney(request.getAmount());

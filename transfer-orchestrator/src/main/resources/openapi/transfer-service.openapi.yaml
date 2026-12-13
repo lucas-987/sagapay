@@ -14,7 +14,7 @@ security:
 paths:
   /v1/transfers:
     post:
-      operationId: createTransfer
+      operationId: initiateTransfer
       summary: Send money to a user
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -22,7 +22,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/CreateTransferRequest' }
+            schema: { $ref: '#/components/schemas/InitiateTransferRequest' }
       responses:
         '202':
           description: >-
@@ -235,7 +235,7 @@ components:
     TransferStatus:
       type: string
       enum: [INITIATED, RESERVED, SCREENING, CLEARED, POSTED, SETTLED, FAILED, BLOCKED, REVERSED]
-    CreateTransferRequest:
+    InitiateTransferRequest:
       type: object
       required: [toUserId, amount]
       properties:

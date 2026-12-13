@@ -85,7 +85,7 @@ class ResourceServerSecurityTest {
         return response;
     }
 
-    private HttpResponse<String> createTransfer(String token, String claimedUserId) throws Exception {
+    private HttpResponse<String> initiateTransfer(String token, String claimedUserId) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/v1/transfers"))
                 .POST(HttpRequest.BodyPublishers.ofString(BODY))
                 .header("Content-Type", "application/json")
@@ -112,7 +112,7 @@ class ResourceServerSecurityTest {
         when(ledger.reserveFunds(any(), any(), any(), any(Money.class)))
                 .thenThrow(new LedgerUnavailableException(new RuntimeException("down")));
 
-        HttpResponse<String> response = createTransfer(TestTokens.forSubject(OWNER), OTHER_USER.toString());
+        HttpResponse<String> response = initiateTransfer(TestTokens.forSubject(OWNER), OTHER_USER.toString());
 
         assertThat(response.statusCode()).isEqualTo(202);
         // id and timestamps are generated: only the sender of the answer is compared
@@ -205,7 +205,7 @@ class ResourceServerSecurityTest {
     void aTokenWhoseSubjectIsNotAnAccountIdAnswers401AndCreatesNothing() throws Exception {
         int before = transferCount();
 
-        HttpResponse<String> response = createTransfer(TestTokens.forSubject("not-a-uuid"), null);
+        HttpResponse<String> response = initiateTransfer(TestTokens.forSubject("not-a-uuid"), null);
 
         assertIsRefusedWithoutBody(response);
         assertThat(response.headers().firstValue("WWW-Authenticate")).hasValue("Bearer");

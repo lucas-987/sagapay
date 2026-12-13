@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.fraud.contract;
 
 import dev.treyer.sagapay.fraud.TestcontainersConfiguration;
-import dev.treyer.sagapay.fraud.application.port.out.OutboxPort;
+import dev.treyer.sagapay.fraud.application.port.out.FraudResultPublishingPort;
 import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent;
 import dev.treyer.sagapay.fraud.domain.FraudRule;
 import org.junit.jupiter.api.DisplayName;
@@ -37,7 +37,7 @@ class OutgoingFraudResultEventContractTest {
     private static final Instant AT = Instant.parse("2026-03-01T10:15:30.123400Z");
 
     @Autowired
-    private OutboxPort outbox;
+    private FraudResultPublishingPort results;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -83,7 +83,7 @@ class OutgoingFraudResultEventContractTest {
     void everyFraudResultMatchesItsContract(Function<UUID, OutgoingFraudResultEvent> build, String messageName) {
         UUID transfer = UUID.randomUUID();
 
-        outbox.save(build.apply(transfer));
+        results.enqueue(build.apply(transfer));
 
         Map<String, Object> row = jdbc.queryForMap(
                 "select event_type, payload::text as payload from outbox where aggregate_id = ?", transfer);

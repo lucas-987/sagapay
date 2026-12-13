@@ -1,24 +1,24 @@
-package dev.treyer.sagapay.fraud.adapter.out.persistence;
+package dev.treyer.sagapay.fraud.adapter.out.persistence.postgres;
 
-import dev.treyer.sagapay.fraud.application.port.out.ProcessedEventPort;
+import dev.treyer.sagapay.fraud.application.port.out.TransferEventClaimPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
 
 @Component
-class JdbcProcessedEventAdapter implements ProcessedEventPort {
+class TransferEventClaimPostgresAdapter implements TransferEventClaimPort {
 
     private final JdbcClient jdbc;
 
-    JdbcProcessedEventAdapter(JdbcClient jdbc) {
+    TransferEventClaimPostgresAdapter(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }
 
     // ON CONFLICT DO NOTHING rather than catching the duplicate key: a failed INSERT aborts
     // the surrounding PostgreSQL transaction.
     @Override
-    public boolean tryMarkProcessed(UUID eventId, String consumer) {
+    public boolean tryRecord(UUID eventId, String consumer) {
         return jdbc.sql("insert into processed_events (event_id, consumer) values (:eventId, :consumer)"
                                 + " on conflict (event_id) do nothing")
                         .param("eventId", eventId)

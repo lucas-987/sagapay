@@ -69,7 +69,7 @@ class OutboxPollerFailureTest {
     }
 
     private void rows(PublishableEvent... rows) {
-        when(outbox.findPublishable(100)).thenReturn(List.of(rows));
+        when(outbox.listPublishable(100)).thenReturn(List.of(rows));
     }
 
     private static UUID idOf(PublishableEvent row) {
@@ -91,7 +91,7 @@ class OutboxPollerFailureTest {
 
         poller.drain();
 
-        verify(outbox, never()).findPublishable(100);
+        verify(outbox, never()).listPublishable(100);
         verify(kafka, never()).send(any(ProducerRecord.class));
     }
 

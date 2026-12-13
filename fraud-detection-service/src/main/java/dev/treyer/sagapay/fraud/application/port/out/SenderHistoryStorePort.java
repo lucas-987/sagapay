@@ -4,9 +4,9 @@ import dev.treyer.sagapay.fraud.domain.SenderActivity;
 
 import java.util.UUID;
 
-public interface SenderHistoryPort {
+public interface SenderHistoryStorePort {
 
-    SenderActivity read(UUID senderId);
+    SenderActivity getSenderActivity(UUID senderId);
 
     /** Counting the same transfer again changes nothing. */
     void recordTransfer(UUID senderId, UUID transferId);

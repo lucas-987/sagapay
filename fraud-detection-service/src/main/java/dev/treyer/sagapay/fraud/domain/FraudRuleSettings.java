@@ -12,7 +12,7 @@ public record FraudRuleSettings(
         BigDecimal flagThreshold,
         String modelVersion) {
 
-    BigDecimal weightOf(FraudRule rule) {
+    BigDecimal getWeight(FraudRule rule) {
         return switch (rule) {
             case VELOCITY -> velocityWeight;
             case NEW_RECIPIENT -> newRecipientWeight;

@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.fraud.adapter.out.redis;
+package dev.treyer.sagapay.fraud.adapter.out.persistence.redis;
 
 import dev.treyer.sagapay.fraud.domain.SenderActivity;
 import org.junit.jupiter.api.AfterAll;
@@ -22,7 +22,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class RedisSenderHistoryAdapterTest {
+class SenderHistoryRedisAdapterTest {
 
     private static final long ONE_HOUR = 3600;
     private static final Duration WINDOW = Duration.ofSeconds(3600);
@@ -33,7 +33,7 @@ class RedisSenderHistoryAdapterTest {
     private static StringRedisTemplate template;
 
     private final MovableClock clock = new MovableClock();
-    private final RedisSenderHistoryAdapter adapter = new RedisSenderHistoryAdapter(template, clock, WINDOW, MEMORY);
+    private final SenderHistoryRedisAdapter adapter = new SenderHistoryRedisAdapter(template, clock, WINDOW, MEMORY);
     private final UUID sender = UUID.randomUUID();
     private final UUID recipient = UUID.randomUUID();
 
@@ -56,7 +56,7 @@ class RedisSenderHistoryAdapterTest {
 
     @Test
     void aSenderWithNoHistoryReadsAsNoTransfersAndNoRecipients() {
-        assertThat(adapter.read(sender)).isEqualTo(new SenderActivity(0, Set.of()));
+        assertThat(adapter.getSenderActivity(sender)).isEqualTo(new SenderActivity(0, Set.of()));
     }
 
     @Test
@@ -67,7 +67,7 @@ class RedisSenderHistoryAdapterTest {
         adapter.recordRecipient(sender, recipient);
         adapter.recordRecipient(sender, other);
 
-        assertThat(adapter.read(sender)).isEqualTo(new SenderActivity(2, Set.of(recipient, other)));
+        assertThat(adapter.getSenderActivity(sender)).isEqualTo(new SenderActivity(2, Set.of(recipient, other)));
     }
 
     @Test
@@ -79,7 +79,7 @@ class RedisSenderHistoryAdapterTest {
             clock.advance(Duration.ofMinutes(50));
         }
 
-        assertThat(adapter.read(sender).transfersInWindow()).isEqualTo(1);
+        assertThat(adapter.getSenderActivity(sender).transfersInWindow()).isEqualTo(1);
     }
 
     @Test
@@ -87,10 +87,10 @@ class RedisSenderHistoryAdapterTest {
         adapter.recordTransfer(sender, UUID.randomUUID());
 
         clock.advance(Duration.ofHours(1));
-        assertThat(adapter.read(sender).transfersInWindow()).isEqualTo(1);
+        assertThat(adapter.getSenderActivity(sender).transfersInWindow()).isEqualTo(1);
 
         clock.advance(Duration.ofMillis(1));
-        assertThat(adapter.read(sender).transfersInWindow()).isZero();
+        assertThat(adapter.getSenderActivity(sender).transfersInWindow()).isZero();
     }
 
     @Test
@@ -110,20 +110,20 @@ class RedisSenderHistoryAdapterTest {
         adapter.recordTransfer(sender, transfer);
         adapter.recordTransfer(sender, transfer);
 
-        assertThat(adapter.read(sender).transfersInWindow()).isEqualTo(1);
+        assertThat(adapter.getSenderActivity(sender).transfersInWindow()).isEqualTo(1);
     }
 
     @Test
     void theWindowFollowsItsSetting() {
-        RedisSenderHistoryAdapter shortWindow =
-                new RedisSenderHistoryAdapter(template, clock, Duration.ofMinutes(10), MEMORY);
+        SenderHistoryRedisAdapter shortWindow =
+                new SenderHistoryRedisAdapter(template, clock, Duration.ofMinutes(10), MEMORY);
         shortWindow.recordTransfer(sender, UUID.randomUUID());
 
         clock.advance(Duration.ofMinutes(10));
-        assertThat(shortWindow.read(sender).transfersInWindow()).isEqualTo(1);
+        assertThat(shortWindow.getSenderActivity(sender).transfersInWindow()).isEqualTo(1);
 
         clock.advance(Duration.ofMillis(1));
-        assertThat(shortWindow.read(sender).transfersInWindow()).isZero();
+        assertThat(shortWindow.getSenderActivity(sender).transfersInWindow()).isZero();
         assertThat(template.getExpire("vel:" + sender)).isBetween(590L, 600L);
     }
 
@@ -141,7 +141,7 @@ class RedisSenderHistoryAdapterTest {
         adapter.recordRecipient(sender, recipient);
         adapter.recordRecipient(sender, recipient);
 
-        assertThat(adapter.read(sender)).isEqualTo(new SenderActivity(0, Set.of(recipient)));
+        assertThat(adapter.getSenderActivity(sender)).isEqualTo(new SenderActivity(0, Set.of(recipient)));
     }
 
     @Test
@@ -151,7 +151,7 @@ class RedisSenderHistoryAdapterTest {
         adapter.recordTransfer(sender, UUID.randomUUID());
         adapter.recordRecipient(sender, recipient);
 
-        assertThat(adapter.read(otherSender)).isEqualTo(new SenderActivity(0, Set.of()));
+        assertThat(adapter.getSenderActivity(otherSender)).isEqualTo(new SenderActivity(0, Set.of()));
     }
 
     /** Lets a test move time forward without waiting. */

@@ -2,7 +2,7 @@ package dev.treyer.sagapay.fraud.application.port.out;
 
 import dev.treyer.sagapay.fraud.domain.FraudAssessment;
 import dev.treyer.sagapay.fraud.domain.FraudRule;
-import dev.treyer.sagapay.fraud.domain.ReservedTransfer;
+import dev.treyer.sagapay.fraud.domain.TransferWithReservedFunds;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -11,7 +11,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * The result of screening a transfer: one type per decision, none of which can be built without
+ * The result of evaluating a transfer: one type per decision, none of which can be built without
  * what its contract requires.
  */
 public sealed interface OutgoingFraudResultEvent {
@@ -31,7 +31,7 @@ public sealed interface OutgoingFraudResultEvent {
 
     /** {@code decidedAt}: when the assessment was made, the instant the result reports. */
     static OutgoingFraudResultEvent fromFraudAssessment(
-            ReservedTransfer transfer, FraudAssessment assessment, Instant decidedAt) {
+            TransferWithReservedFunds transfer, FraudAssessment assessment, Instant decidedAt) {
         return switch (assessment.decision()) {
             case CLEARED ->
                 new TransferCleared(

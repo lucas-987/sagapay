@@ -68,7 +68,7 @@ class OutboxPoller {
             return;
         }
         Set<UUID> quarantined = new HashSet<>();
-        for (PublishableEvent message : outbox.findPublishable(batchSize)) {
+        for (PublishableEvent message : outbox.listPublishable(batchSize)) {
             UUID key = message.aggregateId();
             if (quarantined.contains(key)) {
                 continue;
@@ -99,7 +99,7 @@ class OutboxPoller {
     }
 
     private void publish(PublishableEvent message) {
-        CloudEvent<JsonNode> event = FraudResultEvents.of(message, jsonMapper);
+        CloudEvent<JsonNode> event = FraudResultEvents.cloudEventFromPublishableEvent(message, jsonMapper);
 
         // A new span per publish: the scheduler thread has no trace to inherit. The W3C header is
         // built by hand because the auto-configured Propagator injects no field in this tracing setup.

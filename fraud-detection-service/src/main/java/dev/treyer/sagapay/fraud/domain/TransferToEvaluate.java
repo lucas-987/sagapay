@@ -4,4 +4,4 @@ import dev.treyer.sagapay.common.domain.Money;
 
 import java.util.UUID;
 
-public record TransferToScreen(UUID recipientId, Money amount) {}
+public record TransferToEvaluate(UUID recipientId, Money amount) {}

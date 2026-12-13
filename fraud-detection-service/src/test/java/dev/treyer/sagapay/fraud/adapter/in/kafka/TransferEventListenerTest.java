@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.fraud.adapter.in.kafka;
 
 import dev.treyer.sagapay.common.domain.Money;
-import dev.treyer.sagapay.fraud.domain.ReservedTransfer;
+import dev.treyer.sagapay.fraud.domain.TransferWithReservedFunds;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -25,25 +25,26 @@ class TransferEventListenerTest {
     private static final UUID SENDER = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final UUID RECIPIENT = UUID.fromString("22222222-2222-2222-2222-222222222222");
 
-    private final List<ReservedTransfer> screened = new ArrayList<>();
+    private final List<TransferWithReservedFunds> evaluated = new ArrayList<>();
     private final List<String> posted = new ArrayList<>();
     private final TransferEventListener listener = new TransferEventListener(
-            screened::add, (senderId, recipientId) -> posted.add(senderId + " -> " + recipientId));
+            evaluated::add, (senderId, recipientId) -> posted.add(senderId + " -> " + recipientId));
 
-    private static TransferEventMessage.Data data(String eventType) {
-        return new TransferEventMessage.Data(eventType, TRANSFER, SENDER, RECIPIENT, new BigDecimal("500.00"), "EUR");
+    private static TransferEventMessage.Payload data(String eventType) {
+        return new TransferEventMessage.Payload(
+                eventType, TRANSFER, SENDER, RECIPIENT, new BigDecimal("500.00"), "EUR");
     }
 
-    private static TransferEventMessage message(UUID id, TransferEventMessage.Data data) {
+    private static TransferEventMessage message(UUID id, TransferEventMessage.Payload data) {
         return new TransferEventMessage(id, data);
     }
 
     @Test
-    void aFundsReservedEventIsScreenedWithTheEventIdOfTheEnvelope() {
+    void aFundsReservedEventIsEvaluatedWithTheEventIdOfTheEnvelope() {
         listener.onTransferEvent(message(EVENT_ID, data("FundsReserved")));
 
-        assertThat(screened)
-                .containsExactly(new ReservedTransfer(
+        assertThat(evaluated)
+                .containsExactly(new TransferWithReservedFunds(
                         EVENT_ID, TRANSFER, SENDER, RECIPIENT, Money.newInstance("500.00", "EUR")));
     }
 
@@ -52,23 +53,23 @@ class TransferEventListenerTest {
     void otherEventTypesAreIgnored(String eventType) {
         listener.onTransferEvent(message(EVENT_ID, data(eventType)));
 
-        assertThat(screened).isEmpty();
+        assertThat(evaluated).isEmpty();
         assertThat(posted).isEmpty();
     }
 
     @Test
-    void aTransferPostedEventRecordsItsRecipientAndIsNotScreened() {
+    void aTransferPostedEventRecordsItsRecipientAndIsNotEvaluated() {
         listener.onTransferEvent(message(EVENT_ID, data("TransferPosted")));
 
         assertThat(posted).containsExactly(SENDER + " -> " + RECIPIENT);
-        assertThat(screened).isEmpty();
+        assertThat(evaluated).isEmpty();
     }
 
     @Test
     void aTransferPostedEventWithoutItsRecipientIsRefused() {
         assertThatThrownBy(() -> listener.onTransferEvent(message(
                         EVENT_ID,
-                        new TransferEventMessage.Data(
+                        new TransferEventMessage.Payload(
                                 "TransferPosted", TRANSFER, SENDER, null, new BigDecimal("5.00"), "EUR"))))
                 .isExactlyInstanceOf(MalformedTransferEventException.class)
                 .hasMessage("transfer event has no recipientId");
@@ -84,58 +85,59 @@ class TransferEventListenerTest {
                 malformed(
                         "no transferId",
                         EVENT_ID,
-                        new TransferEventMessage.Data(
+                        new TransferEventMessage.Payload(
                                 "FundsReserved", null, SENDER, RECIPIENT, new BigDecimal("5.00"), "EUR"),
                         "transfer event has no transferId"),
                 malformed(
                         "no senderId",
                         EVENT_ID,
-                        new TransferEventMessage.Data(
+                        new TransferEventMessage.Payload(
                                 "FundsReserved", TRANSFER, null, RECIPIENT, new BigDecimal("5.00"), "EUR"),
                         "transfer event has no senderId"),
                 malformed(
                         "no recipientId",
                         EVENT_ID,
-                        new TransferEventMessage.Data(
+                        new TransferEventMessage.Payload(
                                 "FundsReserved", TRANSFER, SENDER, null, new BigDecimal("5.00"), "EUR"),
                         "transfer event has no recipientId"),
                 malformed(
                         "no amount",
                         EVENT_ID,
-                        new TransferEventMessage.Data("FundsReserved", TRANSFER, SENDER, RECIPIENT, null, "EUR"),
+                        new TransferEventMessage.Payload("FundsReserved", TRANSFER, SENDER, RECIPIENT, null, "EUR"),
                         "transfer event has no amount"),
                 malformed(
                         "no currency",
                         EVENT_ID,
-                        new TransferEventMessage.Data(
+                        new TransferEventMessage.Payload(
                                 "FundsReserved", TRANSFER, SENDER, RECIPIENT, new BigDecimal("5.00"), null),
                         "transfer event has no currency"),
                 malformed(
                         "an unknown currency",
                         EVENT_ID,
-                        new TransferEventMessage.Data(
+                        new TransferEventMessage.Payload(
                                 "FundsReserved", TRANSFER, SENDER, RECIPIENT, new BigDecimal("5.00"), "ZZZ"),
                         "FundsReserved event has an invalid amount or currency"),
                 malformed(
                         "an amount finer than four decimals",
                         EVENT_ID,
-                        new TransferEventMessage.Data(
+                        new TransferEventMessage.Payload(
                                 "FundsReserved", TRANSFER, SENDER, RECIPIENT, new BigDecimal("5.00001"), "EUR"),
                         "FundsReserved event has an invalid amount or currency"));
     }
 
-    private static Arguments malformed(String name, UUID id, TransferEventMessage.Data data, String expectedMessage) {
+    private static Arguments malformed(
+            String name, UUID id, TransferEventMessage.Payload data, String expectedMessage) {
         return Arguments.of(name, message(id, data), expectedMessage);
     }
 
     @ParameterizedTest(name = "a reservation with {0} is refused")
     @MethodSource("malformedReservations")
-    void aMalformedReservationIsRefusedWithoutBeingScreened(
+    void aMalformedReservationIsRefusedWithoutBeingEvaluated(
             String name, TransferEventMessage message, String expectedMessage) {
         assertThatThrownBy(() -> listener.onTransferEvent(message))
                 .isExactlyInstanceOf(MalformedTransferEventException.class)
                 .hasMessage(expectedMessage);
 
-        assertThat(screened).isEmpty();
+        assertThat(evaluated).isEmpty();
     }
 }

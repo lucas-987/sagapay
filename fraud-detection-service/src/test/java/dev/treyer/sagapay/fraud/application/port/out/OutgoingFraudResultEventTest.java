@@ -6,7 +6,7 @@ import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent.Tr
 import dev.treyer.sagapay.fraud.domain.FraudAssessment;
 import dev.treyer.sagapay.fraud.domain.FraudDecision;
 import dev.treyer.sagapay.fraud.domain.FraudRule;
-import dev.treyer.sagapay.fraud.domain.ReservedTransfer;
+import dev.treyer.sagapay.fraud.domain.TransferWithReservedFunds;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -120,7 +120,7 @@ class OutgoingFraudResultEventTest {
     @Test
     @DisplayName("A cleared assessment is reported as a cleared transfer, with the instant of the decision")
     void aClearedAssessmentGivesATransferCleared() {
-        ReservedTransfer transfer = new ReservedTransfer(
+        TransferWithReservedFunds transfer = new TransferWithReservedFunds(
                 UUID.randomUUID(), TRANSFER, SENDER, UUID.randomUUID(), Money.newInstance("25.00", "EUR"));
 
         assertThat(OutgoingFraudResultEvent.fromFraudAssessment(
@@ -131,7 +131,7 @@ class OutgoingFraudResultEventTest {
     @Test
     @DisplayName("A flagged assessment is reported as a flagged transfer, with the instant of the decision")
     void aFlaggedAssessmentGivesATransferFlagged() {
-        ReservedTransfer transfer = new ReservedTransfer(
+        TransferWithReservedFunds transfer = new TransferWithReservedFunds(
                 UUID.randomUUID(), TRANSFER, SENDER, UUID.randomUUID(), Money.newInstance("25.00", "EUR"));
 
         assertThat(OutgoingFraudResultEvent.fromFraudAssessment(

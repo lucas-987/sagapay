@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.fraud.application.port.out;
 
 /** Records a fraud result to publish, in the transaction of the decision it reports. */
-public interface OutboxPort {
+public interface FraudResultPublishingPort {
 
-    void save(OutgoingFraudResultEvent result);
+    void enqueue(OutgoingFraudResultEvent result);
 }

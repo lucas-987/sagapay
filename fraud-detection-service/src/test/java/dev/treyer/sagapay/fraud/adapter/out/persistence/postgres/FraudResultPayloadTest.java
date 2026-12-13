@@ -1,7 +1,7 @@
-package dev.treyer.sagapay.fraud.adapter.out.persistence;
+package dev.treyer.sagapay.fraud.adapter.out.persistence.postgres;
 
-import dev.treyer.sagapay.fraud.adapter.out.persistence.FraudResultPayload.TransferClearedPayload;
-import dev.treyer.sagapay.fraud.adapter.out.persistence.FraudResultPayload.TransferFlaggedPayload;
+import dev.treyer.sagapay.fraud.adapter.out.persistence.postgres.FraudResultPayload.TransferClearedPayload;
+import dev.treyer.sagapay.fraud.adapter.out.persistence.postgres.FraudResultPayload.TransferFlaggedPayload;
 import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent.TransferCleared;
 import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent.TransferFlagged;
 import dev.treyer.sagapay.fraud.domain.FraudRule;

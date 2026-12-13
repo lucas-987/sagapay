@@ -54,7 +54,7 @@ class OutboxPollerTraceparentTest {
         when(context.traceId()).thenReturn(TRACE_ID);
         when(context.spanId()).thenReturn(SPAN_ID);
         when(outbox.tryLockPublisher()).thenReturn(true);
-        when(outbox.findPublishable(100))
+        when(outbox.listPublishable(100))
                 .thenReturn(
                         List.of(new PublishableEvent(UUID.randomUUID(), UUID.randomUUID(), "TransferCleared", "{}")));
     }

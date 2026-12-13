@@ -16,8 +16,8 @@ class FraudRuleTest {
     private static final UUID RECIPIENT = UUID.randomUUID();
     private static final FraudRuleSettings SETTINGS = TestSettings.defaults();
 
-    private static TransferToScreen transferOf(String amount) {
-        return new TransferToScreen(RECIPIENT, Money.newInstance(amount, "EUR"));
+    private static TransferToEvaluate transferOf(String amount) {
+        return new TransferToEvaluate(RECIPIENT, Money.newInstance(amount, "EUR"));
     }
 
     private static SenderActivity activity(int inLastHour, Set<UUID> recipients) {
@@ -27,21 +27,23 @@ class FraudRuleTest {
     @ParameterizedTest
     @CsvSource({"0,false", "5,false", "6,true", "50,true"})
     void velocityFiresOnlyAboveTheMaximumPerHour(int inLastHour, boolean fires) {
-        assertThat(FraudRule.VELOCITY.fires(transferOf("10.00"), activity(inLastHour, Set.of(RECIPIENT)), SETTINGS))
+        assertThat(FraudRule.VELOCITY.isTriggeredBy(
+                        transferOf("10.00"), activity(inLastHour, Set.of(RECIPIENT)), SETTINGS))
                 .isEqualTo(fires);
     }
 
     @Test
     void newRecipientIsSilentWhenTheRecipientIsInTheRecentSet() {
-        assertThat(FraudRule.NEW_RECIPIENT.fires(transferOf("10.00"), activity(0, Set.of(RECIPIENT)), SETTINGS))
+        assertThat(FraudRule.NEW_RECIPIENT.isTriggeredBy(transferOf("10.00"), activity(0, Set.of(RECIPIENT)), SETTINGS))
                 .isFalse();
     }
 
     @Test
     void newRecipientFiresWhenTheRecipientIsAbsentFromTheRecentSet() {
-        assertThat(FraudRule.NEW_RECIPIENT.fires(transferOf("10.00"), activity(0, Set.of(UUID.randomUUID())), SETTINGS))
+        assertThat(FraudRule.NEW_RECIPIENT.isTriggeredBy(
+                        transferOf("10.00"), activity(0, Set.of(UUID.randomUUID())), SETTINGS))
                 .isTrue();
-        assertThat(FraudRule.NEW_RECIPIENT.fires(transferOf("10.00"), activity(0, Set.of()), SETTINGS))
+        assertThat(FraudRule.NEW_RECIPIENT.isTriggeredBy(transferOf("10.00"), activity(0, Set.of()), SETTINGS))
                 .isTrue();
     }
 
@@ -58,7 +60,7 @@ class FraudRuleTest {
         "10000.00,true"
     })
     void amountRoundFiresOnlyOnAMultipleOf100AtOrAboveTheThreshold(String amount, boolean fires) {
-        assertThat(FraudRule.AMOUNT_ROUND.fires(transferOf(amount), activity(0, Set.of(RECIPIENT)), SETTINGS))
+        assertThat(FraudRule.AMOUNT_ROUND.isTriggeredBy(transferOf(amount), activity(0, Set.of(RECIPIENT)), SETTINGS))
                 .isEqualTo(fires);
     }
 
@@ -66,9 +68,9 @@ class FraudRuleTest {
     void amountRoundHonoursAnOverriddenThreshold() {
         FraudRuleSettings settings = TestSettings.withAmountRoundThreshold(new BigDecimal("1000"));
 
-        assertThat(FraudRule.AMOUNT_ROUND.fires(transferOf("500.00"), activity(0, Set.of()), settings))
+        assertThat(FraudRule.AMOUNT_ROUND.isTriggeredBy(transferOf("500.00"), activity(0, Set.of()), settings))
                 .isFalse();
-        assertThat(FraudRule.AMOUNT_ROUND.fires(transferOf("1000.00"), activity(0, Set.of()), settings))
+        assertThat(FraudRule.AMOUNT_ROUND.isTriggeredBy(transferOf("1000.00"), activity(0, Set.of()), settings))
                 .isTrue();
     }
 }

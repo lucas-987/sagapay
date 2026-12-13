@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.fraud.adapter.out.persistence;
+package dev.treyer.sagapay.fraud.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.fraud.TestcontainersConfiguration;
@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
-class FraudPersistenceAdaptersTest {
+class FraudPostgresAdaptersTest {
 
     private static final UUID EVENT = UUID.fromString("55555555-5555-5555-5555-555555555555");
     private static final UUID TRANSFER = UUID.fromString("44444444-4444-4444-4444-444444444444");
@@ -42,8 +42,8 @@ class FraudPersistenceAdaptersTest {
     }
 
     @Test
-    void anEventSeenForTheFirstTimeIsRecordedAsProcessed() {
-        boolean first = new JdbcProcessedEventAdapter(jdbc()).tryMarkProcessed(EVENT, "fraud-screening");
+    void anEventSeenForTheFirstTimeIsRecorded() {
+        boolean first = new TransferEventClaimPostgresAdapter(jdbc()).tryRecord(EVENT, "fraud-screening");
 
         assertThat(first).isTrue();
         assertThat(jdbcTemplate.queryForList("select event_id, consumer from processed_events"))
@@ -52,10 +52,10 @@ class FraudPersistenceAdaptersTest {
 
     @Test
     void anEventSeenAgainIsReportedAsDuplicateAndRecordedOnce() {
-        JdbcProcessedEventAdapter adapter = new JdbcProcessedEventAdapter(jdbc());
-        adapter.tryMarkProcessed(EVENT, "fraud-screening");
+        TransferEventClaimPostgresAdapter adapter = new TransferEventClaimPostgresAdapter(jdbc());
+        adapter.tryRecord(EVENT, "fraud-screening");
 
-        boolean second = adapter.tryMarkProcessed(EVENT, "fraud-screening");
+        boolean second = adapter.tryRecord(EVENT, "fraud-screening");
 
         assertThat(second).isFalse();
         assertThat(jdbcTemplate.queryForObject("select count(*) from processed_events", Integer.class))
@@ -64,8 +64,8 @@ class FraudPersistenceAdaptersTest {
 
     @Test
     void aFraudCaseIsStoredOpenWithItsScoreReasonsAndSnapshot() {
-        new JdbcFraudCaseAdapter(jdbc(), jsonMapper)
-                .open(new FraudCase(
+        new FraudCasePostgresAdapter(jdbc(), jsonMapper)
+                .initiate(new FraudCase(
                         TRANSFER,
                         SENDER,
                         Money.newInstance("500.00", "EUR"),
@@ -92,8 +92,8 @@ class FraudPersistenceAdaptersTest {
 
     @Test
     void aFraudResultIsStoredUnpublishedUnderItsEventWithItsPayload() {
-        new JdbcOutboxAdapter(jdbc(), jsonMapper)
-                .save(new TransferFlagged(
+        new FraudResultPostgresAdapter(jdbc(), jsonMapper)
+                .enqueue(new TransferFlagged(
                         TRANSFER,
                         SENDER,
                         new BigDecimal("0.70"),

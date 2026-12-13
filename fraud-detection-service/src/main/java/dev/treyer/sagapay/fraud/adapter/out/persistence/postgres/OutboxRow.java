@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.fraud.adapter.out.persistence;
+package dev.treyer.sagapay.fraud.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent;
 import tools.jackson.databind.json.JsonMapper;

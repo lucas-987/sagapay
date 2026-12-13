@@ -15,15 +15,15 @@ class FraudScorerTest {
 
     private final FraudScorer scorer = new FraudScorer(TestSettings.defaults());
 
-    private FraudAssessment assess(UUID recipient, String amount, int inLastHour) {
-        return scorer.assess(
-                new TransferToScreen(recipient, Money.newInstance(amount, "EUR")),
+    private FraudAssessment evaluate(UUID recipient, String amount, int inLastHour) {
+        return scorer.evaluate(
+                new TransferToEvaluate(recipient, Money.newInstance(amount, "EUR")),
                 new SenderActivity(inLastHour, Set.of(KNOWN)));
     }
 
     @Test
     void aTransferThatTriggersNoRuleIsClearedWithAZeroScore() {
-        FraudAssessment result = assess(KNOWN, "20.00", 1);
+        FraudAssessment result = evaluate(KNOWN, "20.00", 1);
 
         assertThat(result.decision()).isEqualTo(FraudDecision.CLEARED);
         assertThat(result.score()).isEqualByComparingTo("0");
@@ -32,7 +32,7 @@ class FraudScorerTest {
 
     @Test
     void velocityAloneClears() {
-        FraudAssessment result = assess(KNOWN, "20.00", 6);
+        FraudAssessment result = evaluate(KNOWN, "20.00", 6);
 
         assertThat(result.decision()).isEqualTo(FraudDecision.CLEARED);
         assertThat(result.score()).isEqualByComparingTo("0.40");
@@ -41,7 +41,7 @@ class FraudScorerTest {
 
     @Test
     void newRecipientAloneClears() {
-        FraudAssessment result = assess(STRANGER, "20.00", 1);
+        FraudAssessment result = evaluate(STRANGER, "20.00", 1);
 
         assertThat(result.decision()).isEqualTo(FraudDecision.CLEARED);
         assertThat(result.score()).isEqualByComparingTo("0.35");
@@ -50,7 +50,7 @@ class FraudScorerTest {
 
     @Test
     void amountRoundAloneClears() {
-        FraudAssessment result = assess(KNOWN, "600.00", 1);
+        FraudAssessment result = evaluate(KNOWN, "600.00", 1);
 
         assertThat(result.decision()).isEqualTo(FraudDecision.CLEARED);
         assertThat(result.score()).isEqualByComparingTo("0.35");
@@ -59,7 +59,7 @@ class FraudScorerTest {
 
     @Test
     void newRecipientAndRoundAmountReachTheThresholdExactlyAndFlag() {
-        FraudAssessment result = assess(STRANGER, "500.00", 1);
+        FraudAssessment result = evaluate(STRANGER, "500.00", 1);
 
         assertThat(result.decision()).isEqualTo(FraudDecision.FLAGGED);
         assertThat(result.score()).isEqualByComparingTo("0.70");
@@ -68,7 +68,7 @@ class FraudScorerTest {
 
     @Test
     void velocityAndNewRecipientFlag() {
-        FraudAssessment result = assess(STRANGER, "20.00", 6);
+        FraudAssessment result = evaluate(STRANGER, "20.00", 6);
 
         assertThat(result.decision()).isEqualTo(FraudDecision.FLAGGED);
         assertThat(result.score()).isEqualByComparingTo("0.75");
@@ -77,7 +77,7 @@ class FraudScorerTest {
 
     @Test
     void allThreeRulesCapTheScoreAtOneAndFlag() {
-        FraudAssessment result = assess(STRANGER, "500.00", 6);
+        FraudAssessment result = evaluate(STRANGER, "500.00", 6);
 
         assertThat(result.decision()).isEqualTo(FraudDecision.FLAGGED);
         assertThat(result.score()).isEqualByComparingTo("1.00");
@@ -87,6 +87,6 @@ class FraudScorerTest {
 
     @Test
     void theAssessmentCarriesTheModelVersion() {
-        assertThat(assess(KNOWN, "20.00", 0).modelVersion()).isEqualTo("rules-v1");
+        assertThat(evaluate(KNOWN, "20.00", 0).modelVersion()).isEqualTo("rules-v1");
     }
 }

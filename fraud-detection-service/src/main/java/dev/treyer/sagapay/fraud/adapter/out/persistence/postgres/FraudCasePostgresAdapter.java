@@ -1,6 +1,6 @@
-package dev.treyer.sagapay.fraud.adapter.out.persistence;
+package dev.treyer.sagapay.fraud.adapter.out.persistence.postgres;
 
-import dev.treyer.sagapay.fraud.application.port.out.FraudCasePort;
+import dev.treyer.sagapay.fraud.application.port.out.FraudCaseStorePort;
 import dev.treyer.sagapay.fraud.domain.FraudCase;
 import dev.treyer.sagapay.fraud.domain.FraudRule;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -11,18 +11,18 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Component
-class JdbcFraudCaseAdapter implements FraudCasePort {
+class FraudCasePostgresAdapter implements FraudCaseStorePort {
 
     private final JdbcClient jdbc;
     private final JsonMapper jsonMapper;
 
-    JdbcFraudCaseAdapter(JdbcClient jdbc, JsonMapper jsonMapper) {
+    FraudCasePostgresAdapter(JdbcClient jdbc, JsonMapper jsonMapper) {
         this.jdbc = jdbc;
         this.jsonMapper = jsonMapper;
     }
 
     @Override
-    public void open(FraudCase fraudCase) {
+    public void initiate(FraudCase fraudCase) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("transfersInWindow", fraudCase.velocitySnapshot().transfersInWindow());
         snapshot.put(

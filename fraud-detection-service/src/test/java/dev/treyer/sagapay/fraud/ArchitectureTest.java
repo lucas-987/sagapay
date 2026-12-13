@@ -79,5 +79,5 @@ class ArchitectureTest {
 
     @ArchTest
     static final ArchRule outboundAdaptersDoNotDependOnEachOther =
-            slices().matching("..fraud.adapter.out.(*)..").should().notDependOnEachOther();
+            slices().matching("..fraud.adapter.out.(**)").should().notDependOnEachOther();
 }

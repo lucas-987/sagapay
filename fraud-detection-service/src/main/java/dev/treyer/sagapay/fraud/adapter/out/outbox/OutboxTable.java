@@ -32,7 +32,7 @@ class OutboxTable {
     }
 
     /** Oldest first, without the rows of a quarantined key. */
-    List<PublishableEvent> findPublishable(int limit) {
+    List<PublishableEvent> listPublishable(int limit) {
         return jdbc.sql("""
                         select o.id, o.aggregate_id, o.event_type, o.payload::text as payload
                         from outbox o

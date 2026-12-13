@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.fraud.adapter.out.persistence;
+package dev.treyer.sagapay.fraud.adapter.out.persistence.postgres;
 
 /** The names the event contract gives the events of {@code payments.fraud.results}, as stored. */
 enum FraudResultEventType {

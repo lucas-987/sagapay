@@ -1,6 +1,6 @@
-package dev.treyer.sagapay.fraud.adapter.out.redis;
+package dev.treyer.sagapay.fraud.adapter.out.persistence.redis;
 
-import dev.treyer.sagapay.fraud.application.port.out.SenderHistoryPort;
+import dev.treyer.sagapay.fraud.application.port.out.SenderHistoryStorePort;
 import dev.treyer.sagapay.fraud.config.FraudRulesProperties;
 import dev.treyer.sagapay.fraud.domain.SenderActivity;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,7 +17,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Component
-class RedisSenderHistoryAdapter implements SenderHistoryPort {
+class SenderHistoryRedisAdapter implements SenderHistoryStorePort {
 
     // A sorted set scored by time, so that the count covers exactly the window: a counter whose
     // expiry restarts on each transfer never falls back for a regular sender. Keyed by transfer, so
@@ -42,7 +42,7 @@ class RedisSenderHistoryAdapter implements SenderHistoryPort {
     private final long recipientMemorySeconds;
 
     @Autowired
-    RedisSenderHistoryAdapter(StringRedisTemplate redis, Clock clock, FraudRulesProperties properties) {
+    SenderHistoryRedisAdapter(StringRedisTemplate redis, Clock clock, FraudRulesProperties properties) {
         this(
                 redis,
                 clock,
@@ -50,7 +50,7 @@ class RedisSenderHistoryAdapter implements SenderHistoryPort {
                 properties.newRecipient().memorySeconds());
     }
 
-    RedisSenderHistoryAdapter(
+    SenderHistoryRedisAdapter(
             StringRedisTemplate redis, Clock clock, Duration velocityWindow, long recipientMemorySeconds) {
         this.redis = redis;
         this.clock = clock;
@@ -59,7 +59,7 @@ class RedisSenderHistoryAdapter implements SenderHistoryPort {
     }
 
     @Override
-    public SenderActivity read(UUID senderId) {
+    public SenderActivity getSenderActivity(UUID senderId) {
         long now = clock.millis();
         Long count = redis.opsForZSet().count(velocityKey(senderId), now - velocityWindow.toMillis(), now);
         Set<String> recipients = redis.opsForSet().members(recipientsKey(senderId));

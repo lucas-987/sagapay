@@ -1,13 +1,13 @@
 package dev.treyer.sagapay.fraud.application.service;
 
+import dev.treyer.sagapay.fraud.application.port.in.EvaluateTransferUseCase;
 import dev.treyer.sagapay.fraud.application.port.in.RecordPostedTransferUseCase;
-import dev.treyer.sagapay.fraud.application.port.in.ScreenTransferUseCase;
-import dev.treyer.sagapay.fraud.application.port.out.SenderHistoryPort;
+import dev.treyer.sagapay.fraud.application.port.out.SenderHistoryStorePort;
 import dev.treyer.sagapay.fraud.domain.FraudAssessment;
 import dev.treyer.sagapay.fraud.domain.FraudScorer;
-import dev.treyer.sagapay.fraud.domain.ReservedTransfer;
 import dev.treyer.sagapay.fraud.domain.SenderActivity;
-import dev.treyer.sagapay.fraud.domain.TransferToScreen;
+import dev.treyer.sagapay.fraud.domain.TransferToEvaluate;
+import dev.treyer.sagapay.fraud.domain.TransferWithReservedFunds;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -25,26 +25,26 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
  * pass when sent again. Nothing deduplicates that update and it is idempotent: its failure is raised.
  */
 @Service
-class ScreeningService implements ScreenTransferUseCase, RecordPostedTransferUseCase {
+class FraudEvaluationService implements EvaluateTransferUseCase, RecordPostedTransferUseCase {
 
-    private static final Logger log = LoggerFactory.getLogger(ScreeningService.class);
+    private static final Logger log = LoggerFactory.getLogger(FraudEvaluationService.class);
 
-    private final SenderHistoryPort history;
+    private final SenderHistoryStorePort history;
     private final FraudScorer scorer;
     private final DecisionWriter decisions;
 
-    ScreeningService(SenderHistoryPort history, FraudScorer scorer, DecisionWriter decisions) {
+    FraudEvaluationService(SenderHistoryStorePort history, FraudScorer scorer, DecisionWriter decisions) {
         this.history = history;
         this.scorer = scorer;
         this.decisions = decisions;
     }
 
     @Override
-    public void screen(ReservedTransfer transfer) {
-        SenderActivity activity = history.read(transfer.senderId());
+    public void evaluateTransfer(TransferWithReservedFunds transfer) {
+        SenderActivity activity = history.getSenderActivity(transfer.senderId());
         FraudAssessment assessment =
-                scorer.assess(new TransferToScreen(transfer.recipientId(), transfer.amount()), activity);
-        if (!decisions.tryStore(transfer, activity, assessment)) {
+                scorer.evaluate(new TransferToEvaluate(transfer.recipientId(), transfer.amount()), activity);
+        if (!decisions.tryRecord(transfer, activity, assessment)) {
             log.info("duplicate transfer event skipped", kv("transfer.id", transfer.transferId()));
             return;
         }
@@ -53,15 +53,15 @@ class ScreeningService implements ScreenTransferUseCase, RecordPostedTransferUse
                 kv("transfer.id", transfer.transferId()),
                 kv("fraud.decision", assessment.decision()),
                 kv("fraud.score", assessment.score()));
-        recordInHistory(transfer);
+        recordInSenderHistoryBestEffort(transfer);
     }
 
     @Override
-    public void recordPosted(UUID senderId, UUID recipientId) {
+    public void recordPostedTransfer(UUID senderId, UUID recipientId) {
         history.recordRecipient(senderId, recipientId);
     }
 
-    private void recordInHistory(ReservedTransfer transfer) {
+    private void recordInSenderHistoryBestEffort(TransferWithReservedFunds transfer) {
         try {
             history.recordTransfer(transfer.senderId(), transfer.transferId());
         } catch (RuntimeException e) {

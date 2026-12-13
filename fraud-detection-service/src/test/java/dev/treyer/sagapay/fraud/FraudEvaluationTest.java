@@ -1,8 +1,8 @@
 package dev.treyer.sagapay.fraud;
 
 import dev.treyer.sagapay.common.domain.Money;
-import dev.treyer.sagapay.fraud.application.port.in.ScreenTransferUseCase;
-import dev.treyer.sagapay.fraud.domain.ReservedTransfer;
+import dev.treyer.sagapay.fraud.application.port.in.EvaluateTransferUseCase;
+import dev.treyer.sagapay.fraud.domain.TransferWithReservedFunds;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -51,7 +51,7 @@ import static org.awaitility.Awaitility.await;
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
 @ExtendWith(OutputCaptureExtension.class)
-class FraudScreeningTest {
+class FraudEvaluationTest {
 
     private static final String TOPIC = "payments.transfers";
     private static final String DEAD_LETTER_TOPIC = "payments.transfers.DLT";
@@ -70,7 +70,7 @@ class FraudScreeningTest {
     private StringRedisTemplate redis;
 
     @Autowired
-    private ScreenTransferUseCase screening;
+    private EvaluateTransferUseCase evaluation;
 
     @Autowired
     private DefaultErrorHandler errorHandler;
@@ -215,8 +215,8 @@ class FraudScreeningTest {
                 transfer,
                 sender);
 
-        assertThatThrownBy(() -> screening.screen(
-                        new ReservedTransfer(eventId, transfer, sender, recipient, Money.newInstance("500.00", "EUR"))))
+        assertThatThrownBy(() -> evaluation.evaluateTransfer(new TransferWithReservedFunds(
+                        eventId, transfer, sender, recipient, Money.newInstance("500.00", "EUR"))))
                 .isInstanceOf(DuplicateKeyException.class);
 
         assertThat(countOf("processed_events", "event_id", eventId.toString())).isZero();
@@ -315,8 +315,8 @@ class FraudScreeningTest {
     }
 
     @Test
-    @DisplayName("A failing screening is retried three times, then set aside as dead letter")
-    void aFailingScreeningIsRetriedThreeTimesThenDeadLettered() {
+    @DisplayName("A failing evaluation is retried three times, then set aside as dead letter")
+    void aFailingEvaluationIsRetriedThreeTimesThenDeadLettered() {
         UUID transfer = UUID.randomUUID();
         String eventId = UUID.randomUUID().toString();
         jdbc.update(
@@ -348,7 +348,7 @@ class FraudScreeningTest {
 
     @Test
     @DisplayName("A record with no value goes to the dead letters at its first delivery")
-    void aTombstoneIsDeadLetteredAtOnceAndTheNextReservationIsScreened() {
+    void aTombstoneIsDeadLetteredAtOnceAndTheNextReservationIsEvaluated() {
         UUID transfer = UUID.randomUUID();
         int processedBefore = processedEvents();
         int outboxBefore = outboxRows();
@@ -367,11 +367,11 @@ class FraudScreeningTest {
     }
 
     @Test
-    @DisplayName("The same FundsReserved delivered at the same time is screened once")
-    void sameEventScreenedConcurrentlyIsScreenedOnce() throws Exception {
+    @DisplayName("The same FundsReserved delivered at the same time is evaluated once")
+    void sameEventEvaluatedConcurrentlyIsEvaluatedOnce() throws Exception {
         UUID transfer = UUID.randomUUID();
         String eventId = UUID.randomUUID().toString();
-        ReservedTransfer reserved = new ReservedTransfer(
+        TransferWithReservedFunds reserved = new TransferWithReservedFunds(
                 UUID.fromString(eventId), transfer, sender, recipient, Money.newInstance("500.00", "EUR"));
         CyclicBarrier bothReady = new CyclicBarrier(2);
         ExecutorService threads = Executors.newFixedThreadPool(2);
@@ -380,7 +380,7 @@ class FraudScreeningTest {
             for (int i = 0; i < 2; i++) {
                 deliveries.add(threads.submit(() -> {
                     bothReady.await();
-                    screening.screen(reserved);
+                    evaluation.evaluateTransfer(reserved);
                     return null;
                 }));
             }
@@ -399,8 +399,8 @@ class FraudScreeningTest {
     }
 
     @Test
-    @DisplayName("The same FundsReserved delivered twice is screened once")
-    void sameEventDeliveredTwiceIsScreenedOnce() {
+    @DisplayName("The same FundsReserved delivered twice is evaluated once")
+    void sameEventDeliveredTwiceIsEvaluatedOnce() {
         UUID transfer = UUID.randomUUID();
         UUID next = UUID.randomUUID();
         String eventId = UUID.randomUUID().toString();

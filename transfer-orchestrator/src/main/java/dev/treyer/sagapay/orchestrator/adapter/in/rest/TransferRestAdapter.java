@@ -27,8 +27,10 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 
-/** The caller is the subject of the validated token. A user id is also its account id: the ledger has no
- * separate user entity. */
+/**
+ * The caller is the subject of the validated token. A user id is also its account id: the ledger
+ * has no separate user entity.
+ */
 @RestController
 public class TransferRestAdapter implements V1Api {
 

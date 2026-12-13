@@ -9,7 +9,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
-/** Converts a step to its entity and back; the pair {@code (step, outcome)} of an entity names its kind. */
+/** Converts a step to its entity and back; the {@code (step, outcome)} of an entity names its kind. */
 @Component
 class SagaStepMapper {
 

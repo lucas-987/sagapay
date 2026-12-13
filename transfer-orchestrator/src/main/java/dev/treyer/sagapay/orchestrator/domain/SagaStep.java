@@ -33,7 +33,10 @@ public sealed interface SagaStep
                 .findFirst();
     }
 
-    /** An unmodifiable copy that, unlike {@code List.copyOf}, keeps a null element: the fraud result's list is stored as received. */
+    /**
+     * An unmodifiable copy that, unlike {@code List.copyOf}, keeps a null element: the fraud
+     * result's list is stored as received.
+     */
     private static List<String> copyOfReasons(List<String> reasons) {
         return Collections.unmodifiableList(new ArrayList<>(Objects.requireNonNull(reasons, "reasons")));
     }
@@ -154,7 +157,10 @@ public sealed interface SagaStep
             }
         }
 
-        /** Flagged when the reservation would expire before the sender could confirm: the transfer fails at once. */
+        /**
+         * Flagged when the reservation would expire before the sender could confirm: the transfer
+         * fails at once.
+         */
         record FlaggedTooLate(UUID transferId, Instant at, BigDecimal score, List<String> reasons)
                 implements Screen, Verdict {
 

@@ -6,7 +6,10 @@ import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import java.time.Instant;
 import java.util.Objects;
 
-/** What happened to a transfer: one type per event, none of which can be built without what its contract requires. */
+/**
+ * What happened to a transfer: one type per event, none of which can be built without what its
+ * contract requires.
+ */
 public sealed interface OutgoingTransferEvent {
 
     Transfer transfer();

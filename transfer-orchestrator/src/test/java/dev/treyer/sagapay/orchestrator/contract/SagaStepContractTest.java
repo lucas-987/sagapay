@@ -7,7 +7,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** The REST adapter maps a step by name: a value the contract lacks would fail the transfer's detail at runtime. */
+/** The REST adapter maps a step by name: a value the contract lacks would fail at runtime. */
 class SagaStepContractTest {
 
     @ParameterizedTest

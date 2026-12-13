@@ -10,7 +10,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-/** The result of screening a transfer: one type per decision, none of which can be built without what its contract requires. */
+/**
+ * The result of screening a transfer: one type per decision, none of which can be built without
+ * what its contract requires.
+ */
 public sealed interface OutgoingFraudResultEvent {
 
     UUID transferId();

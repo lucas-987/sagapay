@@ -50,7 +50,7 @@ class GrpcTracingInterceptorConfigTest {
                 .build());
 
         // Not an exact count: the cached context shares this registry with other
-        // test classes and the sweeper.
+        // test classes and the expiry job.
         TestObservationRegistryAssert.assertThat(observationRegistry).hasObservationWithNameEqualTo("grpc.server");
     }
 

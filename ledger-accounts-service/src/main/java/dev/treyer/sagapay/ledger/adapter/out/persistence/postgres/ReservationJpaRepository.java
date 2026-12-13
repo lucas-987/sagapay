@@ -16,7 +16,7 @@ public interface ReservationJpaRepository extends JpaRepository<Reservation, UUI
     Optional<Reservation> findByTransferId(String transferId);
 
     /** Filters on {@code expiresAt} rather than the status: an expired hold must stop
-     * counting immediately, not at the next sweep. */
+     * counting immediately, not at the next run of the expiry job. */
     @Query("select coalesce(sum(r.amount), 0) from Reservation r "
             + "where r.accountId = :accountId and r.status = :status and r.expiresAt > CURRENT_TIMESTAMP")
     BigDecimal sumAmountByAccountIdAndStatus(

@@ -724,7 +724,7 @@ class LedgerServiceTest {
 
         int expiredCount = expireOverdueReservationsUseCase.expireOverdueReservations();
 
-        // At least one: the sweep is global and may also expire other tests' rows.
+        // At least one: the expiry is global and may also expire other tests' rows.
         assertThat(expiredCount).isGreaterThanOrEqualTo(1);
         Reservation expired = reservations.findByTransferId(expiredTransferId).orElseThrow();
         Reservation fresh = reservations.findByTransferId(freshTransferId).orElseThrow();

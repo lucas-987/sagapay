@@ -41,14 +41,14 @@ class LedgerGrpcAdapter extends LedgerServiceGrpc.LedgerServiceImplBase {
                 request.getTransferId(),
                 parseUuid("fromAccountId", request.getFromAccountId()),
                 parseUuid("toAccountId", request.getToAccountId()),
-                toMoney(request.getAmount()));
+                moneyFromMoney(request.getAmount()));
 
         ReserveFundsResponse response = switch (result) {
             case ReservationResult.Ok ok ->
                 ReserveFundsResponse.newBuilder()
                         .setStatus(ReserveFundsResponse.Status.STATUS_OK)
                         .setReservationId(ok.reservationId().toString())
-                        .setExpiresAt(toTimestamp(ok.expiresAt()))
+                        .setExpiresAt(timestampFromInstant(ok.expiresAt()))
                         .build();
             case ReservationResult.InsufficientFunds ignored ->
                 ReserveFundsResponse.newBuilder()
@@ -65,7 +65,7 @@ class LedgerGrpcAdapter extends LedgerServiceGrpc.LedgerServiceImplBase {
                 request.getTransferId(),
                 parseUuid("fromAccountId", request.getFromAccountId()),
                 parseUuid("toAccountId", request.getToAccountId()),
-                toMoney(request.getAmount()));
+                moneyFromMoney(request.getAmount()));
 
         PostTransferResponse response =
                 PostTransferResponse.newBuilder().setPosted(true).build();
@@ -85,8 +85,9 @@ class LedgerGrpcAdapter extends LedgerServiceGrpc.LedgerServiceImplBase {
     @Override
     public void getBalance(GetBalanceRequest request, StreamObserver<GetBalanceResponse> responseObserver) {
         Money balance = getBalanceQuery.getBalance(parseUuid("accountId", request.getAccountId()));
-        responseObserver.onNext(
-                GetBalanceResponse.newBuilder().setBalance(toProto(balance)).build());
+        responseObserver.onNext(GetBalanceResponse.newBuilder()
+                .setBalance(protoMoneyFromMoney(balance))
+                .build());
         responseObserver.onCompleted();
     }
 
@@ -100,7 +101,7 @@ class LedgerGrpcAdapter extends LedgerServiceGrpc.LedgerServiceImplBase {
         }
     }
 
-    private static Money toMoney(dev.treyer.sagapay.common.v1.Money money) {
+    private static Money moneyFromMoney(dev.treyer.sagapay.common.v1.Money money) {
         // Same reason as parseUuid.
         try {
             return Money.newInstance(money.getAmount(), money.getCurrency());
@@ -109,14 +110,14 @@ class LedgerGrpcAdapter extends LedgerServiceGrpc.LedgerServiceImplBase {
         }
     }
 
-    private static Timestamp toTimestamp(Instant instant) {
+    private static Timestamp timestampFromInstant(Instant instant) {
         return Timestamp.newBuilder()
                 .setSeconds(instant.getEpochSecond())
                 .setNanos(instant.getNano())
                 .build();
     }
 
-    private static dev.treyer.sagapay.common.v1.Money toProto(Money money) {
+    private static dev.treyer.sagapay.common.v1.Money protoMoneyFromMoney(Money money) {
         return dev.treyer.sagapay.common.v1.Money.newBuilder()
                 .setCurrency(money.currency().getCurrencyCode())
                 .setAmount(money.toPlainString())

@@ -36,27 +36,27 @@ public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
     private static final String UNEXPECTED_ERROR_DETAIL = "unexpected error";
 
     @ExceptionHandler(AccountNotFoundException.class)
-    public ProblemDetail handleAccountNotFound(AccountNotFoundException e) {
+    public ProblemDetail problemFromAccountNotFoundException(AccountNotFoundException e) {
         return ApiProblemDetail.of(HttpStatus.NOT_FOUND, AppErrorCode.ACCOUNT_NOT_FOUND, e.getMessage());
     }
 
     @ExceptionHandler(InvalidCursorException.class)
-    public ProblemDetail handleInvalidCursor(InvalidCursorException e) {
+    public ProblemDetail problemFromInvalidCursorException(InvalidCursorException e) {
         return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_CURSOR, e.getMessage());
     }
 
     @ExceptionHandler(InvalidAccountIdsException.class)
-    public ProblemDetail handleInvalidAccountIds(InvalidAccountIdsException e) {
+    public ProblemDetail problemFromInvalidAccountIdsException(InvalidAccountIdsException e) {
         return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_ACCOUNT_IDS, e.getMessage());
     }
 
     @ExceptionHandler(AccountIdsOutOfBoundsException.class)
-    public ProblemDetail handleAccountIdsOutOfBounds(AccountIdsOutOfBoundsException e) {
+    public ProblemDetail problemFromAccountIdsOutOfBoundsException(AccountIdsOutOfBoundsException e) {
         return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_ACCOUNT_IDS, e.getMessage());
     }
 
     @ExceptionHandler(PostingLimitOutOfBoundsException.class)
-    public ProblemDetail handleLimitOutOfBounds(PostingLimitOutOfBoundsException e) {
+    public ProblemDetail problemFromPostingLimitOutOfBoundsException(PostingLimitOutOfBoundsException e) {
         return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
@@ -64,9 +64,9 @@ public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
      * ids out of bounds answers as the use case's own refusal does, so the answer does not depend on
      * which of the two saw it first. */
     @ExceptionHandler(ConstraintViolationException.class)
-    public ProblemDetail handleConstraintViolation(ConstraintViolationException e) {
+    public ProblemDetail problemFromConstraintViolationException(ConstraintViolationException e) {
         if (e.getConstraintViolations().stream().anyMatch(LedgerRestExceptionHandler::isOnAccountIds)) {
-            return handleAccountIdsOutOfBounds(new AccountIdsOutOfBoundsException());
+            return problemFromAccountIdsOutOfBoundsException(new AccountIdsOutOfBoundsException());
         }
         return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
@@ -80,13 +80,13 @@ public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler(HandleUnknownException.class)
-    public ProblemDetail handleUnknownHandle(HandleUnknownException e) {
+    public ProblemDetail problemFromHandleUnknownException(HandleUnknownException e) {
         return ApiProblemDetail.of(HttpStatus.NOT_FOUND, AppErrorCode.RECIPIENT_NOT_FOUND, e.getMessage());
     }
 
     /** The message stays in the log: it may name internals the caller has no use for. */
     @ExceptionHandler(Exception.class)
-    public ProblemDetail handleUnexpected(Exception e, HttpServletRequest request) {
+    public ProblemDetail problemFromException(Exception e, HttpServletRequest request) {
         log.error(
                 "request failed unexpectedly",
                 kv("http.request.method", request.getMethod()),
@@ -106,7 +106,7 @@ public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
         if (statusCode.value() == HttpStatus.BAD_REQUEST.value()) {
             return super.handleExceptionInternal(ex, body, headers, statusCode, request);
         }
-        ProblemDetail problem = handleUnexpected(ex, ((ServletWebRequest) request).getRequest());
+        ProblemDetail problem = problemFromException(ex, ((ServletWebRequest) request).getRequest());
         return super.handleExceptionInternal(ex, problem, headers, HttpStatus.INTERNAL_SERVER_ERROR, request);
     }
 
@@ -116,7 +116,7 @@ public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
             @Nullable Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
         Object apiBody = body instanceof ApiProblemDetail
                 ? body
-                : ApiProblemDetail.from((ProblemDetail) body, AppErrorCode.MALFORMED_REQUEST);
+                : ApiProblemDetail.fromProblemDetail((ProblemDetail) body, AppErrorCode.MALFORMED_REQUEST);
         return super.createResponseEntity(apiBody, headers, statusCode, request);
     }
 }

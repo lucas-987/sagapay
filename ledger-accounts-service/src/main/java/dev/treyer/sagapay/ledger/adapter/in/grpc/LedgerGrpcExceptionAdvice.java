@@ -15,39 +15,39 @@ import org.springframework.grpc.server.advice.GrpcExceptionHandler;
 public class LedgerGrpcExceptionAdvice {
 
     @GrpcExceptionHandler(AccountNotFoundException.class)
-    public Status handleAccountNotFound(AccountNotFoundException e) {
+    public Status statusFromAccountNotFoundException(AccountNotFoundException e) {
         return Status.NOT_FOUND.withDescription(e.getMessage());
     }
 
     @GrpcExceptionHandler(CurrencyMismatchException.class)
-    public Status handleCurrencyMismatch(CurrencyMismatchException e) {
+    public Status statusFromCurrencyMismatchException(CurrencyMismatchException e) {
         return Status.INVALID_ARGUMENT.withDescription(e.getMessage());
     }
 
     @GrpcExceptionHandler(AmountNotPositiveException.class)
-    public Status handleInvalidAmount(AmountNotPositiveException e) {
+    public Status statusFromAmountNotPositiveException(AmountNotPositiveException e) {
         return Status.INVALID_ARGUMENT.withDescription(e.getMessage());
     }
 
     @GrpcExceptionHandler(MalformedRequestException.class)
-    public Status handleMalformedRequest(MalformedRequestException e) {
+    public Status statusFromMalformedRequestException(MalformedRequestException e) {
         return Status.INVALID_ARGUMENT.withDescription(e.getMessage());
     }
 
     /** {@code Money} rejects more than 4 decimals; unhandled, the client would get
      * INTERNAL with an internal message. */
     @GrpcExceptionHandler(ArithmeticException.class)
-    public Status handleInvalidPrecision(ArithmeticException e) {
+    public Status statusFromArithmeticException(ArithmeticException e) {
         return Status.INVALID_ARGUMENT.withDescription("invalid amount: " + e.getMessage());
     }
 
     @GrpcExceptionHandler(ReservationNotMatchedException.class)
-    public Status handleNoMatchingReservation(ReservationNotMatchedException e) {
+    public Status statusFromReservationNotMatchedException(ReservationNotMatchedException e) {
         return Status.NOT_FOUND.withDescription(e.getMessage());
     }
 
     @GrpcExceptionHandler(TransferReplayMismatchException.class)
-    public Status handleIdempotencyConflict(TransferReplayMismatchException e) {
+    public Status statusFromTransferReplayMismatchException(TransferReplayMismatchException e) {
         return Status.ALREADY_EXISTS.withDescription(e.getMessage());
     }
 }

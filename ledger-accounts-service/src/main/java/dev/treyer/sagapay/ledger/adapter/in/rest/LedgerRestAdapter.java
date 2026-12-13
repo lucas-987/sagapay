@@ -60,9 +60,9 @@ public class LedgerRestAdapter implements V1Api {
         return ResponseEntity.ok(new GetWallet200Response()
                 .accountId(accountId.toString())
                 .currency(wallet.balance().currency().getCurrencyCode())
-                .balance(toMoney(wallet.balance()))
-                .available(toMoney(wallet.available()))
-                .held(toMoney(wallet.held())));
+                .balance(restMoneyFromMoney(wallet.balance()))
+                .available(restMoneyFromMoney(wallet.available()))
+                .held(restMoneyFromMoney(wallet.held())));
     }
 
     @Override
@@ -73,7 +73,7 @@ public class LedgerRestAdapter implements V1Api {
                 listPostingsQuery.listPostings(accountId, from == null ? null : from.toInstant(), after, limit);
 
         List<dev.treyer.sagapay.ledger.model.Posting> items = page.items().stream()
-                .map(posting -> toRestPosting(posting, page.currency()))
+                .map(posting -> restPostingFromPosting(posting, page.currency()))
                 .toList();
         return ResponseEntity.ok(new ListPostings200Response()
                 .items(items)
@@ -119,20 +119,20 @@ public class LedgerRestAdapter implements V1Api {
     }
 
     // The OpenAPI and protobuf Money classes are distinct types despite the name.
-    private static dev.treyer.sagapay.ledger.model.Money toMoney(Money money) {
+    private static dev.treyer.sagapay.ledger.model.Money restMoneyFromMoney(Money money) {
         return new dev.treyer.sagapay.ledger.model.Money()
                 .currency(money.currency().getCurrencyCode())
                 .amount(money.toPlainString());
     }
 
-    private static dev.treyer.sagapay.ledger.model.Posting toRestPosting(Posting posting, String currency) {
+    private static dev.treyer.sagapay.ledger.model.Posting restPostingFromPosting(Posting posting, String currency) {
         return new dev.treyer.sagapay.ledger.model.Posting()
                 .id(posting.getId().toString())
                 .entryGroup(posting.getEntryGroup().toString())
                 .leg(dev.treyer.sagapay.ledger.model.Posting.LegEnum.valueOf(
                         posting.getLeg().name()))
                 .reason(POSTING_REASON_TRANSFER_SETTLE)
-                .amount(toMoney(Money.newInstance(posting.getAmount(), currency)))
+                .amount(restMoneyFromMoney(Money.newInstance(posting.getAmount(), currency)))
                 .refTransferId(posting.getTransferId())
                 .createdAt(posting.getCreatedAt().atOffset(java.time.ZoneOffset.UTC));
     }

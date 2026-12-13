@@ -10,19 +10,19 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
 
 /** Active in every profile: an abandoned reservation is a production concern. */
 @Component
-public class ReservationExpirySweeper {
+public class ReservationExpiryJob {
 
-    private static final Logger log = LoggerFactory.getLogger(ReservationExpirySweeper.class);
+    private static final Logger log = LoggerFactory.getLogger(ReservationExpiryJob.class);
 
     private final ExpireOverdueReservationsUseCase expireOverdueReservationsUseCase;
 
-    public ReservationExpirySweeper(ExpireOverdueReservationsUseCase expireOverdueReservationsUseCase) {
+    public ReservationExpiryJob(ExpireOverdueReservationsUseCase expireOverdueReservationsUseCase) {
         this.expireOverdueReservationsUseCase = expireOverdueReservationsUseCase;
     }
 
-    /** {@code fixedDelay}, so a slow sweep cannot overlap with the next one. */
-    @Scheduled(fixedDelayString = "${ledger.reservation.expiry-sweep-interval-ms:60000}")
-    public void sweep() {
+    /** {@code fixedDelay}, so a slow run cannot overlap with the next one. */
+    @Scheduled(fixedDelayString = "${ledger.reservation.expiry-interval-ms:60000}")
+    public void expireOverdueReservations() {
         int expired = expireOverdueReservationsUseCase.expireOverdueReservations();
         if (expired > 0) {
             log.info("overdue reservations expired", kv("reservation.expired.count", expired));

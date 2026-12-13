@@ -1,8 +1,8 @@
 /*
- * The names of the contracts (ADR 0033). buf.yaml holds the protobuf rules buf knows; the verb of
- * an RPC is checked here, on the descriptor set buf builds, so that a service's verbs are written
- * once for its REST operations and its RPCs. The business terms are read from the vocabulary
- * file of each service, from the root of the repository.
+ * The names of the contracts (ADR 0033) and the shape of the REST paths (ADR 0034). buf.yaml holds
+ * the protobuf rules buf knows; the verb of an RPC is checked here, on the descriptor set buf
+ * builds, so that a service's verbs are written once for its REST operations and its RPCs. The
+ * business terms are read from the vocabulary file of each service, from the root of the repository.
  */
 import { aas3_0, oas3_1 } from '@stoplight/spectral-formats';
 import { casing, falsy, pattern } from '@stoplight/spectral-functions';
@@ -120,6 +120,48 @@ const listRpcTermViolations = (file) =>
       })),
   );
 
+const KEBAB_CASE_SEGMENT = /^([a-z][a-z0-9]*(-[a-z0-9]+)*|\{[a-z][A-Za-z0-9]*\})$/;
+
+const CUSTOM_METHOD_VERB = /^[a-z][A-Za-z0-9]*$/;
+
+const METHODS_OUTSIDE_A_CUSTOM_METHOD = ['put', 'delete', 'patch', 'head', 'options', 'trace'];
+
+// A verb is recognised by the service's own list: nothing else tells it from a noun.
+const listSegmentViolations = (segment, verbs) => {
+  if (!KEBAB_CASE_SEGMENT.test(segment)) {
+    return [`the segment "${segment}" must be lowercase kebab-case or a {parameter}`];
+  }
+  const [firstWord] = segment.split('-');
+  if (verbs.includes(firstWord)) {
+    return [`"${firstWord}" is a verb: an action is written after a colon, not as a segment`];
+  }
+  return [];
+};
+
+const listPathShapeViolations = (pathItem, _options, context) => {
+  const path = context.path.at(-1);
+  const [root, version, ...segments] = path.split('/');
+  if (root !== '' || !/^v[1-9]\d*$/.test(version) || !segments.length) {
+    return [{ message: `"${path}" must be a major version then a resource, as in /v1/transfers` }];
+  }
+  const [resource, ...customMethod] = segments.at(-1).split(':');
+  const verbs = verbsOf(serviceOfDocument(context));
+  const violations = [...segments.slice(0, -1), resource].flatMap((segment) =>
+    listSegmentViolations(segment, verbs),
+  );
+  if (customMethod.length) {
+    if (!CUSTOM_METHOD_VERB.test(customMethod.join(':'))) {
+      violations.push('a custom method is one colon and a camelCase verb');
+    }
+    violations.push(
+      ...METHODS_OUTSIDE_A_CUSTOM_METHOD.filter((method) => method in pathItem).map(
+        (method) => `a custom method takes GET or POST, not ${method.toUpperCase()}`,
+      ),
+    );
+  }
+  return violations.map((violation) => ({ message: `"${path}": ${violation}` }));
+};
+
 const listEventTermViolations = (event) => {
   if (!isTerm(wordsOf(event).slice(0, -1).join(''), ALL_TERMS)) {
     return [{ message: `the event "${event}" must be a business term and a participle` }];
@@ -180,6 +222,13 @@ export default {
         '$.paths[*][*].callbacks',
       ],
       then: { function: falsy },
+    },
+    'path-shape': {
+      message: '{{error}}',
+      severity: 'error',
+      formats: [oas3_1],
+      given: '$.paths[*]',
+      then: { function: listPathShapeViolations },
     },
     'operation-id-verb': {
       message: '{{error}}',

@@ -14,12 +14,11 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * The words the names of one module are judged against, read from the naming-vocabulary.yaml
- * files the contract checks read too.
- *
+ * The words one module's names are judged against, as the contract checks read them too.
  * @param outboundPortVerbs verbs open to the methods of an outbound port, and to nothing else
  * @param staticFactories names a static factory may carry, a trailing {@code *} marking a prefix
  * @param selfConversions names a method may carry to convert its own object
+ * @param eventParticiples what happened to a business term, which may precede it in a type name
  */
 public record Vocabulary(
         List<String> terms,
@@ -29,7 +28,8 @@ public record Vocabulary(
         List<String> refusingVerbs,
         List<String> outboundPortVerbs,
         List<String> staticFactories,
-        List<String> selfConversions) {
+        List<String> selfConversions,
+        List<String> eventParticiples) {
 
     private static final String FILE_NAME = "naming-vocabulary.yaml";
     private static final String TERMS = "terms";
@@ -47,7 +47,8 @@ public record Vocabulary(
                 shared.refusingVerbs,
                 shared.outboundPortVerbs,
                 shared.staticFactories,
-                shared.selfConversions);
+                shared.selfConversions,
+                shared.eventParticiples);
     }
 
     /** For the shared module itself, which owns no command. */
@@ -61,7 +62,8 @@ public record Vocabulary(
                 common.words("refusingVerbs", Casing.CAMEL),
                 common.words("outboundPortVerbs", Casing.CAMEL),
                 common.words("staticFactories", Casing.CAMEL_OR_PREFIX),
-                common.words("selfConversions", Casing.CAMEL));
+                common.words("selfConversions", Casing.CAMEL),
+                common.words("eventParticiples", Casing.PASCAL));
     }
 
     private enum Casing {

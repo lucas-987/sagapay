@@ -28,7 +28,8 @@ class NamingRulesTest {
             List.of("require"),
             List.of("save"),
             List.of("newInstance", "from*"),
-            List.of("toString", "toPlainString", "toSettings"));
+            List.of("toString", "toPlainString", "toSettings"),
+            List.of("Flagged", "Posted"));
 
     private static final JavaClasses FIXTURES = new ClassFileImporter().importPackages(BASE_PACKAGE);
 
@@ -311,11 +312,19 @@ class NamingRulesTest {
                 breaks(
                         "application.port.out.OutgoingFundsEvent",
                         "application.port.out.OutgoingFundsEvent.owner()" + NO_VERB),
-                breaks("domain.AccountOutcome", "domain.AccountOutcome.owner()" + NO_VERB),
+                passes("domain.AccountOutcome"),
                 breaks("application.port.out.FundsStorePort", "application.port.out.FundsStorePort.owner()" + NO_VERB),
+                passes("application.port.out.OutgoingMoneyEvent"),
+                passes("domain.FlaggedAccountDecision"),
+                breaks("domain.FlaggedDecision", "domain.FlaggedDecision" + NO_TERM),
+                passes("domain.AccountMovement"),
                 breaks(
-                        "application.port.out.OutgoingMoneyEvent",
-                        "application.port.out.OutgoingMoneyEvent.owner()" + NO_VERB),
+                        "domain.AccountAlteration",
+                        "domain.AccountAlteration.reason()" + NO_VERB,
+                        "domain.AccountAlteration.holder(int)" + NO_VERB),
+                breaks("domain.AccountOrigin", "domain.AccountOrigin.owner()" + NO_VERB),
+                breaks("application.service.AccountNotice", "application.service.AccountNotice.owner()" + NO_VERB),
+                passes("application.port.out.OutgoingStatementEvent"),
                 passes("application.port.in.PostAccountFeedUseCase"),
                 passes("adapter.in.rest.BufferedAccountFeed"));
     }

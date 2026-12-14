@@ -40,7 +40,7 @@ final class TypeNames {
         }
         if (layer.isCore() && type.isAssignableTo(Throwable.class)) {
             exceptionBreach(type.getSimpleName()).ifPresent(breaches::add);
-        } else if (layer.isDomain() && termStarting(type.getSimpleName()).isEmpty()) {
+        } else if (layer.isDomain() && !startsWithATerm(type.getSimpleName())) {
             breaches.add("starts with no business term");
         } else if (layer.isInboundPort() && type.isInterface()) {
             breaches.addAll(inboundPortBreaches(type));
@@ -64,6 +64,14 @@ final class TypeNames {
                 .filter(term -> name.endsWith(EXCEPTION) && name.length() > term.length() + EXCEPTION.length())
                 .isPresent();
         return follows ? Optional.empty() : Optional.of("is not named <Term><Condition>Exception");
+    }
+
+    /** An event participle may say what happened to the term, as in {@code BlockedTransfer}. */
+    private boolean startsWithATerm(String name) {
+        return termStarting(name).isPresent()
+                || vocabulary.eventParticiples().stream()
+                        .anyMatch(participle -> name.startsWith(participle)
+                                && termStarting(name.substring(participle.length())).isPresent());
     }
 
     /** The longest term, or its plural, that the name starts with as whole words. */

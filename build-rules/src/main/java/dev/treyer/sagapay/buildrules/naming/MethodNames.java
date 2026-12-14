@@ -76,15 +76,21 @@ final class MethodNames {
 
     // A record keeps its component names, and so does the sealed type that declares them for all.
     private static boolean isComponentOfSealedData(JavaMethod method, Layer layer) {
-        if (!layer.isOutboundPort()
+        if (!(layer.isDomain() || layer.isOutboundPort())
                 || !method.getModifiers().contains(JavaModifier.ABSTRACT)
                 || !method.getRawParameterTypes().isEmpty()) {
             return false;
         }
         Class<?> owner = method.getOwner().reflect();
-        return owner.isSealed()
-                && Arrays.stream(owner.getPermittedSubclasses())
-                        .allMatch(permitted -> isRecordWith(permitted, method.getName()));
+        return owner.isSealed() && isHeldByEveryRecordOf(owner, method.getName());
+    }
+
+    private static boolean isHeldByEveryRecordOf(Class<?> type, String component) {
+        if (type.isSealed()) {
+            return Arrays.stream(type.getPermittedSubclasses())
+                    .allMatch(permitted -> isHeldByEveryRecordOf(permitted, component));
+        }
+        return isRecordWith(type, component);
     }
 
     private static boolean isRecordWith(Class<?> type, String component) {

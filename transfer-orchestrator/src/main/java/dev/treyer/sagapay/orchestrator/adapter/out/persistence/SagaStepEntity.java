@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.persistence;
 
-import dev.treyer.sagapay.orchestrator.domain.SagaStepName;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepOutcome;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStepName;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStepOutcome;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -34,11 +34,11 @@ class SagaStepEntity {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "step", nullable = false, updatable = false, length = 16)
-    private SagaStepName step;
+    private TransferSagaStepName step;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "outcome", nullable = false, updatable = false, length = 16)
-    private SagaStepOutcome outcome;
+    private TransferSagaStepOutcome outcome;
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "detail", updatable = false, columnDefinition = "jsonb")
@@ -50,7 +50,12 @@ class SagaStepEntity {
     protected SagaStepEntity() {}
 
     SagaStepEntity(
-            UUID transferId, Instant at, SagaStepName step, SagaStepOutcome outcome, String detail, Instant deadline) {
+            UUID transferId,
+            Instant at,
+            TransferSagaStepName step,
+            TransferSagaStepOutcome outcome,
+            String detail,
+            Instant deadline) {
         this.transferId = transferId;
         this.at = at;
         this.step = step;
@@ -67,11 +72,11 @@ class SagaStepEntity {
         return at;
     }
 
-    SagaStepName getStep() {
+    TransferSagaStepName getStep() {
         return step;
     }
 
-    SagaStepOutcome getOutcome() {
+    TransferSagaStepOutcome getOutcome() {
         return outcome;
     }
 

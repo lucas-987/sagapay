@@ -1,14 +1,14 @@
 package dev.treyer.sagapay.orchestrator.application.port.out;
 
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 
 import java.util.List;
 import java.util.UUID;
 
 public interface SagaStepPort {
 
-    void save(SagaStep step);
+    void save(TransferSagaStep step);
 
     /** Oldest first. */
-    List<SagaStep> listStepsOfTransfer(UUID transferId);
+    List<TransferSagaStep> listStepsOfTransfer(UUID transferId);
 }

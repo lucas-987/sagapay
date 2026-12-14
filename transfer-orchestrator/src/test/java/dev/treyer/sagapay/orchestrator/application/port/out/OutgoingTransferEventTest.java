@@ -5,8 +5,8 @@ import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEven
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent.TransferFailed;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent.TransferInitiated;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent.TransferPosted;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -75,7 +75,7 @@ class OutgoingTransferEventTest {
                         "occurredAt"),
                 Arguments.argumentSet(
                         "TransferFailed without its transfer",
-                        (ThrowingCallable) () -> new TransferFailed(null, AT, FailureReason.INSUFFICIENT_FUNDS),
+                        (ThrowingCallable) () -> new TransferFailed(null, AT, TransferFailureReason.INSUFFICIENT_FUNDS),
                         "transfer"),
                 Arguments.argumentSet(
                         "TransferFailed without its reason",
@@ -83,7 +83,8 @@ class OutgoingTransferEventTest {
                         "reason"),
                 Arguments.argumentSet(
                         "TransferFailed without its instant",
-                        (ThrowingCallable) () -> new TransferFailed(TRANSFER, null, FailureReason.INSUFFICIENT_FUNDS),
+                        (ThrowingCallable)
+                                () -> new TransferFailed(TRANSFER, null, TransferFailureReason.INSUFFICIENT_FUNDS),
                         "occurredAt"));
     }
 

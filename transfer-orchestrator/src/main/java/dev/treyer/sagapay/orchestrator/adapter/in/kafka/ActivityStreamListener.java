@@ -3,7 +3,7 @@ package dev.treyer.sagapay.orchestrator.adapter.in.kafka;
 import dev.treyer.sagapay.common.event.TransferEventType;
 import dev.treyer.sagapay.orchestrator.application.port.in.RelayTransferEventUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferEvent;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,10 +78,10 @@ public class ActivityStreamListener {
             return;
         }
         BigDecimal amount;
-        FailureReason reason;
+        TransferFailureReason reason;
         try {
             amount = new BigDecimal(data.amount());
-            reason = outcome == TransferEvent.Outcome.FAILED ? FailureReason.valueOf(data.reason()) : null;
+            reason = outcome == TransferEvent.Outcome.FAILED ? TransferFailureReason.valueOf(data.reason()) : null;
         } catch (IllegalArgumentException e) {
             // A NumberFormatException is an IllegalArgumentException: one catch covers both values.
             skip(record, "record has a value the stream cannot read", e);

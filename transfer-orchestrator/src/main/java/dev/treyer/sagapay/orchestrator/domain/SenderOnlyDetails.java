@@ -1,7 +1,5 @@
 package dev.treyer.sagapay.orchestrator.domain;
 
-import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -14,15 +12,7 @@ public final class SenderOnlyDetails {
 
     private SenderOnlyDetails() {}
 
-    public static FailureReason failureReason(FailureReason reason, UUID senderId, UUID viewer) {
-        return senderId.equals(viewer) ? reason : null;
-    }
-
-    public static Instant confirmationDeadline(Instant deadline, UUID senderId, UUID viewer) {
-        return senderId.equals(viewer) ? deadline : null;
-    }
-
-    public static <S> List<S> steps(List<S> steps, UUID senderId, UUID viewer) {
-        return senderId.equals(viewer) ? steps : List.of();
+    public static boolean isVisibleTo(UUID senderId, UUID viewer) {
+        return senderId.equals(viewer);
     }
 }

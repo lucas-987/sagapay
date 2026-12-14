@@ -2,7 +2,7 @@ package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferEvent;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferEvent.Outcome;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -23,11 +23,11 @@ class ActivityMappingTest {
     private static final UUID RECIPIENT = UUID.fromString("44444444-4444-4444-8444-444444444444");
     private static final BigDecimal AMOUNT = new BigDecimal("80.0000");
 
-    private static TransferEvent event(Outcome outcome, UUID sender, UUID recipient, FailureReason reason) {
+    private static TransferEvent event(Outcome outcome, UUID sender, UUID recipient, TransferFailureReason reason) {
         return new TransferEvent(EVENT_ID, outcome, TRANSFER_ID, sender, recipient, AMOUNT, "EUR", reason, null);
     }
 
-    private static TransferEvent pushed(Outcome outcome, UUID recipient, FailureReason cause) {
+    private static TransferEvent pushed(Outcome outcome, UUID recipient, TransferFailureReason cause) {
         return new TransferEvent(EVENT_ID, outcome, TRANSFER_ID, SENDER, recipient, AMOUNT, "EUR", cause, null);
     }
 
@@ -54,12 +54,12 @@ class ActivityMappingTest {
     @DisplayName("A failed transfer is pushed with its cause to the sender and without it to the recipient")
     void aFailedTransferCarriesItsCauseToTheSenderOnly() {
         List<ActivityMapping.Delivery> deliveries =
-                ActivityMapping.of(event(Outcome.FAILED, SENDER, RECIPIENT, FailureReason.INSUFFICIENT_FUNDS));
+                ActivityMapping.of(event(Outcome.FAILED, SENDER, RECIPIENT, TransferFailureReason.INSUFFICIENT_FUNDS));
 
         assertThat(deliveries)
                 .containsExactly(
                         new ActivityMapping.Delivery(
-                                SENDER, pushed(Outcome.FAILED, RECIPIENT, FailureReason.INSUFFICIENT_FUNDS)),
+                                SENDER, pushed(Outcome.FAILED, RECIPIENT, TransferFailureReason.INSUFFICIENT_FUNDS)),
                         new ActivityMapping.Delivery(RECIPIENT, pushed(Outcome.FAILED, RECIPIENT, null)));
     }
 
@@ -77,9 +77,9 @@ class ActivityMappingTest {
     @Test
     @DisplayName("A transfer between a user and themselves is pushed once, with the cause")
     void aTransferToSelfIsPushedOnceWithTheCause() {
-        assertThat(ActivityMapping.of(event(Outcome.FAILED, SENDER, SENDER, FailureReason.POST_REJECTED)))
+        assertThat(ActivityMapping.of(event(Outcome.FAILED, SENDER, SENDER, TransferFailureReason.POST_REJECTED)))
                 .containsExactly(new ActivityMapping.Delivery(
-                        SENDER, pushed(Outcome.FAILED, SENDER, FailureReason.POST_REJECTED)));
+                        SENDER, pushed(Outcome.FAILED, SENDER, TransferFailureReason.POST_REJECTED)));
     }
 
     @Test

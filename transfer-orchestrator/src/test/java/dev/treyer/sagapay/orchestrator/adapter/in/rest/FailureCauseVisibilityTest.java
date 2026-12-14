@@ -4,9 +4,9 @@ import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
-import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import dev.treyer.sagapay.orchestrator.security.TestJwtConfiguration;
 import dev.treyer.sagapay.orchestrator.security.TestTokens;
 import org.junit.jupiter.api.DisplayName;
@@ -89,7 +89,7 @@ class FailureCauseVisibilityTest {
 
     private UUID failedForInsufficientFunds(UUID sender, UUID recipient) throws Exception {
         when(ledger.reserveFunds(anyString(), any(), any(), any(Money.class)))
-                .thenReturn(new ReservationResult.InsufficientFunds());
+                .thenReturn(new TransferReservationResult.InsufficientFunds());
         UUID transferId = send(sender, recipient);
         awaitStatus(transferId, "FAILED");
         return transferId;
@@ -97,12 +97,12 @@ class FailureCauseVisibilityTest {
 
     private UUID posted(UUID sender, UUID recipient) throws Exception {
         when(ledger.reserveFunds(anyString(), any(), any(), any(Money.class)))
-                .thenReturn(new ReservationResult.Ok(
+                .thenReturn(new TransferReservationResult.Ok(
                         UUID.randomUUID(), Instant.now().plusSeconds(600)));
         UUID transferId = send(sender, recipient);
         awaitStatus(transferId, "SCREENING");
-        fraudResults.applyFraudResult(new FraudResult(
-                UUID.randomUUID(), transferId, FraudDecision.CLEARED, new BigDecimal("0.1000"), List.of()));
+        fraudResults.applyFraudResult(new ScreeningResult(
+                UUID.randomUUID(), transferId, ScreeningDecision.CLEARED, new BigDecimal("0.1000"), List.of()));
         awaitStatus(transferId, "POSTED");
         return transferId;
     }
@@ -297,7 +297,7 @@ class FailureCauseVisibilityTest {
         UUID recipient = UUID.randomUUID();
         UUID key = UUID.randomUUID();
         when(ledger.reserveFunds(anyString(), any(), any(), any(Money.class)))
-                .thenReturn(new ReservationResult.InsufficientFunds());
+                .thenReturn(new TransferReservationResult.InsufficientFunds());
         UUID transferId =
                 UUID.fromString((String) postTransfer(sender, recipient, key).get("id"));
         awaitStatus(transferId, "FAILED");

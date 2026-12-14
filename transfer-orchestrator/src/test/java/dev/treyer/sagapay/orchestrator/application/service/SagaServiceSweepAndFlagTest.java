@@ -16,10 +16,10 @@ import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.service.SagaTransitionWriter.FlagOutcome;
-import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -144,18 +144,18 @@ class SagaServiceSweepAndFlagTest {
         verify(transferBacklog).listReleasesPending(any(), eq(REPRISE_BATCH_SIZE));
     }
 
-    private FraudResult flagged(UUID transferId) {
-        return new FraudResult(
+    private ScreeningResult flagged(UUID transferId) {
+        return new ScreeningResult(
                 UUID.randomUUID(),
                 transferId,
-                FraudDecision.FLAGGED,
+                ScreeningDecision.FLAGGED,
                 new BigDecimal("0.9000"),
                 List.of("NEW_RECIPIENT"));
     }
 
     @Test
     void aShortenedWindowIsCounted() {
-        FraudResult result = flagged(UUID.randomUUID());
+        ScreeningResult result = flagged(UUID.randomUUID());
         when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.BLOCKED_SHORTENED);
 
         service.applyFraudResult(result);
@@ -165,7 +165,7 @@ class SagaServiceSweepAndFlagTest {
 
     @Test
     void aWholeWindowIsNotCounted() {
-        FraudResult result = flagged(UUID.randomUUID());
+        ScreeningResult result = flagged(UUID.randomUUID());
         when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.BLOCKED);
 
         service.applyFraudResult(result);
@@ -181,7 +181,7 @@ class SagaServiceSweepAndFlagTest {
         when(transfer.getId()).thenReturn(id);
         when(transfer.getReservationId()).thenReturn(reservationId);
         when(transferLookup.find(id)).thenReturn(Optional.of(transfer));
-        FraudResult result = flagged(id);
+        ScreeningResult result = flagged(id);
         when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
 
         service.applyFraudResult(result);
@@ -196,7 +196,7 @@ class SagaServiceSweepAndFlagTest {
         Transfer transfer = mock(Transfer.class);
         when(transfer.getId()).thenReturn(id);
         when(transferLookup.find(id)).thenReturn(Optional.of(transfer));
-        FraudResult result = flagged(id);
+        ScreeningResult result = flagged(id);
         when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
         doThrow(new LedgerUnavailableException(new RuntimeException("down")))
                 .when(ledger)
@@ -221,9 +221,9 @@ class SagaServiceSweepAndFlagTest {
         Transfer transfer = mock(Transfer.class);
         when(transfer.getId()).thenReturn(id);
         when(transferLookup.find(id)).thenReturn(Optional.of(transfer));
-        FraudResult result = flagged(id);
+        ScreeningResult result = flagged(id);
         when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
-        doThrow(new LedgerRejectedException(new SagaStep.Rejection("NOT_FOUND", "no reservation"), null))
+        doThrow(new LedgerRejectedException(new TransferSagaStep.Rejection("NOT_FOUND", "no reservation"), null))
                 .when(ledger)
                 .releaseReservation(any(), any());
 
@@ -247,7 +247,7 @@ class SagaServiceSweepAndFlagTest {
     void aRefusedPostIsAWarningNamingTheLedgerStatus() {
         UUID id = UUID.randomUUID();
         cleared(id);
-        doThrow(new LedgerRejectedException(new SagaStep.Rejection("NOT_FOUND", "expired"), null))
+        doThrow(new LedgerRejectedException(new TransferSagaStep.Rejection("NOT_FOUND", "expired"), null))
                 .when(ledger)
                 .postTransfer(any(), any(), any(), any(Money.class));
         when(writer.tryApplyPostingRejected(eq(id), any(), any(), any(), any())).thenReturn(true);
@@ -267,8 +267,8 @@ class SagaServiceSweepAndFlagTest {
     @Test
     void aClearedResultThatChangesNothingIsLoggedAsSkipped() {
         UUID id = UUID.randomUUID();
-        FraudResult result =
-                new FraudResult(UUID.randomUUID(), id, FraudDecision.CLEARED, new BigDecimal("0.1000"), List.of());
+        ScreeningResult result = new ScreeningResult(
+                UUID.randomUUID(), id, ScreeningDecision.CLEARED, new BigDecimal("0.1000"), List.of());
         when(writer.tryApplyCleared(result)).thenReturn(false);
 
         service.applyFraudResult(result);

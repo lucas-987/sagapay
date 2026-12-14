@@ -24,17 +24,17 @@ class FlaggedTransferDecisionTest {
     private static final Duration MARGIN = Duration.ofSeconds(5);
     private static final BigDecimal SCORE = new BigDecimal("0.9000");
     private static final List<String> REASONS = List.of("NEW_RECIPIENT", "VELOCITY");
-    private static final FraudResult FLAGGED =
-            new FraudResult(UUID.randomUUID(), TRANSFER_ID, FraudDecision.FLAGGED, SCORE, REASONS);
+    private static final ScreeningResult FLAGGED =
+            new ScreeningResult(UUID.randomUUID(), TRANSFER_ID, ScreeningDecision.FLAGGED, SCORE, REASONS);
 
     private static FlaggedTransferDecision awaitConfirmation(Instant verdictAt, Instant deadline, boolean shortened) {
         return new FlaggedTransferDecision.AwaitConfirmation(
-                new SagaStep.Confirm.Opened(TRANSFER_ID, verdictAt, deadline, SCORE, REASONS), shortened);
+                new TransferSagaStep.Confirm.Opened(TRANSFER_ID, verdictAt, deadline, SCORE, REASONS), shortened);
     }
 
     private static FlaggedTransferDecision failAtOnce(Instant verdictAt) {
         return new FlaggedTransferDecision.FailAtOnce(
-                new SagaStep.Screen.FlaggedTooLate(TRANSFER_ID, verdictAt, SCORE, REASONS));
+                new TransferSagaStep.Screen.FlaggedTooLate(TRANSFER_ID, verdictAt, SCORE, REASONS));
     }
 
     private static FlaggedTransferDecision decide(Instant verdictAt, Instant reservationExpiresAt) {
@@ -121,16 +121,17 @@ class FlaggedTransferDecisionTest {
 
     private static FlaggedTransferDecision decide(
             Instant verdictAt, Instant expiresAt, Duration window, Duration margin) {
-        return FlaggedTransferDecision.decide(FLAGGED, verdictAt, expiresAt, window, margin);
+        return FlaggedTransferDecision.fromScreeningResult(FLAGGED, verdictAt, expiresAt, window, margin);
     }
 
     @Test
     void theBlockedStepHoldsACopyOfTheReasonsOfTheFraudResult() {
         List<String> reasons = new ArrayList<>(REASONS);
-        FraudResult result = new FraudResult(UUID.randomUUID(), TRANSFER_ID, FraudDecision.FLAGGED, SCORE, reasons);
+        ScreeningResult result =
+                new ScreeningResult(UUID.randomUUID(), TRANSFER_ID, ScreeningDecision.FLAGGED, SCORE, reasons);
 
-        FlaggedTransferDecision blocked =
-                FlaggedTransferDecision.decide(result, VERDICT_AT, VERDICT_AT.plusSeconds(600), WINDOW, MARGIN);
+        FlaggedTransferDecision blocked = FlaggedTransferDecision.fromScreeningResult(
+                result, VERDICT_AT, VERDICT_AT.plusSeconds(600), WINDOW, MARGIN);
         reasons.add("CHANGED AFTERWARDS");
 
         assertThat(blocked).isEqualTo(awaitConfirmation(VERDICT_AT, VERDICT_AT.plusSeconds(120), false));
@@ -139,10 +140,11 @@ class FlaggedTransferDecisionTest {
     @Test
     void theFailedStepHoldsACopyOfTheReasonsOfTheFraudResult() {
         List<String> reasons = new ArrayList<>(REASONS);
-        FraudResult result = new FraudResult(UUID.randomUUID(), TRANSFER_ID, FraudDecision.FLAGGED, SCORE, reasons);
+        ScreeningResult result =
+                new ScreeningResult(UUID.randomUUID(), TRANSFER_ID, ScreeningDecision.FLAGGED, SCORE, reasons);
 
-        FlaggedTransferDecision failed =
-                FlaggedTransferDecision.decide(result, VERDICT_AT, VERDICT_AT.plusSeconds(1), WINDOW, MARGIN);
+        FlaggedTransferDecision failed = FlaggedTransferDecision.fromScreeningResult(
+                result, VERDICT_AT, VERDICT_AT.plusSeconds(1), WINDOW, MARGIN);
         reasons.add("CHANGED AFTERWARDS");
 
         assertThat(failed).isEqualTo(failAtOnce(VERDICT_AT));
@@ -175,8 +177,14 @@ class FlaggedTransferDecisionTest {
     @ParameterizedTest
     @MethodSource("missingArguments")
     void aMissingArgumentIsRefusedWithItsName(
-            FraudResult result, Instant verdictAt, Instant expiresAt, Duration window, Duration margin, String name) {
-        assertThatThrownBy(() -> FlaggedTransferDecision.decide(result, verdictAt, expiresAt, window, margin))
+            ScreeningResult result,
+            Instant verdictAt,
+            Instant expiresAt,
+            Duration window,
+            Duration margin,
+            String name) {
+        assertThatThrownBy(
+                        () -> FlaggedTransferDecision.fromScreeningResult(result, verdictAt, expiresAt, window, margin))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage(name);
     }

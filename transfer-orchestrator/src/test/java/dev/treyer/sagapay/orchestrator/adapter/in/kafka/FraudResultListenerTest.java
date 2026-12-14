@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.kafka;
 
-import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -22,7 +22,7 @@ class FraudResultListenerTest {
     private static final String EVENT_ID = "6f0c5b8e-5d0e-4a39-9a1e-3f1d2b7c9a10";
     private static final String TRANSFER_ID = "0b7f2a4c-1c53-4a3b-8c55-6a5a1d9f7e21";
 
-    private final List<FraudResult> applied = new ArrayList<>();
+    private final List<ScreeningResult> applied = new ArrayList<>();
     private final FraudResultListener listener =
             new FraudResultListener(applied::add, JsonMapper.builder().build());
 
@@ -60,10 +60,10 @@ class FraudResultListenerTest {
                         + "\"modelVersion\":\"v1\",\"ts\":\"2026-11-01T10:00:00Z\"}"));
 
         assertThat(applied)
-                .containsExactly(new FraudResult(
+                .containsExactly(new ScreeningResult(
                         UUID.fromString(EVENT_ID),
                         UUID.fromString(TRANSFER_ID),
-                        FraudDecision.CLEARED,
+                        ScreeningDecision.CLEARED,
                         new BigDecimal("0.1500"),
                         List.of("AMOUNT_ROUND", "NEW_RECIPIENT")));
     }
@@ -73,10 +73,10 @@ class FraudResultListenerTest {
         listener.onFraudResult(event(EVENT_ID, data(TRANSFER_ID, "FLAGGED", "0.9000", "[\"VELOCITY\"]")));
 
         assertThat(applied)
-                .containsExactly(new FraudResult(
+                .containsExactly(new ScreeningResult(
                         UUID.fromString(EVENT_ID),
                         UUID.fromString(TRANSFER_ID),
-                        FraudDecision.FLAGGED,
+                        ScreeningDecision.FLAGGED,
                         new BigDecimal("0.9000"),
                         List.of("VELOCITY")));
     }
@@ -86,10 +86,10 @@ class FraudResultListenerTest {
         listener.onFraudResult(event(EVENT_ID, data(TRANSFER_ID, "CLEARED", "0", "[]")));
 
         assertThat(applied)
-                .containsExactly(new FraudResult(
+                .containsExactly(new ScreeningResult(
                         UUID.fromString(EVENT_ID),
                         UUID.fromString(TRANSFER_ID),
-                        FraudDecision.CLEARED,
+                        ScreeningDecision.CLEARED,
                         BigDecimal.ZERO,
                         List.of()));
     }

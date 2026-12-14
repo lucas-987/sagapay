@@ -2,7 +2,7 @@ package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -11,8 +11,8 @@ import java.util.UUID;
 
 class FakeLedgerPort implements LedgerPort {
 
-    private ReservationResult reservationResult =
-            new ReservationResult.Ok(UUID.randomUUID(), Instant.now().plusSeconds(300));
+    private TransferReservationResult reservationResult =
+            new TransferReservationResult.Ok(UUID.randomUUID(), Instant.now().plusSeconds(300));
     private RuntimeException reservationFailure;
     private RuntimeException postFailure;
     private int postTransferCallCount = 0;
@@ -32,7 +32,7 @@ class FakeLedgerPort implements LedgerPort {
         this.beforePostAnswer = action;
     }
 
-    void willReserve(ReservationResult result) {
+    void willReserve(TransferReservationResult result) {
         this.reservationResult = result;
         this.reservationFailure = null;
     }
@@ -51,7 +51,8 @@ class FakeLedgerPort implements LedgerPort {
 
     /** The bean is shared by the whole test class. */
     void reset() {
-        willReserve(new ReservationResult.Ok(UUID.randomUUID(), Instant.now().plusSeconds(300)));
+        willReserve(new TransferReservationResult.Ok(
+                UUID.randomUUID(), Instant.now().plusSeconds(300)));
         postFailure = null;
         postTransferCallCount = 0;
         releaseFailure = null;
@@ -80,7 +81,8 @@ class FakeLedgerPort implements LedgerPort {
     }
 
     @Override
-    public ReservationResult reserveFunds(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
+    public TransferReservationResult reserveFunds(
+            String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
         reservedRecipient = toAccountId;
         beforeReservationAnswer.run();
         if (reservationFailure != null) {

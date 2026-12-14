@@ -14,19 +14,23 @@ import java.util.UUID;
  * One entry of a transfer's saga history. Each phase of the saga is a type of its own, and the
  * records of a phase are every state it can reach, each with the data it holds.
  */
-public sealed interface SagaStep
-        permits SagaStep.Reserve, SagaStep.Screen, SagaStep.Confirm, SagaStep.Post, SagaStep.Release {
+public sealed interface TransferSagaStep
+        permits TransferSagaStep.Reserve,
+                TransferSagaStep.Screen,
+                TransferSagaStep.Confirm,
+                TransferSagaStep.Post,
+                TransferSagaStep.Release {
 
     UUID transferId();
 
     Instant at();
 
-    SagaStepName step();
+    TransferSagaStepName getName();
 
-    SagaStepOutcome outcome();
+    TransferSagaStepOutcome getOutcome();
 
     /** The transfer's own confirmation wait: a transfer holds at most one, whatever steps follow it. */
-    static Optional<Confirm.Opened> confirmationOpenedIn(List<SagaStep> steps) {
+    static Optional<Confirm.Opened> findOpenedConfirmation(List<TransferSagaStep> steps) {
         return steps.stream()
                 .filter(Confirm.Opened.class::isInstance)
                 .map(Confirm.Opened.class::cast)
@@ -50,7 +54,7 @@ public sealed interface SagaStep
     /** A step that holds the fraud service's verdict on the transfer. */
     sealed interface Verdict permits Screen.Cleared, Screen.FlaggedTooLate, Confirm.Opened {
 
-        FraudDecision decision();
+        ScreeningDecision getDecision();
 
         BigDecimal score();
 
@@ -73,11 +77,11 @@ public sealed interface SagaStep
     }
 
     /** The hold of the amount on the sender's account. */
-    sealed interface Reserve extends SagaStep permits Reserve.Reserved, Reserve.Rejected {
+    sealed interface Reserve extends TransferSagaStep permits Reserve.Reserved, Reserve.Rejected {
 
         @Override
-        default SagaStepName step() {
-            return SagaStepName.RESERVE;
+        default TransferSagaStepName getName() {
+            return TransferSagaStepName.RESERVE;
         }
 
         record Reserved(UUID transferId, Instant at) implements Reserve {
@@ -88,8 +92,8 @@ public sealed interface SagaStep
             }
 
             @Override
-            public SagaStepOutcome outcome() {
-                return SagaStepOutcome.OK;
+            public TransferSagaStepOutcome getOutcome() {
+                return TransferSagaStepOutcome.OK;
             }
         }
 
@@ -102,18 +106,18 @@ public sealed interface SagaStep
             }
 
             @Override
-            public SagaStepOutcome outcome() {
-                return SagaStepOutcome.FAILED;
+            public TransferSagaStepOutcome getOutcome() {
+                return TransferSagaStepOutcome.FAILED;
             }
         }
     }
 
     /** The fraud screening of the reserved transfer. */
-    sealed interface Screen extends SagaStep permits Screen.Opened, Screen.Cleared, Screen.FlaggedTooLate {
+    sealed interface Screen extends TransferSagaStep permits Screen.Opened, Screen.Cleared, Screen.FlaggedTooLate {
 
         @Override
-        default SagaStepName step() {
-            return SagaStepName.SCREEN;
+        default TransferSagaStepName getName() {
+            return TransferSagaStepName.SCREEN;
         }
 
         record Opened(UUID transferId, Instant at, Instant deadline) implements Screen, Wait {
@@ -125,15 +129,15 @@ public sealed interface SagaStep
             }
 
             /** A screening that waits for the fraud verdict for {@code timeout} from the instant it opens. */
-            public static Opened withTimeout(UUID transferId, Instant openedAt, Duration timeout) {
+            public static Opened newInstance(UUID transferId, Instant openedAt, Duration timeout) {
                 Objects.requireNonNull(openedAt, "openedAt");
                 Objects.requireNonNull(timeout, "timeout");
                 return new Opened(transferId, openedAt, openedAt.plus(timeout));
             }
 
             @Override
-            public SagaStepOutcome outcome() {
-                return SagaStepOutcome.RETRY;
+            public TransferSagaStepOutcome getOutcome() {
+                return TransferSagaStepOutcome.RETRY;
             }
         }
 
@@ -147,13 +151,13 @@ public sealed interface SagaStep
             }
 
             @Override
-            public SagaStepOutcome outcome() {
-                return SagaStepOutcome.OK;
+            public TransferSagaStepOutcome getOutcome() {
+                return TransferSagaStepOutcome.OK;
             }
 
             @Override
-            public FraudDecision decision() {
-                return FraudDecision.CLEARED;
+            public ScreeningDecision getDecision() {
+                return ScreeningDecision.CLEARED;
             }
         }
 
@@ -172,23 +176,23 @@ public sealed interface SagaStep
             }
 
             @Override
-            public SagaStepOutcome outcome() {
-                return SagaStepOutcome.FAILED;
+            public TransferSagaStepOutcome getOutcome() {
+                return TransferSagaStepOutcome.FAILED;
             }
 
             @Override
-            public FraudDecision decision() {
-                return FraudDecision.FLAGGED;
+            public ScreeningDecision getDecision() {
+                return ScreeningDecision.FLAGGED;
             }
         }
     }
 
     /** The sender's confirmation of a transfer the screening flagged. */
-    sealed interface Confirm extends SagaStep permits Confirm.Opened, Confirm.Confirmed {
+    sealed interface Confirm extends TransferSagaStep permits Confirm.Opened, Confirm.Confirmed {
 
         @Override
-        default SagaStepName step() {
-            return SagaStepName.CONFIRM;
+        default TransferSagaStepName getName() {
+            return TransferSagaStepName.CONFIRM;
         }
 
         record Opened(UUID transferId, Instant at, Instant deadline, BigDecimal score, List<String> reasons)
@@ -202,19 +206,19 @@ public sealed interface SagaStep
                 reasons = copyOfReasons(reasons);
             }
 
-            /** A deadline equal to {@code now} has not expired yet: the sender may still confirm at that instant. */
+            // A deadline equal to now has not expired yet: the sender may still confirm at that instant.
             public boolean isPastDeadline(Instant now) {
                 return deadline.isBefore(now);
             }
 
             @Override
-            public SagaStepOutcome outcome() {
-                return SagaStepOutcome.RETRY;
+            public TransferSagaStepOutcome getOutcome() {
+                return TransferSagaStepOutcome.RETRY;
             }
 
             @Override
-            public FraudDecision decision() {
-                return FraudDecision.FLAGGED;
+            public ScreeningDecision getDecision() {
+                return ScreeningDecision.FLAGGED;
             }
         }
 
@@ -226,18 +230,18 @@ public sealed interface SagaStep
             }
 
             @Override
-            public SagaStepOutcome outcome() {
-                return SagaStepOutcome.OK;
+            public TransferSagaStepOutcome getOutcome() {
+                return TransferSagaStepOutcome.OK;
             }
         }
     }
 
     /** The settlement postings on the ledger. */
-    sealed interface Post extends SagaStep permits Post.Posted, Post.Rejected {
+    sealed interface Post extends TransferSagaStep permits Post.Posted, Post.Rejected {
 
         @Override
-        default SagaStepName step() {
-            return SagaStepName.POST;
+        default TransferSagaStepName getName() {
+            return TransferSagaStepName.POST;
         }
 
         record Posted(UUID transferId, Instant at) implements Post {
@@ -248,8 +252,8 @@ public sealed interface SagaStep
             }
 
             @Override
-            public SagaStepOutcome outcome() {
-                return SagaStepOutcome.OK;
+            public TransferSagaStepOutcome getOutcome() {
+                return TransferSagaStepOutcome.OK;
             }
         }
 
@@ -262,18 +266,18 @@ public sealed interface SagaStep
             }
 
             @Override
-            public SagaStepOutcome outcome() {
-                return SagaStepOutcome.FAILED;
+            public TransferSagaStepOutcome getOutcome() {
+                return TransferSagaStepOutcome.FAILED;
             }
         }
     }
 
     /** The release of the hold of a transfer that will not be posted. */
-    sealed interface Release extends SagaStep permits Release.Pending, Release.Released, Release.Rejected {
+    sealed interface Release extends TransferSagaStep permits Release.Pending, Release.Released, Release.Rejected {
 
         @Override
-        default SagaStepName step() {
-            return SagaStepName.RELEASE;
+        default TransferSagaStepName getName() {
+            return TransferSagaStepName.RELEASE;
         }
 
         record Pending(UUID transferId, Instant at) implements Release {
@@ -284,8 +288,8 @@ public sealed interface SagaStep
             }
 
             @Override
-            public SagaStepOutcome outcome() {
-                return SagaStepOutcome.RETRY;
+            public TransferSagaStepOutcome getOutcome() {
+                return TransferSagaStepOutcome.RETRY;
             }
         }
 
@@ -297,8 +301,8 @@ public sealed interface SagaStep
             }
 
             @Override
-            public SagaStepOutcome outcome() {
-                return SagaStepOutcome.COMPENSATED;
+            public TransferSagaStepOutcome getOutcome() {
+                return TransferSagaStepOutcome.COMPENSATED;
             }
         }
 
@@ -311,8 +315,8 @@ public sealed interface SagaStep
             }
 
             @Override
-            public SagaStepOutcome outcome() {
-                return SagaStepOutcome.FAILED;
+            public TransferSagaStepOutcome getOutcome() {
+                return TransferSagaStepOutcome.FAILED;
             }
         }
     }

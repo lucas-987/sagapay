@@ -6,12 +6,12 @@ import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCa
 import dev.treyer.sagapay.orchestrator.application.port.in.ConfirmTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.GetTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.InitiateTransferUseCase;
-import dev.treyer.sagapay.orchestrator.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.PostClearedTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.SweepOverdueTransfersUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.SweepReprisePendingTransfersUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
+import dev.treyer.sagapay.orchestrator.application.port.in.TransferPageSizeOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
@@ -22,19 +22,19 @@ import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
-import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.IdempotencyKeyReusedException;
-import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
+import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
+import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.SenderOnlyDetails;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferCursor;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
+import dev.treyer.sagapay.orchestrator.domain.TransferIdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.TransferNotBlockedException;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
-import dev.treyer.sagapay.orchestrator.domain.VerificationExpiredException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -71,7 +71,7 @@ public class SagaService
     private static final Logger log = LoggerFactory.getLogger(SagaService.class);
 
     private record Deadline(
-            TransferStatus waitingStatus, FailureReason failureReason, Supplier<List<Transfer>> overdue) {}
+            TransferStatus waitingStatus, TransferFailureReason failureReason, Supplier<List<Transfer>> overdue) {}
 
     private record Reprise(Supplier<List<Transfer>> stuck, Consumer<Transfer> resume) {}
 
@@ -152,7 +152,7 @@ public class SagaService
                     kv("transfer.id", transfer.getId()),
                     kv("sender.id", senderId),
                     kv("idempotency.key", idempotencyKey));
-            throw new IdempotencyKeyReusedException(idempotencyKey);
+            throw new TransferIdempotencyKeyReusedException(idempotencyKey);
         }
 
         if (initiated) {
@@ -179,7 +179,7 @@ public class SagaService
             return;
         }
 
-        ReservationResult result;
+        TransferReservationResult result;
         try {
             result = ledger.reserveFunds(
                     transferId.toString(),
@@ -188,7 +188,11 @@ public class SagaService
                     Money.newInstance(transfer.getAmount(), transfer.getCurrency()));
         } catch (LedgerRejectedException e) {
             if (writer.tryApplyReservationRejected(
-                    transferId, transfer, TransferStatus.INITIATED, FailureReason.RESERVE_REJECTED, e.rejection())) {
+                    transferId,
+                    transfer,
+                    TransferStatus.INITIATED,
+                    TransferFailureReason.RESERVE_REJECTED,
+                    e.rejection())) {
                 log.warn(
                         "transfer failed, reservation refused by the ledger",
                         kv("transfer.id", transferId),
@@ -199,12 +203,12 @@ public class SagaService
         }
 
         switch (result) {
-            case ReservationResult.Ok ok -> {
+            case TransferReservationResult.Ok ok -> {
                 if (writer.tryApplyReserved(transferId, transfer, ok.reservationId(), ok.expiresAt())) {
                     log.info("funds reserved, transfer in screening", kv("transfer.id", transferId));
                 }
             }
-            case ReservationResult.InsufficientFunds ignored -> {
+            case TransferReservationResult.InsufficientFunds ignored -> {
                 if (writer.tryApplyInsufficientFunds(transferId, transfer)) {
                     log.info("transfer failed, insufficient funds", kv("transfer.id", transferId));
                 }
@@ -213,8 +217,8 @@ public class SagaService
     }
 
     @Override
-    public void applyFraudResult(FraudResult result) {
-        if (result.decision() == FraudDecision.FLAGGED) {
+    public void applyFraudResult(ScreeningResult result) {
+        if (result.decision() == ScreeningDecision.FLAGGED) {
             applyFlagged(result);
             return;
         }
@@ -234,7 +238,7 @@ public class SagaService
         }
     }
 
-    private void applyFlagged(FraudResult result) {
+    private void applyFlagged(ScreeningResult result) {
         UUID transferId = result.transferId();
         switch (writer.tryApplyFlagged(result)) {
             case BLOCKED -> log.info("transfer blocked on fraud flag", kv("transfer.id", transferId));
@@ -289,7 +293,7 @@ public class SagaService
             // Typically an expired reservation: the ledger will never post it, and
             // a refused postTransfer moved no money, so FAILED is the outcome.
             if (writer.tryApplyPostingRejected(
-                    transferId, transfer, TransferStatus.CLEARED, FailureReason.POST_REJECTED, e.rejection())) {
+                    transferId, transfer, TransferStatus.CLEARED, TransferFailureReason.POST_REJECTED, e.rejection())) {
                 log.warn(
                         "transfer failed, post refused by the ledger",
                         kv("transfer.id", transferId),
@@ -345,11 +349,11 @@ public class SagaService
         List<Deadline> deadlines = List.of(
                 new Deadline(
                         TransferStatus.SCREENING,
-                        FailureReason.SCREENING_TIMEOUT,
+                        TransferFailureReason.SCREENING_TIMEOUT,
                         () -> transferBacklog.listOverdueScreenings(now, overdueBatchSize)),
                 new Deadline(
                         TransferStatus.BLOCKED,
-                        FailureReason.VERIFICATION_EXPIRED,
+                        TransferFailureReason.VERIFICATION_EXPIRED,
                         () -> transferBacklog.listOverdueConfirmations(now, overdueBatchSize)));
         int ended = 0;
         try {
@@ -406,7 +410,7 @@ public class SagaService
     public Page listTransfers(
             UUID userId, Direction direction, TransferStatus status, TransferCursor after, int limit) {
         if (limit < 1 || limit > LIST_TRANSFERS_MAX_LIMIT) {
-            throw new LimitOutOfBoundsException(limit, LIST_TRANSFERS_MAX_LIMIT);
+            throw new TransferPageSizeOutOfBoundsException(limit, LIST_TRANSFERS_MAX_LIMIT);
         }
         boolean includeSent = direction != Direction.RECEIVED;
         boolean includeReceived = direction != Direction.SENT;
@@ -418,7 +422,7 @@ public class SagaService
                 userId, includeSent, includeReceived, status, afterCreatedAt, afterId, limit + 1);
         boolean hasMore = rows.size() > limit;
         List<Transfer> items = hasMore ? rows.subList(0, limit) : rows;
-        TransferCursor next = hasMore ? TransferCursor.of(items.get(items.size() - 1)) : null;
+        TransferCursor next = hasMore ? TransferCursor.fromTransfer(items.get(items.size() - 1)) : null;
         return new Page(items, next);
     }
 
@@ -428,15 +432,15 @@ public class SagaService
                 .find(transferId)
                 .filter(found -> userId.equals(found.getSenderId()) || userId.equals(found.getRecipientId()))
                 .orElseThrow(() -> new TransferNotFoundException(transferId));
-        List<SagaStep> steps = sagaSteps.listStepsOfTransfer(transferId);
+        List<TransferSagaStep> steps = sagaSteps.listStepsOfTransfer(transferId);
         return new TransferWithSteps(
                 transfer,
-                SenderOnlyDetails.steps(steps, transfer.getSenderId(), userId),
+                SenderOnlyDetails.isVisibleTo(transfer.getSenderId(), userId) ? steps : List.of(),
                 deadlineShownTo(transfer, steps, userId));
     }
 
     /** Only the sender of a blocked transfer is shown its deadline. */
-    private static Instant deadlineShownTo(Transfer transfer, List<SagaStep> steps, UUID userId) {
+    private static Instant deadlineShownTo(Transfer transfer, List<TransferSagaStep> steps, UUID userId) {
         if (transfer.getStatus() != TransferStatus.BLOCKED
                 || !transfer.getSenderId().equals(userId)) {
             return null;
@@ -451,14 +455,14 @@ public class SagaService
                 .filter(found -> senderId.equals(found.getSenderId()))
                 .orElseThrow(() -> new TransferNotFoundException(transferId));
         if (isExpired(transfer)) {
-            throw new VerificationExpiredException(transferId);
+            throw new ConfirmationExpiredException(transferId);
         }
         if (transfer.getStatus() != TransferStatus.BLOCKED) {
             throw new TransferNotBlockedException(transferId);
         }
         if (!MessageDigest.isEqual(code.getBytes(StandardCharsets.UTF_8), verificationCode)) {
             log.warn("verification code rejected", kv("transfer.id", transferId));
-            throw new InvalidVerificationCodeException(transferId);
+            throw new ConfirmationCodeInvalidException(transferId);
         }
         if (!writer.tryApplyConfirmed(transferId, clock.instant())) {
             throw lostConfirmation(transferId);
@@ -472,7 +476,7 @@ public class SagaService
     private RuntimeException lostConfirmation(UUID transferId) {
         Transfer current = requireTransfer(transferId);
         if (current.hasFailedForExpiredConfirmation() || current.getStatus() == TransferStatus.BLOCKED) {
-            return new VerificationExpiredException(transferId);
+            return new ConfirmationExpiredException(transferId);
         }
         return new TransferNotBlockedException(transferId);
     }
@@ -488,8 +492,8 @@ public class SagaService
                 .isPastDeadline(clock.instant());
     }
 
-    private static SagaStep.Confirm.Opened openConfirmation(Transfer transfer, List<SagaStep> steps) {
-        return SagaStep.confirmationOpenedIn(steps)
+    private static TransferSagaStep.Confirm.Opened openConfirmation(Transfer transfer, List<TransferSagaStep> steps) {
+        return TransferSagaStep.findOpenedConfirmation(steps)
                 .orElseThrow(() -> new IllegalStateException(
                         "blocked transfer " + transfer.getId() + " has no open confirmation window"));
     }

@@ -1,9 +1,9 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.persistence;
 
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
-import dev.treyer.sagapay.orchestrator.domain.SagaStep.Rejection;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepName;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepOutcome;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep.Rejection;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStepName;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStepOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -41,100 +41,100 @@ class SagaStepMapperTest {
         return Stream.of(
                 Arguments.argumentSet(
                         "Reserve.Reserved",
-                        new SagaStep.Reserve.Reserved(TRANSFER_ID, AT),
-                        SagaStepName.RESERVE,
-                        SagaStepOutcome.OK,
+                        new TransferSagaStep.Reserve.Reserved(TRANSFER_ID, AT),
+                        TransferSagaStepName.RESERVE,
+                        TransferSagaStepOutcome.OK,
                         null,
                         null),
                 Arguments.argumentSet(
                         "Reserve.Rejected",
-                        new SagaStep.Reserve.Rejected(TRANSFER_ID, AT, REJECTION),
-                        SagaStepName.RESERVE,
-                        SagaStepOutcome.FAILED,
+                        new TransferSagaStep.Reserve.Rejected(TRANSFER_ID, AT, REJECTION),
+                        TransferSagaStepName.RESERVE,
+                        TransferSagaStepOutcome.FAILED,
                         REJECTION_JSON,
                         null),
                 Arguments.argumentSet(
                         "Reserve.Rejected without a rejection",
-                        new SagaStep.Reserve.Rejected(TRANSFER_ID, AT, null),
-                        SagaStepName.RESERVE,
-                        SagaStepOutcome.FAILED,
+                        new TransferSagaStep.Reserve.Rejected(TRANSFER_ID, AT, null),
+                        TransferSagaStepName.RESERVE,
+                        TransferSagaStepOutcome.FAILED,
                         null,
                         null),
                 Arguments.argumentSet(
                         "Reserve.Rejected whose rejection has no message",
-                        new SagaStep.Reserve.Rejected(TRANSFER_ID, AT, new Rejection("UNAVAILABLE", null)),
-                        SagaStepName.RESERVE,
-                        SagaStepOutcome.FAILED,
+                        new TransferSagaStep.Reserve.Rejected(TRANSFER_ID, AT, new Rejection("UNAVAILABLE", null)),
+                        TransferSagaStepName.RESERVE,
+                        TransferSagaStepOutcome.FAILED,
                         "{\"ledgerStatus\":\"UNAVAILABLE\",\"message\":null}",
                         null),
                 Arguments.argumentSet(
                         "Screen.Opened",
-                        new SagaStep.Screen.Opened(TRANSFER_ID, AT, DEADLINE),
-                        SagaStepName.SCREEN,
-                        SagaStepOutcome.RETRY,
+                        new TransferSagaStep.Screen.Opened(TRANSFER_ID, AT, DEADLINE),
+                        TransferSagaStepName.SCREEN,
+                        TransferSagaStepOutcome.RETRY,
                         null,
                         DEADLINE),
                 Arguments.argumentSet(
                         "Screen.Cleared",
-                        new SagaStep.Screen.Cleared(TRANSFER_ID, AT, SCORE, REASONS),
-                        SagaStepName.SCREEN,
-                        SagaStepOutcome.OK,
+                        new TransferSagaStep.Screen.Cleared(TRANSFER_ID, AT, SCORE, REASONS),
+                        TransferSagaStepName.SCREEN,
+                        TransferSagaStepOutcome.OK,
                         CLEARED_JSON,
                         null),
                 Arguments.argumentSet(
                         "Screen.FlaggedTooLate",
-                        new SagaStep.Screen.FlaggedTooLate(TRANSFER_ID, AT, SCORE, REASONS),
-                        SagaStepName.SCREEN,
-                        SagaStepOutcome.FAILED,
+                        new TransferSagaStep.Screen.FlaggedTooLate(TRANSFER_ID, AT, SCORE, REASONS),
+                        TransferSagaStepName.SCREEN,
+                        TransferSagaStepOutcome.FAILED,
                         FLAGGED_JSON,
                         null),
                 Arguments.argumentSet(
                         "Confirm.Opened",
-                        new SagaStep.Confirm.Opened(TRANSFER_ID, AT, DEADLINE, SCORE, REASONS),
-                        SagaStepName.CONFIRM,
-                        SagaStepOutcome.RETRY,
+                        new TransferSagaStep.Confirm.Opened(TRANSFER_ID, AT, DEADLINE, SCORE, REASONS),
+                        TransferSagaStepName.CONFIRM,
+                        TransferSagaStepOutcome.RETRY,
                         FLAGGED_JSON,
                         DEADLINE),
                 Arguments.argumentSet(
                         "Confirm.Confirmed",
-                        new SagaStep.Confirm.Confirmed(TRANSFER_ID, AT),
-                        SagaStepName.CONFIRM,
-                        SagaStepOutcome.OK,
+                        new TransferSagaStep.Confirm.Confirmed(TRANSFER_ID, AT),
+                        TransferSagaStepName.CONFIRM,
+                        TransferSagaStepOutcome.OK,
                         "{\"verification\":\"SENDER_CONFIRMED\"}",
                         null),
                 Arguments.argumentSet(
                         "Post.Posted",
-                        new SagaStep.Post.Posted(TRANSFER_ID, AT),
-                        SagaStepName.POST,
-                        SagaStepOutcome.OK,
+                        new TransferSagaStep.Post.Posted(TRANSFER_ID, AT),
+                        TransferSagaStepName.POST,
+                        TransferSagaStepOutcome.OK,
                         null,
                         null),
                 Arguments.argumentSet(
                         "Post.Rejected",
-                        new SagaStep.Post.Rejected(TRANSFER_ID, AT, REJECTION),
-                        SagaStepName.POST,
-                        SagaStepOutcome.FAILED,
+                        new TransferSagaStep.Post.Rejected(TRANSFER_ID, AT, REJECTION),
+                        TransferSagaStepName.POST,
+                        TransferSagaStepOutcome.FAILED,
                         REJECTION_JSON,
                         null),
                 Arguments.argumentSet(
                         "Release.Pending",
-                        new SagaStep.Release.Pending(TRANSFER_ID, AT),
-                        SagaStepName.RELEASE,
-                        SagaStepOutcome.RETRY,
+                        new TransferSagaStep.Release.Pending(TRANSFER_ID, AT),
+                        TransferSagaStepName.RELEASE,
+                        TransferSagaStepOutcome.RETRY,
                         null,
                         null),
                 Arguments.argumentSet(
                         "Release.Released",
-                        new SagaStep.Release.Released(TRANSFER_ID, AT),
-                        SagaStepName.RELEASE,
-                        SagaStepOutcome.COMPENSATED,
+                        new TransferSagaStep.Release.Released(TRANSFER_ID, AT),
+                        TransferSagaStepName.RELEASE,
+                        TransferSagaStepOutcome.COMPENSATED,
                         null,
                         null),
                 Arguments.argumentSet(
                         "Release.Rejected",
-                        new SagaStep.Release.Rejected(TRANSFER_ID, AT, REJECTION),
-                        SagaStepName.RELEASE,
-                        SagaStepOutcome.FAILED,
+                        new TransferSagaStep.Release.Rejected(TRANSFER_ID, AT, REJECTION),
+                        TransferSagaStepName.RELEASE,
+                        TransferSagaStepOutcome.FAILED,
                         REJECTION_JSON,
                         null));
     }
@@ -142,7 +142,11 @@ class SagaStepMapperTest {
     @ParameterizedTest
     @MethodSource("kinds")
     void aStepIsWrittenUnderItsStepOutcomeDetailAndDeadline(
-            SagaStep step, SagaStepName name, SagaStepOutcome outcome, String detail, Instant deadline) {
+            TransferSagaStep step,
+            TransferSagaStepName name,
+            TransferSagaStepOutcome outcome,
+            String detail,
+            Instant deadline) {
         SagaStepEntity entity = mapper.sagaStepEntityFromSagaStep(step);
 
         assertThat(entity.getTransferId()).isEqualTo(TRANSFER_ID);
@@ -156,7 +160,11 @@ class SagaStepMapperTest {
     @ParameterizedTest
     @MethodSource("kinds")
     void anEntityIsReadBackAsTheStepItWasWrittenFrom(
-            SagaStep step, SagaStepName name, SagaStepOutcome outcome, String detail, Instant deadline) {
+            TransferSagaStep step,
+            TransferSagaStepName name,
+            TransferSagaStepOutcome outcome,
+            String detail,
+            Instant deadline) {
         SagaStepEntity entity = new SagaStepEntity(TRANSFER_ID, AT, name, outcome, detail, deadline);
 
         assertThat(mapper.sagaStepFromSagaStepEntity(entity)).isEqualTo(step);
@@ -164,7 +172,7 @@ class SagaStepMapperTest {
 
     @ParameterizedTest
     @MethodSource("pairsWithoutAKind")
-    void anEntityWhosePairIsNoKindIsRefused(SagaStepName name, SagaStepOutcome outcome) {
+    void anEntityWhosePairIsNoKindIsRefused(TransferSagaStepName name, TransferSagaStepOutcome outcome) {
         SagaStepEntity entity = new SagaStepEntity(TRANSFER_ID, AT, name, outcome, null, null);
 
         assertThatThrownBy(() -> mapper.sagaStepFromSagaStepEntity(entity))
@@ -174,20 +182,24 @@ class SagaStepMapperTest {
 
     static Stream<Arguments> pairsWithoutAKind() {
         return Stream.of(
-                Arguments.of(SagaStepName.RESERVE, SagaStepOutcome.RETRY),
-                Arguments.of(SagaStepName.RESERVE, SagaStepOutcome.COMPENSATED),
-                Arguments.of(SagaStepName.SCREEN, SagaStepOutcome.COMPENSATED),
-                Arguments.of(SagaStepName.CONFIRM, SagaStepOutcome.FAILED),
-                Arguments.of(SagaStepName.CONFIRM, SagaStepOutcome.COMPENSATED),
-                Arguments.of(SagaStepName.POST, SagaStepOutcome.RETRY),
-                Arguments.of(SagaStepName.POST, SagaStepOutcome.COMPENSATED),
-                Arguments.of(SagaStepName.RELEASE, SagaStepOutcome.OK));
+                Arguments.of(TransferSagaStepName.RESERVE, TransferSagaStepOutcome.RETRY),
+                Arguments.of(TransferSagaStepName.RESERVE, TransferSagaStepOutcome.COMPENSATED),
+                Arguments.of(TransferSagaStepName.SCREEN, TransferSagaStepOutcome.COMPENSATED),
+                Arguments.of(TransferSagaStepName.CONFIRM, TransferSagaStepOutcome.FAILED),
+                Arguments.of(TransferSagaStepName.CONFIRM, TransferSagaStepOutcome.COMPENSATED),
+                Arguments.of(TransferSagaStepName.POST, TransferSagaStepOutcome.RETRY),
+                Arguments.of(TransferSagaStepName.POST, TransferSagaStepOutcome.COMPENSATED),
+                Arguments.of(TransferSagaStepName.RELEASE, TransferSagaStepOutcome.OK));
     }
 
     @ParameterizedTest
     @MethodSource("entitiesMissingWhatTheirKindNeeds")
     void anEntityMissingWhatItsKindNeedsIsRefused(
-            SagaStepName name, SagaStepOutcome outcome, String detail, Instant deadline, String missing) {
+            TransferSagaStepName name,
+            TransferSagaStepOutcome outcome,
+            String detail,
+            Instant deadline,
+            String missing) {
         SagaStepEntity entity = new SagaStepEntity(TRANSFER_ID, AT, name, outcome, detail, deadline);
 
         assertThatThrownBy(() -> mapper.sagaStepFromSagaStepEntity(entity))
@@ -197,17 +209,17 @@ class SagaStepMapperTest {
 
     static Stream<Arguments> entitiesMissingWhatTheirKindNeeds() {
         return Stream.of(
-                Arguments.of(SagaStepName.SCREEN, SagaStepOutcome.OK, null, null, "detail"),
-                Arguments.of(SagaStepName.SCREEN, SagaStepOutcome.FAILED, null, null, "detail"),
-                Arguments.of(SagaStepName.CONFIRM, SagaStepOutcome.RETRY, null, DEADLINE, "detail"),
-                Arguments.of(SagaStepName.POST, SagaStepOutcome.FAILED, null, null, "detail"),
-                Arguments.of(SagaStepName.RELEASE, SagaStepOutcome.FAILED, null, null, "detail"));
+                Arguments.of(TransferSagaStepName.SCREEN, TransferSagaStepOutcome.OK, null, null, "detail"),
+                Arguments.of(TransferSagaStepName.SCREEN, TransferSagaStepOutcome.FAILED, null, null, "detail"),
+                Arguments.of(TransferSagaStepName.CONFIRM, TransferSagaStepOutcome.RETRY, null, DEADLINE, "detail"),
+                Arguments.of(TransferSagaStepName.POST, TransferSagaStepOutcome.FAILED, null, null, "detail"),
+                Arguments.of(TransferSagaStepName.RELEASE, TransferSagaStepOutcome.FAILED, null, null, "detail"));
     }
 
     @Test
     void aWaitEntityWithoutItsDeadlineIsRefusedByTheStepItBuilds() {
-        SagaStepEntity entity =
-                new SagaStepEntity(TRANSFER_ID, AT, SagaStepName.SCREEN, SagaStepOutcome.RETRY, null, null);
+        SagaStepEntity entity = new SagaStepEntity(
+                TRANSFER_ID, AT, TransferSagaStepName.SCREEN, TransferSagaStepOutcome.RETRY, null, null);
 
         assertThatThrownBy(() -> mapper.sagaStepFromSagaStepEntity(entity))
                 .isInstanceOf(NullPointerException.class)

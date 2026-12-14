@@ -5,7 +5,7 @@ import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import dev.treyer.sagapay.orchestrator.security.LedgerContainer;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
@@ -86,9 +86,9 @@ class LedgerCircuitBreakerTest {
     @Test
     @Order(2)
     void killingTheLedgerContainerOpensTheCircuitAndFallsBackToLedgerUnavailable() {
-        ReservationResult before = ledgerPort.reserveFunds(
+        TransferReservationResult before = ledgerPort.reserveFunds(
                 UUID.randomUUID().toString(), bobAccountId, bobAccountId, Money.newInstance("1.00", "EUR"));
-        assertThat(before).isInstanceOf(ReservationResult.Ok.class);
+        assertThat(before).isInstanceOf(TransferReservationResult.Ok.class);
 
         LEDGER.stop();
 

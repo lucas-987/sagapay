@@ -5,8 +5,8 @@ import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.service.SagaService;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -189,7 +189,8 @@ class FraudResultsRetryTest {
         private final List<String> postedTransferIds = new CopyOnWriteArrayList<>();
 
         @Override
-        public ReservationResult reserveFunds(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
+        public TransferReservationResult reserveFunds(
+                String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
             throw new UnsupportedOperationException();
         }
 
@@ -215,7 +216,7 @@ class FraudResultsRetryTest {
         }
 
         @Override
-        public void applyFraudResult(FraudResult result) {
+        public void applyFraudResult(ScreeningResult result) {
             attempts.computeIfAbsent(result.transferId(), id -> new AtomicInteger())
                     .incrementAndGet();
             AtomicInteger left = failuresLeft.get(result.transferId());

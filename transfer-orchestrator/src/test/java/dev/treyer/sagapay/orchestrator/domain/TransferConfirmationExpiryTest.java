@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class TransferConfirmationExpiryTest {
 
-    private static Transfer transfer(TransferStatus status, FailureReason failureReason) {
+    private static Transfer transfer(TransferStatus status, TransferFailureReason failureReason) {
         Transfer transfer = new Transfer(
                 UUID.fromString("0a1b2c3d-0000-4000-8000-000000000001"),
                 UUID.fromString("0a1b2c3d-0000-4000-8000-000000000002"),
@@ -32,14 +32,14 @@ class TransferConfirmationExpiryTest {
 
     @Test
     void aTransferFailedForAnExpiredConfirmationSaysSo() {
-        assertThat(transfer(TransferStatus.FAILED, FailureReason.VERIFICATION_EXPIRED)
+        assertThat(transfer(TransferStatus.FAILED, TransferFailureReason.VERIFICATION_EXPIRED)
                         .hasFailedForExpiredConfirmation())
                 .isTrue();
     }
 
     @ParameterizedTest
-    @EnumSource(value = FailureReason.class, names = "VERIFICATION_EXPIRED", mode = EnumSource.Mode.EXCLUDE)
-    void aTransferFailedForAnotherReasonDoesNot(FailureReason failureReason) {
+    @EnumSource(value = TransferFailureReason.class, names = "VERIFICATION_EXPIRED", mode = EnumSource.Mode.EXCLUDE)
+    void aTransferFailedForAnotherReasonDoesNot(TransferFailureReason failureReason) {
         assertThat(transfer(TransferStatus.FAILED, failureReason).hasFailedForExpiredConfirmation())
                 .isFalse();
     }
@@ -53,7 +53,7 @@ class TransferConfirmationExpiryTest {
     @ParameterizedTest
     @EnumSource(value = TransferStatus.class, names = "FAILED", mode = EnumSource.Mode.EXCLUDE)
     void aTransferThatDidNotFailDoesNot(TransferStatus status) {
-        assertThat(transfer(status, FailureReason.VERIFICATION_EXPIRED).hasFailedForExpiredConfirmation())
+        assertThat(transfer(status, TransferFailureReason.VERIFICATION_EXPIRED).hasFailedForExpiredConfirmation())
                 .isFalse();
     }
 }

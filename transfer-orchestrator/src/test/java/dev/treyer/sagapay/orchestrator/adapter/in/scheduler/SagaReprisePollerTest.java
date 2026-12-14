@@ -6,10 +6,10 @@ import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepositor
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -154,13 +154,13 @@ class SagaReprisePollerTest {
     @Test
     void pollerFailsAClearedTransferTheLedgerRefusesToPost() {
         UUID transferId = forceTransferInto(TransferStatus.CLEARED);
-        fakeLedgerPort.willFailPost(
-                new LedgerRejectedException(new SagaStep.Rejection("NOT_FOUND", "no matching reservation"), null));
+        fakeLedgerPort.willFailPost(new LedgerRejectedException(
+                new TransferSagaStep.Rejection("NOT_FOUND", "no matching reservation"), null));
 
         reprisePoller.sweep();
 
         assertThat(reload(transferId).getStatus()).isEqualTo(TransferStatus.FAILED);
-        assertThat(reload(transferId).getFailureReason()).isEqualTo(FailureReason.POST_REJECTED);
+        assertThat(reload(transferId).getFailureReason()).isEqualTo(TransferFailureReason.POST_REJECTED);
 
         reprisePoller.sweep();
         assertThat(fakeLedgerPort.postTransferCallCount()).isEqualTo(1);
@@ -222,7 +222,7 @@ class SagaReprisePollerTest {
     void pollerDoesNotRetryAReleaseTheLedgerRefused() {
         UUID transferId = forceFailedTransferWithRelease("RETRY");
         fakeLedgerPort.willFailRelease(
-                new LedgerRejectedException(new SagaStep.Rejection("INVALID_ARGUMENT", "bad id"), null));
+                new LedgerRejectedException(new TransferSagaStep.Rejection("INVALID_ARGUMENT", "bad id"), null));
 
         reprisePoller.sweep();
         reprisePoller.sweep();
@@ -307,12 +307,14 @@ class SagaReprisePollerTest {
         }
 
         @Override
-        public ReservationResult reserveFunds(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
+        public TransferReservationResult reserveFunds(
+                String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
             reserveFundsCallCount++;
             if (reserveFailure != null) {
                 throw reserveFailure;
             }
-            return new ReservationResult.Ok(UUID.randomUUID(), Instant.now().plusSeconds(300));
+            return new TransferReservationResult.Ok(
+                    UUID.randomUUID(), Instant.now().plusSeconds(300));
         }
 
         @Override

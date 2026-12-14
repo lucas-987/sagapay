@@ -5,10 +5,10 @@ import dev.treyer.sagapay.orchestrator.application.port.out.ProcessedEventPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferTransitionPort;
-import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -69,11 +69,11 @@ class SagaTransitionWriterConfigTest {
                             .tryApplyReserved(transferId, transfer, reservationId, EXPIRES_AT);
                     Instant after = Instant.now();
 
-                    ArgumentCaptor<SagaStep> saved = ArgumentCaptor.forClass(SagaStep.class);
+                    ArgumentCaptor<TransferSagaStep> saved = ArgumentCaptor.forClass(TransferSagaStep.class);
                     verify(sagaSteps, times(2)).save(saved.capture());
-                    SagaStep screen = saved.getAllValues().get(1);
-                    assertThat(screen).isInstanceOf(SagaStep.Screen.Opened.class);
-                    assertThat(((SagaStep.Screen.Opened) screen).deadline())
+                    TransferSagaStep screen = saved.getAllValues().get(1);
+                    assertThat(screen).isInstanceOf(TransferSagaStep.Screen.Opened.class);
+                    assertThat(((TransferSagaStep.Screen.Opened) screen).deadline())
                             .isBetween(before.plusMillis(2500), after.plusMillis(2500));
                 });
     }
@@ -113,14 +113,14 @@ class SagaTransitionWriterConfigTest {
                 .run(context -> {
                     Instant before = Instant.now();
                     context.getBean(SagaTransitionWriter.class)
-                            .tryApplyFlagged(
-                                    new FraudResult(eventId, transferId, FraudDecision.FLAGGED, score, reasons));
+                            .tryApplyFlagged(new ScreeningResult(
+                                    eventId, transferId, ScreeningDecision.FLAGGED, score, reasons));
                     Instant after = Instant.now();
 
-                    ArgumentCaptor<SagaStep> saved = ArgumentCaptor.forClass(SagaStep.class);
+                    ArgumentCaptor<TransferSagaStep> saved = ArgumentCaptor.forClass(TransferSagaStep.class);
                     verify(sagaSteps).save(saved.capture());
-                    assertThat(saved.getValue()).isInstanceOf(SagaStep.Confirm.Opened.class);
-                    assertThat(((SagaStep.Confirm.Opened) saved.getValue()).deadline())
+                    assertThat(saved.getValue()).isInstanceOf(TransferSagaStep.Confirm.Opened.class);
+                    assertThat(((TransferSagaStep.Confirm.Opened) saved.getValue()).deadline())
                             .isBetween(before.plusMillis(2500), after.plusMillis(2500));
                 });
     }

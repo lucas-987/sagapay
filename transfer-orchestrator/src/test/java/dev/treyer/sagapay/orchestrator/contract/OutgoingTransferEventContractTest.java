@@ -3,8 +3,8 @@ package dev.treyer.sagapay.orchestrator.contract;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -68,7 +68,7 @@ class OutgoingTransferEventContractTest {
                         "TransferBlocked",
                         transfer -> new OutgoingTransferEvent.TransferBlocked(
                                 transfer, AT, Instant.parse("2026-12-01T10:02:00.123400Z"))));
-        Stream<Arguments> failures = Arrays.stream(FailureReason.values())
+        Stream<Arguments> failures = Arrays.stream(TransferFailureReason.values())
                 .map(reason -> event(
                         "TransferFailed for " + reason,
                         transfer -> new OutgoingTransferEvent.TransferFailed(transfer, AT, reason)));

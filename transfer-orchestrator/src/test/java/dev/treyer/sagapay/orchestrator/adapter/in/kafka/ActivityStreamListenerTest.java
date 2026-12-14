@@ -5,7 +5,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferEvent;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -200,7 +200,7 @@ class ActivityStreamListenerTest {
                         RECIPIENT,
                         new BigDecimal("80.0000"),
                         "EUR",
-                        FailureReason.INSUFFICIENT_FUNDS,
+                        TransferFailureReason.INSUFFICIENT_FUNDS,
                         null));
         assertThat(relayed.get(0).amount().toPlainString()).isEqualTo("80.0000");
         assertThat(logs.list).isEmpty();

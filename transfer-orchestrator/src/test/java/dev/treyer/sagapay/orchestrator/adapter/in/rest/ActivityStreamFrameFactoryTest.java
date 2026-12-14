@@ -4,7 +4,7 @@ import dev.treyer.sagapay.activity.model.TransferBlockedData;
 import dev.treyer.sagapay.activity.model.TransferFailedData;
 import dev.treyer.sagapay.activity.model.TransferPostedData;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferEvent;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -27,7 +27,7 @@ class ActivityStreamFrameFactoryTest {
     private static final String TEXT = "text/plain;charset=UTF-8";
     private static final String JSON = MediaType.APPLICATION_JSON.toString();
 
-    private static TransferEvent event(TransferEvent.Outcome outcome, FailureReason reason, Instant deadline) {
+    private static TransferEvent event(TransferEvent.Outcome outcome, TransferFailureReason reason, Instant deadline) {
         return new TransferEvent(
                 EVENT_ID,
                 outcome,
@@ -89,7 +89,7 @@ class ActivityStreamFrameFactoryTest {
     @DisplayName("A failed transfer seen by its sender carries the cause")
     void aFailedTransferCarriesItsCause() {
         assertThat(partsOf(ActivityStreamFrameFactory.sseEventFromTransferEvent(
-                        event(TransferEvent.Outcome.FAILED, FailureReason.INSUFFICIENT_FUNDS, null))))
+                        event(TransferEvent.Outcome.FAILED, TransferFailureReason.INSUFFICIENT_FUNDS, null))))
                 .isEqualTo(expectedParts(
                         "transfer.failed",
                         new TransferFailedData(TRANSFER_ID, SENDER_ID, RECIPIENT_ID, "80.0000", "EUR")

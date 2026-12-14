@@ -3,7 +3,7 @@ package dev.treyer.sagapay.orchestrator.adapter.in.kafka;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -186,7 +186,8 @@ class FraudResultsConsumerTest {
         private final List<String> postedTransferIds = new CopyOnWriteArrayList<>();
 
         @Override
-        public ReservationResult reserveFunds(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
+        public TransferReservationResult reserveFunds(
+                String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
             throw new UnsupportedOperationException();
         }
 

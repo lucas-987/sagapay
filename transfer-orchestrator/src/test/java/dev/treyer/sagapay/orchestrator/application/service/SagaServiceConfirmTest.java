@@ -8,13 +8,13 @@ import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
-import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
+import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
+import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import dev.treyer.sagapay.orchestrator.domain.TransferNotBlockedException;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
-import dev.treyer.sagapay.orchestrator.domain.VerificationExpiredException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -64,7 +64,7 @@ class SagaServiceConfirmTest {
     private static final UUID SENDER_ID = UUID.fromString("0a1b2c3d-0000-4000-8000-000000000002");
 
     /** The status has no setter (transitions are conditional updates), so a test sets the state it needs. */
-    private static Transfer transferIn(TransferStatus status, FailureReason failureReason) {
+    private static Transfer transferIn(TransferStatus status, TransferFailureReason failureReason) {
         Transfer transfer = new Transfer(
                 TRANSFER_ID,
                 UUID.randomUUID(),
@@ -87,7 +87,7 @@ class SagaServiceConfirmTest {
 
     private void blockedTransferOpenFor(long seconds) {
         when(sagaSteps.listStepsOfTransfer(TRANSFER_ID))
-                .thenReturn(List.of(new SagaStep.Confirm.Opened(
+                .thenReturn(List.of(new TransferSagaStep.Confirm.Opened(
                         TRANSFER_ID,
                         Instant.now(),
                         Instant.now().plusSeconds(seconds),
@@ -99,12 +99,12 @@ class SagaServiceConfirmTest {
     void aConfirmationLostToTheExpiryJobIsRefusedAsExpired() {
         when(transferLookup.find(TRANSFER_ID))
                 .thenReturn(Optional.of(blockedTransfer()))
-                .thenReturn(Optional.of(transferIn(TransferStatus.FAILED, FailureReason.VERIFICATION_EXPIRED)));
+                .thenReturn(Optional.of(transferIn(TransferStatus.FAILED, TransferFailureReason.VERIFICATION_EXPIRED)));
         blockedTransferOpenFor(60);
         when(writer.tryApplyConfirmed(eq(TRANSFER_ID), any(Instant.class))).thenReturn(false);
 
         assertThatThrownBy(() -> service.confirmTransfer(TRANSFER_ID, SENDER_ID, CODE))
-                .isInstanceOf(VerificationExpiredException.class)
+                .isInstanceOf(ConfirmationExpiredException.class)
                 .hasMessage("the confirmation window of transfer " + TRANSFER_ID + " has closed");
         verify(ledger, never()).postTransfer(any(), any(), any(), any());
     }
@@ -126,7 +126,7 @@ class SagaServiceConfirmTest {
     void aConfirmationLostToAnotherFailureIsRefusedAsNotBlocked() {
         when(transferLookup.find(TRANSFER_ID))
                 .thenReturn(Optional.of(blockedTransfer()))
-                .thenReturn(Optional.of(transferIn(TransferStatus.FAILED, FailureReason.POST_REJECTED)));
+                .thenReturn(Optional.of(transferIn(TransferStatus.FAILED, TransferFailureReason.POST_REJECTED)));
         blockedTransferOpenFor(60);
         when(writer.tryApplyConfirmed(eq(TRANSFER_ID), any(Instant.class))).thenReturn(false);
 
@@ -142,7 +142,7 @@ class SagaServiceConfirmTest {
         when(writer.tryApplyConfirmed(eq(TRANSFER_ID), any(Instant.class))).thenReturn(false);
 
         assertThatThrownBy(() -> service.confirmTransfer(TRANSFER_ID, SENDER_ID, CODE))
-                .isInstanceOf(VerificationExpiredException.class)
+                .isInstanceOf(ConfirmationExpiredException.class)
                 .hasMessage("the confirmation window of transfer " + TRANSFER_ID + " has closed");
     }
 
@@ -152,7 +152,7 @@ class SagaServiceConfirmTest {
         blockedTransferOpenFor(60);
 
         assertThatThrownBy(() -> service.confirmTransfer(TRANSFER_ID, SENDER_ID, "wrong"))
-                .isInstanceOf(InvalidVerificationCodeException.class)
+                .isInstanceOf(ConfirmationCodeInvalidException.class)
                 .hasMessage("wrong verification code for transfer " + TRANSFER_ID);
         verify(writer, never()).tryApplyConfirmed(any(), any());
     }
@@ -194,12 +194,12 @@ class SagaServiceConfirmTest {
         Instant now = Instant.now();
         when(sagaSteps.listStepsOfTransfer(TRANSFER_ID))
                 .thenReturn(List.of(
-                        new SagaStep.Reserve.Reserved(TRANSFER_ID, Instant.now()),
-                        new SagaStep.Screen.Opened(TRANSFER_ID, Instant.now(), now.minusSeconds(600)),
-                        new SagaStep.Confirm.Opened(
+                        new TransferSagaStep.Reserve.Reserved(TRANSFER_ID, Instant.now()),
+                        new TransferSagaStep.Screen.Opened(TRANSFER_ID, Instant.now(), now.minusSeconds(600)),
+                        new TransferSagaStep.Confirm.Opened(
                                 TRANSFER_ID, Instant.now(), now.plusSeconds(60), new BigDecimal("0.9000"), List.of()),
-                        new SagaStep.Confirm.Confirmed(TRANSFER_ID, Instant.now()),
-                        new SagaStep.Release.Pending(TRANSFER_ID, Instant.now())));
+                        new TransferSagaStep.Confirm.Confirmed(TRANSFER_ID, Instant.now()),
+                        new TransferSagaStep.Release.Pending(TRANSFER_ID, Instant.now())));
         when(writer.tryApplyConfirmed(eq(TRANSFER_ID), any(Instant.class))).thenReturn(true);
 
         Transfer confirmed = service.confirmTransfer(TRANSFER_ID, SENDER_ID, CODE);

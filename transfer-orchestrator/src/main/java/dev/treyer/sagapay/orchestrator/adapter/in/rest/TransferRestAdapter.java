@@ -7,10 +7,9 @@ import dev.treyer.sagapay.orchestrator.application.port.in.GetTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.InitiateTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.PostClearedTransferUseCase;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferCursor;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import dev.treyer.sagapay.transfer.api.V1Api;
 import dev.treyer.sagapay.transfer.model.ConfirmBlockedTransferRequest;
 import dev.treyer.sagapay.transfer.model.InitiateTransferRequest;
@@ -172,8 +171,7 @@ public class TransferRestAdapter implements V1Api {
     }
 
     private static String toRestFailureReason(Transfer transfer, UUID userId) {
-        FailureReason reason = transfer.failureReasonFor(userId);
-        return reason == null ? null : reason.name();
+        return transfer.findFailureReasonFor(userId).map(Enum::name).orElse(null);
     }
 
     private static dev.treyer.sagapay.transfer.model.TransferStatus toRestStatus(Transfer transfer) {
@@ -194,12 +192,12 @@ public class TransferRestAdapter implements V1Api {
                 .updatedAt(transfer.getUpdatedAt().atOffset(ZoneOffset.UTC));
     }
 
-    private dev.treyer.sagapay.transfer.model.SagaStep restSagaStepFromSagaStep(SagaStep step) {
+    private dev.treyer.sagapay.transfer.model.SagaStep restSagaStepFromSagaStep(TransferSagaStep step) {
         return new dev.treyer.sagapay.transfer.model.SagaStep()
                 .at(step.at().atOffset(ZoneOffset.UTC))
                 .step(dev.treyer.sagapay.transfer.model.SagaStepName.valueOf(
-                        step.step().name()))
+                        step.getName().name()))
                 .outcome(dev.treyer.sagapay.transfer.model.SagaStepOutcome.valueOf(
-                        step.outcome().name()));
+                        step.getOutcome().name()));
     }
 }

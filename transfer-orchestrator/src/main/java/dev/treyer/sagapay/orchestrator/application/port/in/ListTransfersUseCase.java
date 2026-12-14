@@ -21,7 +21,7 @@ public interface ListTransfersUseCase {
     record Page(List<Transfer> items, TransferCursor next) {}
 
     /**
-     * @throws LimitOutOfBoundsException when {@code limit} is not between 1 and
+     * @throws TransferPageSizeOutOfBoundsException when {@code limit} is not between 1 and
      *     {@link #LIST_TRANSFERS_MAX_LIMIT}
      */
     Page listTransfers(UUID userId, Direction direction, TransferStatus status, TransferCursor after, int limit);

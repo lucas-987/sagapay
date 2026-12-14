@@ -1,8 +1,8 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.persistence;
 
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
-import dev.treyer.sagapay.orchestrator.domain.SagaStep.Rejection;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep.Rejection;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -69,36 +69,39 @@ class SagaStepPersistenceAdapterTest {
 
     static Stream<Arguments> kinds() {
         return Stream.of(
-                Arguments.argumentSet("Reserve.Reserved", (StepOf) id -> new SagaStep.Reserve.Reserved(id, AT)),
+                Arguments.argumentSet("Reserve.Reserved", (StepOf) id -> new TransferSagaStep.Reserve.Reserved(id, AT)),
                 Arguments.argumentSet(
-                        "Reserve.Rejected", (StepOf) id -> new SagaStep.Reserve.Rejected(id, AT, REJECTION)),
+                        "Reserve.Rejected", (StepOf) id -> new TransferSagaStep.Reserve.Rejected(id, AT, REJECTION)),
                 Arguments.argumentSet("Reserve.Rejected without a rejection", (StepOf)
-                        id -> new SagaStep.Reserve.Rejected(id, AT, null)),
-                Arguments.argumentSet("Screen.Opened", (StepOf) id -> new SagaStep.Screen.Opened(id, AT, DEADLINE)),
+                        id -> new TransferSagaStep.Reserve.Rejected(id, AT, null)),
                 Arguments.argumentSet(
-                        "Screen.Cleared", (StepOf) id -> new SagaStep.Screen.Cleared(id, AT, SCORE, REASONS)),
+                        "Screen.Opened", (StepOf) id -> new TransferSagaStep.Screen.Opened(id, AT, DEADLINE)),
+                Arguments.argumentSet(
+                        "Screen.Cleared", (StepOf) id -> new TransferSagaStep.Screen.Cleared(id, AT, SCORE, REASONS)),
                 Arguments.argumentSet("Screen.FlaggedTooLate", (StepOf)
-                        id -> new SagaStep.Screen.FlaggedTooLate(id, AT, SCORE, REASONS)),
+                        id -> new TransferSagaStep.Screen.FlaggedTooLate(id, AT, SCORE, REASONS)),
+                Arguments.argumentSet("Confirm.Opened", (StepOf)
+                        id -> new TransferSagaStep.Confirm.Opened(id, AT, DEADLINE, SCORE, REASONS)),
                 Arguments.argumentSet(
-                        "Confirm.Opened", (StepOf) id -> new SagaStep.Confirm.Opened(id, AT, DEADLINE, SCORE, REASONS)),
-                Arguments.argumentSet("Confirm.Confirmed", (StepOf) id -> new SagaStep.Confirm.Confirmed(id, AT)),
-                Arguments.argumentSet("Post.Posted", (StepOf) id -> new SagaStep.Post.Posted(id, AT)),
-                Arguments.argumentSet("Post.Rejected", (StepOf) id -> new SagaStep.Post.Rejected(id, AT, REJECTION)),
-                Arguments.argumentSet("Release.Pending", (StepOf) id -> new SagaStep.Release.Pending(id, AT)),
-                Arguments.argumentSet("Release.Released", (StepOf) id -> new SagaStep.Release.Released(id, AT)),
+                        "Confirm.Confirmed", (StepOf) id -> new TransferSagaStep.Confirm.Confirmed(id, AT)),
+                Arguments.argumentSet("Post.Posted", (StepOf) id -> new TransferSagaStep.Post.Posted(id, AT)),
                 Arguments.argumentSet(
-                        "Release.Rejected", (StepOf) id -> new SagaStep.Release.Rejected(id, AT, REJECTION)));
+                        "Post.Rejected", (StepOf) id -> new TransferSagaStep.Post.Rejected(id, AT, REJECTION)),
+                Arguments.argumentSet("Release.Pending", (StepOf) id -> new TransferSagaStep.Release.Pending(id, AT)),
+                Arguments.argumentSet("Release.Released", (StepOf) id -> new TransferSagaStep.Release.Released(id, AT)),
+                Arguments.argumentSet(
+                        "Release.Rejected", (StepOf) id -> new TransferSagaStep.Release.Rejected(id, AT, REJECTION)));
     }
 
     interface StepOf {
-        SagaStep forTransfer(UUID transferId);
+        TransferSagaStep forTransfer(UUID transferId);
     }
 
     @ParameterizedTest
     @MethodSource("kinds")
     void eachKindOfStepRoundTripsThroughTheTable(StepOf kind) {
         UUID transferId = newTransfer();
-        SagaStep step = kind.forTransfer(transferId);
+        TransferSagaStep step = kind.forTransfer(transferId);
 
         adapter().save(step);
         entityManager.flush();
@@ -111,7 +114,7 @@ class SagaStepPersistenceAdapterTest {
     void aConfirmationIsStoredUnderTheConfirmStepWithItsDeadline() {
         UUID transferId = newTransfer();
 
-        adapter().save(new SagaStep.Confirm.Opened(transferId, AT, DEADLINE, SCORE, REASONS));
+        adapter().save(new TransferSagaStep.Confirm.Opened(transferId, AT, DEADLINE, SCORE, REASONS));
         entityManager.flush();
 
         assertThat(jdbcTemplate.queryForList(
@@ -132,27 +135,28 @@ class SagaStepPersistenceAdapterTest {
     void theStepsOfATransferAreReadInWriteOrderAndNoOtherTransfersAreMixedIn() {
         UUID transferId = newTransfer();
         UUID other = newTransfer();
-        adapter().save(new SagaStep.Reserve.Reserved(transferId, AT));
-        adapter().save(new SagaStep.Reserve.Reserved(other, AT));
-        adapter().save(new SagaStep.Screen.Opened(transferId, AT, DEADLINE));
-        adapter().save(new SagaStep.Screen.Cleared(transferId, AT, SCORE, REASONS));
+        adapter().save(new TransferSagaStep.Reserve.Reserved(transferId, AT));
+        adapter().save(new TransferSagaStep.Reserve.Reserved(other, AT));
+        adapter().save(new TransferSagaStep.Screen.Opened(transferId, AT, DEADLINE));
+        adapter().save(new TransferSagaStep.Screen.Cleared(transferId, AT, SCORE, REASONS));
         entityManager.flush();
         entityManager.clear();
 
         assertThat(adapter().listStepsOfTransfer(transferId))
                 .containsExactly(
-                        new SagaStep.Reserve.Reserved(transferId, AT),
-                        new SagaStep.Screen.Opened(transferId, AT, DEADLINE),
-                        new SagaStep.Screen.Cleared(transferId, AT, SCORE, REASONS));
+                        new TransferSagaStep.Reserve.Reserved(transferId, AT),
+                        new TransferSagaStep.Screen.Opened(transferId, AT, DEADLINE),
+                        new TransferSagaStep.Screen.Cleared(transferId, AT, SCORE, REASONS));
     }
 
     @Test
     void aSecondConfirmationWaitOfOneTransferIsRefusedByTheDatabase() {
         UUID transferId = newTransfer();
-        adapter().save(new SagaStep.Confirm.Opened(transferId, AT, DEADLINE, SCORE, REASONS));
+        adapter().save(new TransferSagaStep.Confirm.Opened(transferId, AT, DEADLINE, SCORE, REASONS));
 
         assertThatThrownBy(() -> adapter()
-                        .save(new SagaStep.Confirm.Opened(transferId, AT, DEADLINE.plusSeconds(1), SCORE, REASONS)))
+                        .save(new TransferSagaStep.Confirm.Opened(
+                                transferId, AT, DEADLINE.plusSeconds(1), SCORE, REASONS)))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .rootCause()
                 .hasMessageContaining("uq_saga_steps_open_wait");

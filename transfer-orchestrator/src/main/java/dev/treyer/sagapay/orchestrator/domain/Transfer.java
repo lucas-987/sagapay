@@ -14,6 +14,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Account ids are plain values: the accounts live in the ledger's database. */
@@ -64,11 +65,11 @@ public class Transfer {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "failure_reason", length = 64)
-    private FailureReason failureReason;
+    private TransferFailureReason failureReason;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "fraud_decision")
-    private FraudDecision fraudDecision;
+    private ScreeningDecision fraudDecision;
 
     @Column(name = "fraud_score", precision = 5, scale = 4)
     private BigDecimal fraudScore;
@@ -162,21 +163,21 @@ public class Transfer {
         return releasePending;
     }
 
-    public FailureReason getFailureReason() {
+    public TransferFailureReason getFailureReason() {
         return failureReason;
     }
 
     /** The failure reason as {@code viewer} is shown it. */
-    public FailureReason failureReasonFor(UUID viewer) {
-        return SenderOnlyDetails.failureReason(failureReason, senderId, viewer);
+    public Optional<TransferFailureReason> findFailureReasonFor(UUID viewer) {
+        return Optional.ofNullable(failureReason).filter(reason -> SenderOnlyDetails.isVisibleTo(senderId, viewer));
     }
 
     /** Whether the transfer ended {@code FAILED} because the sender did not confirm in time. */
     public boolean hasFailedForExpiredConfirmation() {
-        return status == TransferStatus.FAILED && failureReason == FailureReason.VERIFICATION_EXPIRED;
+        return status == TransferStatus.FAILED && failureReason == TransferFailureReason.VERIFICATION_EXPIRED;
     }
 
-    public FraudDecision getFraudDecision() {
+    public ScreeningDecision getFraudDecision() {
         return fraudDecision;
     }
 

@@ -6,17 +6,17 @@ import dev.treyer.sagapay.orchestrator.application.port.in.AdvanceSagaUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.ConfirmTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.GetTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.InitiateTransferUseCase;
-import dev.treyer.sagapay.orchestrator.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.PostClearedTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
+import dev.treyer.sagapay.orchestrator.application.port.in.TransferPageSizeOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.config.ResourceServerSecurityConfig;
-import dev.treyer.sagapay.orchestrator.domain.IdempotencyKeyReusedException;
-import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
+import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
+import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferIdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.TransferNotBlockedException;
-import dev.treyer.sagapay.orchestrator.domain.VerificationExpiredException;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -226,7 +226,7 @@ class TransferRestAdapterTest {
     void initiateTransferWithAKeyAlreadyUsedForAnotherRequestReturns422() throws Exception {
         UUID key = UUID.fromString("0a1b2c3d-0000-4000-8000-0000000000e5");
         when(initiateTransferUseCase.initiateTransfer(any(), any(), any(), any(), any(), eq(key), any()))
-                .thenThrow(new IdempotencyKeyReusedException(key));
+                .thenThrow(new TransferIdempotencyKeyReusedException(key));
 
         mockMvc.perform(post("/v1/transfers")
                         .with(token(CALLER_ID))
@@ -442,7 +442,9 @@ class TransferRestAdapterTest {
     void confirmAnswersTheSenderWithTheCauseOfTheTransfer() throws Exception {
         Transfer transfer = newTransfer(CALLER_ID, UUID.randomUUID());
         org.springframework.test.util.ReflectionTestUtils.setField(
-                transfer, "failureReason", dev.treyer.sagapay.orchestrator.domain.FailureReason.VERIFICATION_EXPIRED);
+                transfer,
+                "failureReason",
+                dev.treyer.sagapay.orchestrator.domain.TransferFailureReason.VERIFICATION_EXPIRED);
         when(confirmTransferUseCase.confirmTransfer(transfer.getId(), CALLER_ID, "tok"))
                 .thenReturn(transfer);
 
@@ -497,7 +499,7 @@ class TransferRestAdapterTest {
     void confirmingAfterTheWindowClosedReturns410WithVerificationExpiredCode() throws Exception {
         UUID transferId = UUID.randomUUID();
         when(confirmTransferUseCase.confirmTransfer(transferId, CALLER_ID, "tok"))
-                .thenThrow(new VerificationExpiredException(transferId));
+                .thenThrow(new ConfirmationExpiredException(transferId));
 
         confirm(transferId)
                 .andExpect(status().isGone())
@@ -518,7 +520,7 @@ class TransferRestAdapterTest {
     void confirmingWithAWrongCodeReturns422WithInvalidVerificationCodeCode() throws Exception {
         UUID transferId = UUID.randomUUID();
         when(confirmTransferUseCase.confirmTransfer(transferId, CALLER_ID, "tok"))
-                .thenThrow(new InvalidVerificationCodeException(transferId));
+                .thenThrow(new ConfirmationCodeInvalidException(transferId));
 
         confirm(transferId)
                 .andExpect(status().isUnprocessableContent())
@@ -589,7 +591,7 @@ class TransferRestAdapterTest {
     @Test
     void listTransfersAnswersTheUseCaseRefusalOfTheLimitAsMalformed() throws Exception {
         when(listTransfersUseCase.listTransfers(any(), any(), any(), any(), eq(100)))
-                .thenThrow(new LimitOutOfBoundsException(100, 50));
+                .thenThrow(new TransferPageSizeOutOfBoundsException(100, 50));
 
         mockMvc.perform(get("/v1/transfers").with(token(CALLER_ID)).param("limit", "100"))
                 .andExpect(answeredAsProblem(
@@ -698,7 +700,7 @@ class TransferRestAdapterTest {
         UUID senderId = party == Party.SENDER ? CALLER_ID : UUID.randomUUID();
         UUID recipientId = party == Party.RECIPIENT ? CALLER_ID : UUID.randomUUID();
         Transfer flagged = newTransfer(senderId, recipientId);
-        SagaStep screen = new SagaStep.Confirm.Opened(
+        TransferSagaStep screen = new TransferSagaStep.Confirm.Opened(
                 flagged.getId(),
                 Instant.now(),
                 Instant.now().plusSeconds(60),

@@ -4,9 +4,9 @@ import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
-import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import dev.treyer.sagapay.orchestrator.security.TestJwtConfiguration;
 import dev.treyer.sagapay.orchestrator.security.TestTokens;
 import org.junit.jupiter.api.DisplayName;
@@ -65,7 +65,7 @@ class ConfirmationDeadlineDeliveryTest {
 
     private UUID blockedTransfer(UUID sender, UUID recipient, Instant reservationExpiresAt) throws Exception {
         when(ledger.reserveFunds(anyString(), any(), any(), any(Money.class)))
-                .thenReturn(new ReservationResult.Ok(UUID.randomUUID(), reservationExpiresAt));
+                .thenReturn(new TransferReservationResult.Ok(UUID.randomUUID(), reservationExpiresAt));
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/v1/transfers"))
                 .POST(HttpRequest.BodyPublishers.ofString("""
                         {"toUserId": "%s", "amount": {"currency": "EUR", "amount": "80.00"}}""".formatted(recipient)))
@@ -79,8 +79,12 @@ class ConfirmationDeadlineDeliveryTest {
         UUID transferId = UUID.fromString(
                 (String) JSON.readValue(response.body(), Map.class).get("id"));
         awaitStatus(transferId, "SCREENING");
-        fraudResults.applyFraudResult(new FraudResult(
-                UUID.randomUUID(), transferId, FraudDecision.FLAGGED, new BigDecimal("0.9000"), List.of("VELOCITY")));
+        fraudResults.applyFraudResult(new ScreeningResult(
+                UUID.randomUUID(),
+                transferId,
+                ScreeningDecision.FLAGGED,
+                new BigDecimal("0.9000"),
+                List.of("VELOCITY")));
         awaitStatus(transferId, "BLOCKED");
         return transferId;
     }

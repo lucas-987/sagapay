@@ -4,10 +4,10 @@ import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferTransitionPort;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepName;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepOutcome;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStepName;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStepOutcome;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
@@ -75,13 +75,21 @@ class TransferPersistenceAdapter
     @Override
     public List<Transfer> listOverdueScreenings(Instant now, int limit) {
         return repository.findOverdue(
-                TransferStatus.SCREENING.name(), now, limit, SagaStepName.SCREEN.name(), SagaStepOutcome.RETRY.name());
+                TransferStatus.SCREENING.name(),
+                now,
+                limit,
+                TransferSagaStepName.SCREEN.name(),
+                TransferSagaStepOutcome.RETRY.name());
     }
 
     @Override
     public List<Transfer> listOverdueConfirmations(Instant now, int limit) {
         return repository.findOverdue(
-                TransferStatus.BLOCKED.name(), now, limit, SagaStepName.CONFIRM.name(), SagaStepOutcome.RETRY.name());
+                TransferStatus.BLOCKED.name(),
+                now,
+                limit,
+                TransferSagaStepName.CONFIRM.name(),
+                TransferSagaStepOutcome.RETRY.name());
     }
 
     @Override
@@ -126,11 +134,11 @@ class TransferPersistenceAdapter
     @Override
     public boolean tryConfirm(UUID id, Instant now) {
         return isApplied(repository.transitionBlockedToCleared(
-                id, now, SagaStepName.CONFIRM.name(), SagaStepOutcome.RETRY.name()));
+                id, now, TransferSagaStepName.CONFIRM.name(), TransferSagaStepOutcome.RETRY.name()));
     }
 
     @Override
-    public boolean tryAdvanceToFailed(UUID id, TransferStatus fromStatus, FailureReason failureReason) {
+    public boolean tryAdvanceToFailed(UUID id, TransferStatus fromStatus, TransferFailureReason failureReason) {
         return isApplied(repository.transitionToFailed(id, fromStatus, TransferStatus.FAILED, failureReason));
     }
 

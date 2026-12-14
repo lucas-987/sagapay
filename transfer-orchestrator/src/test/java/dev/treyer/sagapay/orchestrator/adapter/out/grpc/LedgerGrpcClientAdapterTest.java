@@ -8,8 +8,8 @@ import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
 import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.config.LedgerProperties;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import dev.treyer.sagapay.orchestrator.security.LedgerContainer;
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
@@ -82,11 +82,11 @@ class LedgerGrpcClientAdapterTest {
     @Test
     void reserveFundsRoundTripsToARealLedgerContainer() {
         // bob is seeded with 4.50 EUR.
-        ReservationResult result = adapter.reserveFunds(
+        TransferReservationResult result = adapter.reserveFunds(
                 UUID.randomUUID().toString(), bobAccountId, tomaszAccountId, Money.newInstance("1.00", "EUR"));
 
-        assertThat(result).isInstanceOf(ReservationResult.Ok.class);
-        assertThat(((ReservationResult.Ok) result).expiresAt()).isAfter(Instant.now());
+        assertThat(result).isInstanceOf(TransferReservationResult.Ok.class);
+        assertThat(((TransferReservationResult.Ok) result).expiresAt()).isAfter(Instant.now());
     }
 
     @Test
@@ -189,9 +189,9 @@ class LedgerGrpcClientAdapterTest {
     @Test
     void releaseReservationRoundTripsToARealLedgerContainer() {
         UUID transferId = UUID.randomUUID();
-        ReservationResult result = adapter.reserveFunds(
+        TransferReservationResult result = adapter.reserveFunds(
                 transferId.toString(), bobAccountId, tomaszAccountId, Money.newInstance("1.00", "EUR"));
-        UUID reservationId = ((ReservationResult.Ok) result).reservationId();
+        UUID reservationId = ((TransferReservationResult.Ok) result).reservationId();
 
         adapter.releaseReservation(transferId.toString(), reservationId);
         // The ledger answers success for a hold that is already released.
@@ -228,7 +228,7 @@ class LedgerGrpcClientAdapterTest {
             assertThatThrownBy(
                             () -> refusing.releaseReservation(UUID.randomUUID().toString(), UUID.randomUUID()))
                     .isInstanceOfSatisfying(LedgerRejectedException.class, e -> {
-                        assertThat(e.rejection()).isEqualTo(new SagaStep.Rejection(code.name(), "refused"));
+                        assertThat(e.rejection()).isEqualTo(new TransferSagaStep.Rejection(code.name(), "refused"));
                     });
         } finally {
             inProcess.shutdownNow();

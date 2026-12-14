@@ -14,7 +14,7 @@ final class ActivityMapping {
 
     static List<Delivery> of(TransferEvent event) {
         return parties(event).stream()
-                .map(userId -> new Delivery(userId, event.visibleTo(userId)))
+                .map(userId -> new Delivery(userId, event.getViewFor(userId)))
                 .toList();
     }
 

@@ -6,11 +6,11 @@ import dev.treyer.sagapay.orchestrator.application.port.out.ProcessedEventPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferTransitionPort;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.FlaggedTransferDecision;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -75,9 +75,9 @@ class SagaTransitionWriter {
             return false;
         }
         Instant now = clock.instant();
-        sagaSteps.save(new SagaStep.Reserve.Reserved(transferId, now));
+        sagaSteps.save(new TransferSagaStep.Reserve.Reserved(transferId, now));
         outbox.save(new OutgoingTransferEvent.FundsReserved(transfer, now));
-        sagaSteps.save(SagaStep.Screen.Opened.withTimeout(transferId, now, screeningTimeout));
+        sagaSteps.save(TransferSagaStep.Screen.Opened.newInstance(transferId, now, screeningTimeout));
         return true;
     }
 
@@ -85,7 +85,7 @@ class SagaTransitionWriter {
      * deadline has passed: a late result changes nothing, and the deadline sweep ends the transfer.
      * @return true when this call moved the transfer to {@code CLEARED}. */
     @Transactional
-    boolean tryApplyCleared(FraudResult result) {
+    boolean tryApplyCleared(ScreeningResult result) {
         if (!processedEvents.tryMarkProcessed(result.eventId(), FRAUD_CONSUMER)) {
             return false;
         }
@@ -93,7 +93,7 @@ class SagaTransitionWriter {
         if (!transferTransitions.tryApplyCleared(result.transferId(), result.score(), result.reasons(), now)) {
             return false;
         }
-        sagaSteps.save(new SagaStep.Screen.Cleared(result.transferId(), now, result.score(), result.reasons()));
+        sagaSteps.save(new TransferSagaStep.Screen.Cleared(result.transferId(), now, result.score(), result.reasons()));
         return true;
     }
 
@@ -102,7 +102,7 @@ class SagaTransitionWriter {
      * nor the reasons. The reservation stays held, so the ledger is not called, unless it would
      * expire before the sender can answer: see {@link FlagOutcome#EXPIRED}. */
     @Transactional
-    FlagOutcome tryApplyFlagged(FraudResult result) {
+    FlagOutcome tryApplyFlagged(ScreeningResult result) {
         if (!processedEvents.tryMarkProcessed(result.eventId(), FRAUD_CONSUMER)) {
             return FlagOutcome.SKIPPED;
         }
@@ -111,7 +111,7 @@ class SagaTransitionWriter {
             return FlagOutcome.SKIPPED;
         }
         Instant now = clock.instant();
-        return switch (FlaggedTransferDecision.decide(
+        return switch (FlaggedTransferDecision.fromScreeningResult(
                 result, now, transfer.getReservationExpiresAt(), confirmationWindow, reservationMargin)) {
             case FlaggedTransferDecision.AwaitConfirmation await -> tryBlock(transfer, result, await);
             case FlaggedTransferDecision.FailAtOnce fail -> tryExpireFlagged(transfer, result, fail.step());
@@ -119,8 +119,8 @@ class SagaTransitionWriter {
     }
 
     private FlagOutcome tryBlock(
-            Transfer transfer, FraudResult result, FlaggedTransferDecision.AwaitConfirmation decision) {
-        SagaStep.Confirm.Opened confirmation = decision.step();
+            Transfer transfer, ScreeningResult result, FlaggedTransferDecision.AwaitConfirmation decision) {
+        TransferSagaStep.Confirm.Opened confirmation = decision.step();
         if (!transferTransitions.tryApplyFlagged(
                 result.transferId(), result.score(), result.reasons(), confirmation.at())) {
             return FlagOutcome.SKIPPED;
@@ -130,14 +130,16 @@ class SagaTransitionWriter {
         return decision.isShortened() ? FlagOutcome.BLOCKED_SHORTENED : FlagOutcome.BLOCKED;
     }
 
-    private FlagOutcome tryExpireFlagged(Transfer transfer, FraudResult result, SagaStep.Screen.FlaggedTooLate step) {
+    private FlagOutcome tryExpireFlagged(
+            Transfer transfer, ScreeningResult result, TransferSagaStep.Screen.FlaggedTooLate step) {
         UUID transferId = transfer.getId();
         Instant now = step.at();
         if (!transferTransitions.tryExpireFlagged(transferId, result.score(), result.reasons(), now)) {
             return FlagOutcome.SKIPPED;
         }
         sagaSteps.save(step);
-        outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, now, FailureReason.VERIFICATION_EXPIRED));
+        outbox.save(
+                new OutgoingTransferEvent.TransferFailed(transfer, now, TransferFailureReason.VERIFICATION_EXPIRED));
         recordReleasePending(transferId);
         return FlagOutcome.EXPIRED;
     }
@@ -150,7 +152,7 @@ class SagaTransitionWriter {
         if (!transferTransitions.tryConfirm(transferId, now)) {
             return false;
         }
-        sagaSteps.save(new SagaStep.Confirm.Confirmed(transferId, clock.instant()));
+        sagaSteps.save(new TransferSagaStep.Confirm.Confirmed(transferId, clock.instant()));
         return true;
     }
 
@@ -159,18 +161,18 @@ class SagaTransitionWriter {
         if (!transferTransitions.tryAdvanceClearedToPosted(transferId)) {
             return false;
         }
-        sagaSteps.save(new SagaStep.Post.Posted(transferId, clock.instant()));
+        sagaSteps.save(new TransferSagaStep.Post.Posted(transferId, clock.instant()));
         outbox.save(new OutgoingTransferEvent.TransferPosted(transfer, clock.instant()));
         return true;
     }
 
     @Transactional
     boolean tryApplyInsufficientFunds(UUID transferId, Transfer transfer) {
-        FailureReason failureReason = FailureReason.INSUFFICIENT_FUNDS;
+        TransferFailureReason failureReason = TransferFailureReason.INSUFFICIENT_FUNDS;
         if (!transferTransitions.tryAdvanceToFailed(transferId, TransferStatus.INITIATED, failureReason)) {
             return false;
         }
-        sagaSteps.save(new SagaStep.Reserve.Rejected(transferId, clock.instant(), null));
+        sagaSteps.save(new TransferSagaStep.Reserve.Rejected(transferId, clock.instant(), null));
         outbox.save(new OutgoingTransferEvent.TransferFailed(transfer, clock.instant(), failureReason));
         return true;
     }
@@ -181,12 +183,12 @@ class SagaTransitionWriter {
             UUID transferId,
             Transfer transfer,
             TransferStatus fromStatus,
-            FailureReason failureReason,
-            SagaStep.Rejection rejection) {
+            TransferFailureReason failureReason,
+            TransferSagaStep.Rejection rejection) {
         if (!tryFail(transferId, transfer, fromStatus, failureReason)) {
             return false;
         }
-        sagaSteps.save(new SagaStep.Reserve.Rejected(transferId, clock.instant(), rejection));
+        sagaSteps.save(new TransferSagaStep.Reserve.Rejected(transferId, clock.instant(), rejection));
         return true;
     }
 
@@ -197,12 +199,12 @@ class SagaTransitionWriter {
             UUID transferId,
             Transfer transfer,
             TransferStatus fromStatus,
-            FailureReason failureReason,
-            SagaStep.Rejection rejection) {
+            TransferFailureReason failureReason,
+            TransferSagaStep.Rejection rejection) {
         if (!tryFail(transferId, transfer, fromStatus, failureReason)) {
             return false;
         }
-        sagaSteps.save(new SagaStep.Post.Rejected(transferId, clock.instant(), rejection));
+        sagaSteps.save(new TransferSagaStep.Post.Rejected(transferId, clock.instant(), rejection));
         recordReleasePending(transferId);
         return true;
     }
@@ -211,7 +213,7 @@ class SagaTransitionWriter {
      * @return false when a concurrent caller already moved the transfer on. */
     @Transactional
     boolean tryApplyTimedOut(
-            UUID transferId, Transfer transfer, TransferStatus fromStatus, FailureReason failureReason) {
+            UUID transferId, Transfer transfer, TransferStatus fromStatus, TransferFailureReason failureReason) {
         if (!tryFail(transferId, transfer, fromStatus, failureReason)) {
             return false;
         }
@@ -221,25 +223,25 @@ class SagaTransitionWriter {
 
     @Transactional
     void recordReleased(UUID transferId) {
-        sagaSteps.save(new SagaStep.Release.Released(transferId, clock.instant()));
+        sagaSteps.save(new TransferSagaStep.Release.Released(transferId, clock.instant()));
         transferTransitions.markReleaseSettled(transferId);
     }
 
     @Transactional
-    void recordReleaseRefused(UUID transferId, SagaStep.Rejection rejection) {
-        sagaSteps.save(new SagaStep.Release.Rejected(transferId, clock.instant(), rejection));
+    void recordReleaseRefused(UUID transferId, TransferSagaStep.Rejection rejection) {
+        sagaSteps.save(new TransferSagaStep.Release.Rejected(transferId, clock.instant(), rejection));
         transferTransitions.markReleaseSettled(transferId);
     }
 
     private void recordReleasePending(UUID transferId) {
-        sagaSteps.save(new SagaStep.Release.Pending(transferId, clock.instant()));
+        sagaSteps.save(new TransferSagaStep.Release.Pending(transferId, clock.instant()));
         transferTransitions.markReleasePending(transferId);
     }
 
     /** The compare-and-set to {@code FAILED} and its {@code TransferFailed} event.
      * @return false when a concurrent caller already moved the transfer on. */
     private boolean tryFail(
-            UUID transferId, Transfer transfer, TransferStatus fromStatus, FailureReason failureReason) {
+            UUID transferId, Transfer transfer, TransferStatus fromStatus, TransferFailureReason failureReason) {
         if (!transferTransitions.tryAdvanceToFailed(transferId, fromStatus, failureReason)) {
             return false;
         }

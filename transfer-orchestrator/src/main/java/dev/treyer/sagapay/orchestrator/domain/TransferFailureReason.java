@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.domain;
 
 /** Why a transfer ended {@code FAILED}; also carried by its {@code TransferFailed} event. */
-public enum FailureReason {
+public enum TransferFailureReason {
     INSUFFICIENT_FUNDS,
     RESERVE_REJECTED,
     POST_REJECTED,

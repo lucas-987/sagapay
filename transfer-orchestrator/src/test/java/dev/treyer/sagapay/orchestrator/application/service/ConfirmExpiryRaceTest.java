@@ -4,13 +4,13 @@ import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
-import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
-import dev.treyer.sagapay.orchestrator.domain.VerificationExpiredException;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -114,7 +114,7 @@ class ConfirmExpiryRaceTest {
             start.await();
             try {
                 sagaService.confirmTransfer(transferId, senderOf(transferId), CODE);
-            } catch (VerificationExpiredException e) {
+            } catch (ConfirmationExpiredException e) {
                 return new int[] {0, 1};
             }
             sagaService.postCleared(transferId);
@@ -146,10 +146,10 @@ class ConfirmExpiryRaceTest {
                         null)
                 .transfer();
         sagaService.advance(transfer.getId());
-        assertThat(writer.tryApplyFlagged(new FraudResult(
+        assertThat(writer.tryApplyFlagged(new ScreeningResult(
                         UUID.randomUUID(),
                         transfer.getId(),
-                        FraudDecision.FLAGGED,
+                        ScreeningDecision.FLAGGED,
                         new BigDecimal("0.9000"),
                         List.of("VELOCITY"))))
                 .isEqualTo(SagaTransitionWriter.FlagOutcome.BLOCKED);
@@ -304,7 +304,12 @@ class ConfirmExpiryRaceTest {
                     outcome.confirmRefusedAsExpired(),
                     true);
             check(failures, iteration, "expiry ends FAILED", after.getStatus(), TransferStatus.FAILED);
-            check(failures, iteration, "expiry reason", after.getFailureReason(), FailureReason.VERIFICATION_EXPIRED);
+            check(
+                    failures,
+                    iteration,
+                    "expiry reason",
+                    after.getFailureReason(),
+                    TransferFailureReason.VERIFICATION_EXPIRED);
             check(failures, iteration, "the expiry sweep ends one transfer", outcome.expired(), 1);
             check(
                     failures,
@@ -336,8 +341,10 @@ class ConfirmExpiryRaceTest {
         }
 
         @Override
-        public ReservationResult reserveFunds(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
-            return new ReservationResult.Ok(nextReservationId, Instant.now().plusSeconds(300));
+        public TransferReservationResult reserveFunds(
+                String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
+            return new TransferReservationResult.Ok(
+                    nextReservationId, Instant.now().plusSeconds(300));
         }
 
         @Override

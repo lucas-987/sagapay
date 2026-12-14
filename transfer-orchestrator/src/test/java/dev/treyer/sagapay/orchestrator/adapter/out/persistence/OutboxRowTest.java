@@ -1,8 +1,8 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.persistence;
 
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -64,7 +64,8 @@ class OutboxRowTest {
                                 + ",\"eventType\":\"TransferBlocked\",\"confirmationDeadline\":\"2026-12-01T10:02:00.123400Z\"}"),
                 Arguments.argumentSet(
                         "TransferFailed",
-                        new OutgoingTransferEvent.TransferFailed(TRANSFER, AT, FailureReason.VERIFICATION_EXPIRED),
+                        new OutgoingTransferEvent.TransferFailed(
+                                TRANSFER, AT, TransferFailureReason.VERIFICATION_EXPIRED),
                         "TransferFailed",
                         "{" + COMMON_FIELDS
                                 + ",\"eventType\":\"TransferFailed\",\"reason\":\"VERIFICATION_EXPIRED\"}"));

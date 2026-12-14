@@ -7,9 +7,9 @@ import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import dev.treyer.sagapay.orchestrator.application.service.SagaTransitionWriter.FlagOutcome;
-import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -86,9 +86,13 @@ class TransferBlockedOutboxTest {
         return id;
     }
 
-    private static FraudResult flagged(UUID transferId) {
-        return new FraudResult(
-                UUID.randomUUID(), transferId, FraudDecision.FLAGGED, new BigDecimal("0.9000"), List.of("VELOCITY"));
+    private static ScreeningResult flagged(UUID transferId) {
+        return new ScreeningResult(
+                UUID.randomUUID(),
+                transferId,
+                ScreeningDecision.FLAGGED,
+                new BigDecimal("0.9000"),
+                List.of("VELOCITY"));
     }
 
     private TransferStatus statusOf(UUID id) {
@@ -161,7 +165,7 @@ class TransferBlockedOutboxTest {
     @DisplayName("A repeated flag writes no second TransferBlocked row")
     void aRepeatedFlagWritesNoSecondRow() {
         UUID id = screening(Instant.now().plusSeconds(600));
-        FraudResult result = flagged(id);
+        ScreeningResult result = flagged(id);
         writer.tryApplyFlagged(result);
 
         assertThat(writer.tryApplyFlagged(result)).isEqualTo(FlagOutcome.SKIPPED);
@@ -184,7 +188,7 @@ class TransferBlockedOutboxTest {
     @DisplayName("A rolled back block leaves neither the status change nor the row")
     void aRolledBackBlockLeavesNothing() {
         UUID id = screening(Instant.now().plusSeconds(600));
-        FraudResult result = flagged(id);
+        ScreeningResult result = flagged(id);
         doThrow(new IllegalStateException("outbox down"))
                 .when(outbox)
                 .save(argThat(event -> event instanceof OutgoingTransferEvent.TransferBlocked));
@@ -213,8 +217,9 @@ class TransferBlockedOutboxTest {
         }
 
         @Override
-        public ReservationResult reserveFunds(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
-            return new ReservationResult.Ok(UUID.randomUUID(), expiresAt);
+        public TransferReservationResult reserveFunds(
+                String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
+            return new TransferReservationResult.Ok(UUID.randomUUID(), expiresAt);
         }
 
         @Override

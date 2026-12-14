@@ -7,11 +7,11 @@ import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferTransitionPort;
 import dev.treyer.sagapay.orchestrator.application.service.SagaTransitionWriter.FlagOutcome;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
-import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -58,8 +58,8 @@ class SagaTransitionWriterFlagTest {
             new SagaSettings(5000, 10000, WINDOW_MS, MARGIN_MS, 100, 100));
 
     private final UUID transferId = UUID.randomUUID();
-    private final FraudResult flagged =
-            new FraudResult(UUID.randomUUID(), transferId, FraudDecision.FLAGGED, SCORE, REASONS);
+    private final ScreeningResult flagged =
+            new ScreeningResult(UUID.randomUUID(), transferId, ScreeningDecision.FLAGGED, SCORE, REASONS);
 
     @BeforeEach
     void setUp() {
@@ -83,12 +83,12 @@ class SagaTransitionWriterFlagTest {
         when(transferLookup.find(transferId)).thenReturn(Optional.of(transfer));
     }
 
-    private SagaStep.Confirm.Opened savedConfirmation() {
-        return (SagaStep.Confirm.Opened) savedSteps(1).get(0);
+    private TransferSagaStep.Confirm.Opened savedConfirmation() {
+        return (TransferSagaStep.Confirm.Opened) savedSteps(1).get(0);
     }
 
-    private List<SagaStep> savedSteps(int count) {
-        ArgumentCaptor<SagaStep> saved = ArgumentCaptor.forClass(SagaStep.class);
+    private List<TransferSagaStep> savedSteps(int count) {
+        ArgumentCaptor<TransferSagaStep> saved = ArgumentCaptor.forClass(TransferSagaStep.class);
         verify(sagaSteps, times(count)).save(saved.capture());
         return saved.getAllValues();
     }
@@ -100,8 +100,8 @@ class SagaTransitionWriterFlagTest {
         writer.tryApplyFlagged(flagged);
 
         assertThat(savedSteps(1))
-                .containsExactly(
-                        new SagaStep.Confirm.Opened(transferId, NOW, NOW.plusMillis(WINDOW_MS), SCORE, REASONS));
+                .containsExactly(new TransferSagaStep.Confirm.Opened(
+                        transferId, NOW, NOW.plusMillis(WINDOW_MS), SCORE, REASONS));
     }
 
     @Test
@@ -207,11 +207,13 @@ class SagaTransitionWriterFlagTest {
         verify(transferTransitions).markReleasePending(transferId);
         verify(outbox)
                 .save(new OutgoingTransferEvent.TransferFailed(
-                        transferLookup.find(transferId).orElseThrow(), NOW, FailureReason.VERIFICATION_EXPIRED));
+                        transferLookup.find(transferId).orElseThrow(),
+                        NOW,
+                        TransferFailureReason.VERIFICATION_EXPIRED));
         assertThat(savedSteps(2))
                 .containsExactly(
-                        new SagaStep.Screen.FlaggedTooLate(transferId, NOW, SCORE, REASONS),
-                        new SagaStep.Release.Pending(transferId, NOW));
+                        new TransferSagaStep.Screen.FlaggedTooLate(transferId, NOW, SCORE, REASONS),
+                        new TransferSagaStep.Release.Pending(transferId, NOW));
     }
 
     @Test

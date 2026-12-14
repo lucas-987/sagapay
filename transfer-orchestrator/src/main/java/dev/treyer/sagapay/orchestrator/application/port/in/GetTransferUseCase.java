@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.application.port.in;
 
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 
 import java.time.Instant;
 import java.util.List;
@@ -14,7 +14,7 @@ public interface GetTransferUseCase {
      * {@code steps} oldest first, and only for the sender: see {@code SenderOnlyDetails}.
      * {@code confirmationDeadline} is the sender's while the transfer is blocked, else null.
      */
-    record TransferWithSteps(Transfer transfer, List<SagaStep> steps, Instant confirmationDeadline) {}
+    record TransferWithSteps(Transfer transfer, List<TransferSagaStep> steps, Instant confirmationDeadline) {}
 
     TransferWithSteps getTransfer(UUID transferId, UUID userId);
 }

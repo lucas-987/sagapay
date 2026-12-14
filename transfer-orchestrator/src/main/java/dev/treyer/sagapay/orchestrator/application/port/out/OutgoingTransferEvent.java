@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.application.port.out;
 
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 
 import java.time.Instant;
 import java.util.Objects;
@@ -47,7 +47,7 @@ public sealed interface OutgoingTransferEvent {
         }
     }
 
-    record TransferFailed(Transfer transfer, Instant occurredAt, FailureReason reason)
+    record TransferFailed(Transfer transfer, Instant occurredAt, TransferFailureReason reason)
             implements OutgoingTransferEvent {
         public TransferFailed {
             Objects.requireNonNull(transfer, "transfer");

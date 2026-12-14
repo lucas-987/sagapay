@@ -15,8 +15,8 @@ import dev.treyer.sagapay.orchestrator.adapter.out.grpc.LedgerTokenProvider;
 import dev.treyer.sagapay.orchestrator.adapter.out.grpc.LedgerTokenUnavailableException;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
-import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
@@ -137,7 +137,7 @@ class LedgerCredentialFailureSagaTest {
 
     private List<String> steps(Transfer transfer) {
         return sagaSteps.listStepsOfTransfer(transfer.getId()).stream()
-                .map(step -> step.step() + " " + step.outcome())
+                .map(step -> step.getName() + " " + step.getOutcome())
                 .toList();
     }
 
@@ -173,8 +173,8 @@ class LedgerCredentialFailureSagaTest {
         sagaService.advance(transfer.getId());
         credential.breaks(breakage);
 
-        sagaService.applyFraudResult(new FraudResult(
-                UUID.randomUUID(), transfer.getId(), FraudDecision.CLEARED, new BigDecimal("0.1500"), List.of()));
+        sagaService.applyFraudResult(new ScreeningResult(
+                UUID.randomUUID(), transfer.getId(), ScreeningDecision.CLEARED, new BigDecimal("0.1500"), List.of()));
 
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.CLEARED);
         assertThat(ledger.posts()).isEmpty();

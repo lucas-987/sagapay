@@ -1,8 +1,8 @@
 package dev.treyer.sagapay.orchestrator.application.service;
 
-import dev.treyer.sagapay.orchestrator.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase.Direction;
+import dev.treyer.sagapay.orchestrator.application.port.in.TransferPageSizeOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaMetricsPort;
@@ -45,7 +45,7 @@ class SagaServiceBoundsTest {
     @ValueSource(ints = {-1, 0, ListTransfersUseCase.LIST_TRANSFERS_MAX_LIMIT + 1})
     void listTransfersRefusesALimitOutOfBounds(int limit) {
         assertThatThrownBy(() -> service.listTransfers(USER_ID, Direction.ALL, null, null, limit))
-                .isInstanceOf(LimitOutOfBoundsException.class)
+                .isInstanceOf(TransferPageSizeOutOfBoundsException.class)
                 .hasMessage("limit must be between 1 and 200, was " + limit);
         verifyNoInteractions(transferLookup);
     }

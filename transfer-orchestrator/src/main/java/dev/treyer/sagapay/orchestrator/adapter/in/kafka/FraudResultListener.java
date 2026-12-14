@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.kafka;
 
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -23,7 +23,7 @@ public class FraudResultListener {
         applyFraudResult.applyFraudResult(parse(value));
     }
 
-    private FraudResult parse(String value) {
+    private ScreeningResult parse(String value) {
         FraudResultMessage message;
         try {
             message = jsonMapper.readValue(value, FraudResultMessage.class);
@@ -37,7 +37,7 @@ public class FraudResultListener {
         if (data == null) {
             throw new MalformedFraudResultException("fraud result has no data");
         }
-        return new FraudResult(
+        return new ScreeningResult(
                 message.id(),
                 required(data.transferId(), "transferId"),
                 required(data.decision(), "decision"),

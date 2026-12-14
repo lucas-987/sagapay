@@ -11,8 +11,8 @@ import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.config.LedgerProperties;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.grpc.Channel;
 import io.grpc.Metadata;
@@ -78,7 +78,8 @@ public class LedgerGrpcClientAdapter implements LedgerPort {
 
     @Override
     @CircuitBreaker(name = "ledger", fallbackMethod = "reserveFundsFallback")
-    public ReservationResult reserveFunds(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
+    public TransferReservationResult reserveFunds(
+            String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
         LedgerServiceGrpc.LedgerServiceBlockingStub call = authenticated();
         ReserveFundsResponse response;
         try {
@@ -94,8 +95,8 @@ public class LedgerGrpcClientAdapter implements LedgerPort {
 
         return switch (response.getStatus()) {
             case STATUS_OK ->
-                new ReservationResult.Ok(UUID.fromString(response.getReservationId()), expiresAt(response));
-            case STATUS_INSUFFICIENT_FUNDS -> new ReservationResult.InsufficientFunds();
+                new TransferReservationResult.Ok(UUID.fromString(response.getReservationId()), expiresAt(response));
+            case STATUS_INSUFFICIENT_FUNDS -> new TransferReservationResult.InsufficientFunds();
             default -> throw new IllegalStateException("unexpected ReserveFunds status: " + response.getStatus());
         };
     }
@@ -113,7 +114,7 @@ public class LedgerGrpcClientAdapter implements LedgerPort {
     /** Found by Resilience4j through its signature. It also receives the
      * exceptions the breaker ignores, hence the rejection passthrough. */
     @SuppressWarnings("unused")
-    private ReservationResult reserveFundsFallback(
+    private TransferReservationResult reserveFundsFallback(
             String transferId, UUID fromAccountId, UUID toAccountId, Money amount, Throwable t) {
         throw toFallbackException(t);
     }
@@ -163,7 +164,7 @@ public class LedgerGrpcClientAdapter implements LedgerPort {
         Status.Code code = e.getStatus().getCode();
         if (REJECTION_CODES.contains(code)) {
             return new LedgerRejectedException(
-                    new SagaStep.Rejection(code.name(), e.getStatus().getDescription()), e);
+                    new TransferSagaStep.Rejection(code.name(), e.getStatus().getDescription()), e);
         }
         if (code == Status.Code.UNAUTHENTICATED) {
             // Another attempt with the same token would be refused the same way.

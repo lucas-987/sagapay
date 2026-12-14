@@ -12,7 +12,7 @@ public interface InitiateTransferUseCase {
 
     /** Idempotent on {@code (senderId, idempotencyKey)}.
      *
-     * @throws dev.treyer.sagapay.orchestrator.domain.IdempotencyKeyReusedException when the key
+     * @throws dev.treyer.sagapay.orchestrator.domain.TransferIdempotencyKeyReusedException when the key
      *         belongs to a transfer of a different request
      */
     Result initiateTransfer(

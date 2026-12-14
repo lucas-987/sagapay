@@ -1,6 +1,6 @@
 package dev.treyer.sagapay.orchestrator.application.port.out;
 
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 
 import java.math.BigDecimal;
@@ -27,7 +27,7 @@ public interface TransferTransitionPort {
     /** Only while the confirmation deadline is not past at {@code now}. */
     boolean tryConfirm(UUID id, Instant now);
 
-    boolean tryAdvanceToFailed(UUID id, TransferStatus fromStatus, FailureReason failureReason);
+    boolean tryAdvanceToFailed(UUID id, TransferStatus fromStatus, TransferFailureReason failureReason);
 
     void markReleasePending(UUID id);
 

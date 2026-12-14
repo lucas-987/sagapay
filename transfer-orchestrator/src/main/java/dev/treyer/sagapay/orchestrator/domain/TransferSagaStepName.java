@@ -1,6 +1,6 @@
 package dev.treyer.sagapay.orchestrator.domain;
 
-public enum SagaStepName {
+public enum TransferSagaStepName {
     RESERVE,
     SCREEN,
     CONFIRM,

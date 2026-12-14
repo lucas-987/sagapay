@@ -16,8 +16,8 @@ public sealed interface FlaggedTransferDecision {
      * expiry less {@code margin}: the funds must still be held when the sender confirms. A verdict that
      * comes at or after that limit leaves no time at all.
      */
-    static FlaggedTransferDecision decide(
-            FraudResult result, Instant verdictAt, Instant reservationExpiresAt, Duration window, Duration margin) {
+    static FlaggedTransferDecision fromScreeningResult(
+            ScreeningResult result, Instant verdictAt, Instant reservationExpiresAt, Duration window, Duration margin) {
         Objects.requireNonNull(result, "result");
         Objects.requireNonNull(verdictAt, "verdictAt");
         Objects.requireNonNull(reservationExpiresAt, "reservationExpiresAt");
@@ -29,16 +29,18 @@ public sealed interface FlaggedTransferDecision {
         Instant latestDeadline = reservationExpiresAt.minus(margin).truncatedTo(ChronoUnit.MICROS);
         Instant deadline = windowEnd.isBefore(latestDeadline) ? windowEnd : latestDeadline;
         if (!deadline.isAfter(verdictAt)) {
-            return new FailAtOnce(new SagaStep.Screen.FlaggedTooLate(
+            return new FailAtOnce(new TransferSagaStep.Screen.FlaggedTooLate(
                     result.transferId(), verdictAt, result.score(), result.reasons()));
         }
         return new AwaitConfirmation(
-                new SagaStep.Confirm.Opened(result.transferId(), verdictAt, deadline, result.score(), result.reasons()),
+                new TransferSagaStep.Confirm.Opened(
+                        result.transferId(), verdictAt, deadline, result.score(), result.reasons()),
                 !deadline.equals(windowEnd));
     }
 
     /** {@code isShortened}: the reservation's expiry capped the window. */
-    record AwaitConfirmation(SagaStep.Confirm.Opened step, boolean isShortened) implements FlaggedTransferDecision {}
+    record AwaitConfirmation(TransferSagaStep.Confirm.Opened step, boolean isShortened)
+            implements FlaggedTransferDecision {}
 
-    record FailAtOnce(SagaStep.Screen.FlaggedTooLate step) implements FlaggedTransferDecision {}
+    record FailAtOnce(TransferSagaStep.Screen.FlaggedTooLate step) implements FlaggedTransferDecision {}
 }

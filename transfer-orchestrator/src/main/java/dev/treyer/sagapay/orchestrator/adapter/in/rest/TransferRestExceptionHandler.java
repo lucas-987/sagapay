@@ -1,11 +1,11 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
-import dev.treyer.sagapay.orchestrator.application.port.in.LimitOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
-import dev.treyer.sagapay.orchestrator.domain.IdempotencyKeyReusedException;
-import dev.treyer.sagapay.orchestrator.domain.InvalidVerificationCodeException;
+import dev.treyer.sagapay.orchestrator.application.port.in.TransferPageSizeOutOfBoundsException;
+import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
+import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
+import dev.treyer.sagapay.orchestrator.domain.TransferIdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.TransferNotBlockedException;
-import dev.treyer.sagapay.orchestrator.domain.VerificationExpiredException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.jspecify.annotations.Nullable;
@@ -52,19 +52,19 @@ public class TransferRestExceptionHandler extends ResponseEntityExceptionHandler
         return ApiProblemDetail.of(HttpStatus.CONFLICT, AppErrorCode.TRANSFER_NOT_BLOCKED, e.getMessage());
     }
 
-    @ExceptionHandler(VerificationExpiredException.class)
-    public ProblemDetail handleVerificationExpired(VerificationExpiredException e) {
+    @ExceptionHandler(ConfirmationExpiredException.class)
+    public ProblemDetail handleVerificationExpired(ConfirmationExpiredException e) {
         return ApiProblemDetail.of(HttpStatus.GONE, AppErrorCode.VERIFICATION_EXPIRED, e.getMessage());
     }
 
-    @ExceptionHandler(InvalidVerificationCodeException.class)
-    public ProblemDetail handleInvalidVerificationCode(InvalidVerificationCodeException e) {
+    @ExceptionHandler(ConfirmationCodeInvalidException.class)
+    public ProblemDetail handleInvalidVerificationCode(ConfirmationCodeInvalidException e) {
         return ApiProblemDetail.of(
                 HttpStatus.UNPROCESSABLE_ENTITY, AppErrorCode.INVALID_VERIFICATION_CODE, e.getMessage());
     }
 
-    @ExceptionHandler(IdempotencyKeyReusedException.class)
-    public ProblemDetail handleIdempotencyKeyReused(IdempotencyKeyReusedException e) {
+    @ExceptionHandler(TransferIdempotencyKeyReusedException.class)
+    public ProblemDetail handleIdempotencyKeyReused(TransferIdempotencyKeyReusedException e) {
         return ApiProblemDetail.of(
                 HttpStatus.UNPROCESSABLE_ENTITY, AppErrorCode.IDEMPOTENCY_KEY_REUSED, e.getMessage());
     }
@@ -74,8 +74,8 @@ public class TransferRestExceptionHandler extends ResponseEntityExceptionHandler
         return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
-    @ExceptionHandler(LimitOutOfBoundsException.class)
-    public ProblemDetail handleLimitOutOfBounds(LimitOutOfBoundsException e) {
+    @ExceptionHandler(TransferPageSizeOutOfBoundsException.class)
+    public ProblemDetail handleLimitOutOfBounds(TransferPageSizeOutOfBoundsException e) {
         return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 

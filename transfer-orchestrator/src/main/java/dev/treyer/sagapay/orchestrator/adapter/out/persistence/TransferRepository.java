@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.persistence;
 
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -146,7 +146,7 @@ public interface TransferRepository extends JpaRepository<Transfer, UUID> {
             @Param("id") UUID id,
             @Param("fromStatus") TransferStatus fromStatus,
             @Param("toStatus") TransferStatus toStatus,
-            @Param("failureReason") FailureReason failureReason);
+            @Param("failureReason") TransferFailureReason failureReason);
 
     /** The open CONFIRM step holds the confirmation deadline. Clearing the persistence
      * context makes the next read of the transfer see the new status, also inside an

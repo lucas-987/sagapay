@@ -6,8 +6,8 @@ import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferEventPayl
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferEventPayload.TransferInitiatedPayload;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferEventPayload.TransferPostedPayload;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -83,8 +83,8 @@ class TransferEventPayloadTest {
     @Test
     @DisplayName("A failed transfer maps to the common fields and the code of its reason")
     void aFailedTransferCarriesItsReason() {
-        assertThat(TransferEventPayload.fromOutgoingTransferEvent(
-                        new OutgoingTransferEvent.TransferFailed(TRANSFER, AT, FailureReason.SCREENING_TIMEOUT)))
+        assertThat(TransferEventPayload.fromOutgoingTransferEvent(new OutgoingTransferEvent.TransferFailed(
+                        TRANSFER, AT, TransferFailureReason.SCREENING_TIMEOUT)))
                 .isEqualTo(new TransferFailedPayload(
                         TRANSFER_ID, SENDER_ID, RECIPIENT_ID, "25.0000", "EUR", "SCREENING_TIMEOUT"))
                 .extracting(TransferEventPayload::eventType)

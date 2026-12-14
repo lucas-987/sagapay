@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.persistence;
 
 import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
-import dev.treyer.sagapay.orchestrator.domain.SagaStep;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -19,12 +19,12 @@ class SagaStepPersistenceAdapter implements SagaStepPort {
     }
 
     @Override
-    public void save(SagaStep step) {
+    public void save(TransferSagaStep step) {
         repository.save(mapper.sagaStepEntityFromSagaStep(step));
     }
 
     @Override
-    public List<SagaStep> listStepsOfTransfer(UUID transferId) {
+    public List<TransferSagaStep> listStepsOfTransfer(UUID transferId) {
         return repository.findByTransferIdOrderByAtAscIdAsc(transferId).stream()
                 .map(mapper::sagaStepFromSagaStepEntity)
                 .toList();

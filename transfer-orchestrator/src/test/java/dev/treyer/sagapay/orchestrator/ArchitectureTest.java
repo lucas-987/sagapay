@@ -49,11 +49,11 @@ class ArchitectureTest {
                     "jakarta.servlet..");
 
     @ArchTest
-    static final ArchRule sagaStepTypesAreFreeOfJpa = noClasses()
+    static final ArchRule transferSagaStepTypesAreFreeOfJpa = noClasses()
             .that()
             .resideInAPackage("..orchestrator.domain..")
             .and()
-            .haveNameMatching(".*\\.SagaStep.*")
+            .haveNameMatching(".*\\.TransferSagaStep.*")
             .should()
             .dependOnClassesThat()
             .resideInAnyPackage("jakarta.persistence..", "org.hibernate..");

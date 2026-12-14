@@ -1,9 +1,9 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.persistence;
 
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepName;
-import dev.treyer.sagapay.orchestrator.domain.SagaStepOutcome;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStepName;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStepOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -65,28 +65,28 @@ class SagaIntegrityConstraintsTest {
     }
 
     @ParameterizedTest
-    @EnumSource(SagaStepName.class)
-    void everyStepNameIsAccepted(SagaStepName step) {
+    @EnumSource(TransferSagaStepName.class)
+    void everyStepNameIsAccepted(TransferSagaStepName step) {
         assertThatCode(() -> insertStep(step.name(), "OK")).doesNotThrowAnyException();
     }
 
     @ParameterizedTest
-    @EnumSource(SagaStepOutcome.class)
-    void everyOutcomeIsAccepted(SagaStepOutcome outcome) {
+    @EnumSource(TransferSagaStepOutcome.class)
+    void everyOutcomeIsAccepted(TransferSagaStepOutcome outcome) {
         assertThatCode(() -> insertStep("POST", outcome.name())).doesNotThrowAnyException();
     }
 
     @ParameterizedTest
-    @EnumSource(FailureReason.class)
-    void everyFailureReasonIsAccepted(FailureReason reason) {
+    @EnumSource(TransferFailureReason.class)
+    void everyFailureReasonIsAccepted(TransferFailureReason reason) {
         assertThatCode(() -> setFailureReason(reason.name())).doesNotThrowAnyException();
     }
 
     @ParameterizedTest
     @EnumSource(
-            value = SagaStepName.class,
+            value = TransferSagaStepName.class,
             names = {"SCREEN", "CONFIRM", "RELEASE"})
-    void aSecondOpenWaitOfTheSameKindIsRefused(SagaStepName step) {
+    void aSecondOpenWaitOfTheSameKindIsRefused(TransferSagaStepName step) {
         UUID transferId = newTransfer();
         insertStep(transferId, step.name(), "RETRY");
 

@@ -6,9 +6,9 @@ import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCa
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
-import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import dev.treyer.sagapay.orchestrator.security.TestJwtConfiguration;
 import dev.treyer.sagapay.orchestrator.security.TestTokens;
 import org.junit.jupiter.api.BeforeEach;
@@ -78,7 +78,7 @@ class SendIdempotencyTest {
     @BeforeEach
     void ledgerReserves() {
         when(ledger.reserveFunds(anyString(), any(), any(), any(Money.class)))
-                .thenReturn(new ReservationResult.Ok(
+                .thenReturn(new TransferReservationResult.Ok(
                         UUID.randomUUID(), Instant.now().plusSeconds(600)));
     }
 
@@ -177,10 +177,10 @@ class SendIdempotencyTest {
         UUID key = UUID.randomUUID();
         String transferId = (String) json(send(sender, key, eur80(RECIPIENT))).get("id");
         await().atMost(Duration.ofSeconds(10)).until(() -> "SCREENING".equals(statusOf(transferId)));
-        fraudResults.applyFraudResult(new FraudResult(
+        fraudResults.applyFraudResult(new ScreeningResult(
                 UUID.randomUUID(),
                 UUID.fromString(transferId),
-                FraudDecision.CLEARED,
+                ScreeningDecision.CLEARED,
                 new BigDecimal("0.1000"),
                 List.of()));
         await().atMost(Duration.ofSeconds(10)).until(() -> "POSTED".equals(statusOf(transferId)));

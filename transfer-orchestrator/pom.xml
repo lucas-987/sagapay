@@ -185,6 +185,12 @@
 
 		<dependency>
 			<groupId>dev.treyer.sagapay</groupId>
+			<artifactId>build-rules</artifactId>
+			<scope>test</scope>
+		</dependency>
+
+		<dependency>
+			<groupId>dev.treyer.sagapay</groupId>
 			<artifactId>common</artifactId>
 		</dependency>
 		<dependency>
@@ -206,6 +212,15 @@
 						<exclude>dev/treyer/sagapay/transfer/model/**</exclude>
 						<exclude>dev/treyer/sagapay/activity/model/**</exclude>
 					</excludes>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-pmd-plugin</artifactId>
+				<configuration>
+					<rulesets combine.children="append">
+						<ruleset>${maven.multiModuleProjectDirectory}/config/pmd/naming.xml</ruleset>
+					</rulesets>
 				</configuration>
 			</plugin>
 			<plugin>

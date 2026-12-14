@@ -9,6 +9,10 @@ import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
+import dev.treyer.sagapay.buildrules.naming.NamingRules;
+import dev.treyer.sagapay.buildrules.naming.Vocabulary;
+
+import java.nio.file.Path;
 
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
@@ -21,6 +25,10 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 class ArchitectureTest {
 
     private static final String OUTBOX_ROW_TYPE = ".*\\.(OutboxRow|PublishableEvent)(\\$.*)?";
+
+    @ArchTest
+    static final ArchRule namesFollowTheDomain = NamingRules.namesFollowTheDomain(
+            "dev.treyer.sagapay.orchestrator", Vocabulary.read(Path.of("../common"), Path.of("")));
 
     @ArchTest
     static final ArchRule domainDependsOnNoOtherLayer = noClasses()

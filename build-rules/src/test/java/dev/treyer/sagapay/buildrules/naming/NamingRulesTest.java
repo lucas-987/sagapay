@@ -315,7 +315,9 @@ class NamingRulesTest {
                 breaks("application.port.out.FundsStorePort", "application.port.out.FundsStorePort.owner()" + NO_VERB),
                 breaks(
                         "application.port.out.OutgoingMoneyEvent",
-                        "application.port.out.OutgoingMoneyEvent.owner()" + NO_VERB));
+                        "application.port.out.OutgoingMoneyEvent.owner()" + NO_VERB),
+                passes("application.port.in.PostAccountFeedUseCase"),
+                passes("adapter.in.rest.BufferedAccountFeed"));
     }
 
     private static Arguments passes(String fixture) {

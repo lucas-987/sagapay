@@ -48,7 +48,8 @@ final class TypeNames {
             outboundPortBreach(type).ifPresent(breaches::add);
         }
         if (!type.isInterface()
-                && interfacesOf(type, ".application.port.in").findAny().isPresent()
+                && interfacesOf(type, ".application.port.in")
+                        .anyMatch(port -> port.getEnclosingClass().isEmpty())
                 && !type.getSimpleName().endsWith("Service")) {
             breaches.add("is not named <Subject>Service");
         }

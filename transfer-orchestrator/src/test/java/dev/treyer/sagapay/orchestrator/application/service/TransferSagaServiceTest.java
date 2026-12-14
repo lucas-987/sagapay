@@ -47,7 +47,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@Import({TestcontainersConfiguration.class, TransferSagaServiceTest.FakeLedgerPortConfig.class})
+@Import({TestcontainersConfiguration.class, TransferSagaServiceTest.FakeLedgerFundsPortConfig.class})
 @SpringBootTest(properties = {"saga.deadline.sweep-interval-ms=3600000", "saga.reprise.sweep-interval-ms=3600000"})
 @ExtendWith(OutputCaptureExtension.class)
 class TransferSagaServiceTest {
@@ -1156,7 +1156,7 @@ class TransferSagaServiceTest {
     }
 
     @TestConfiguration
-    static class FakeLedgerPortConfig {
+    static class FakeLedgerFundsPortConfig {
         // @Primary over the real gRPC adapter.
         @Bean
         @Primary

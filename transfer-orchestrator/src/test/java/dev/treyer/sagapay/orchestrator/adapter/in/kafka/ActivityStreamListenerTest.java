@@ -56,7 +56,7 @@ class ActivityStreamListenerTest {
         return new ConsumerRecord<>("payments.transfers", 0, 7L, SENDER.toString(), value);
     }
 
-    /** The envelope the outbox poller publishes; a null argument leaves its field out. */
+    /** The envelope the outbox relay job publishes; a null argument leaves its field out. */
     private static String event(String id, String type, String data) {
         List<String> fields = new ArrayList<>();
         if (id != null) {

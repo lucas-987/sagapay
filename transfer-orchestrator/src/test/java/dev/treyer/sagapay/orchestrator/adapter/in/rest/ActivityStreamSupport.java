@@ -46,7 +46,7 @@ public final class ActivityStreamSupport {
                 .orElseThrow();
     }
 
-    /** An event of {@code payments.transfers} as the outbox poller publishes it, keyed by the sender. */
+    /** An event of {@code payments.transfers} as the outbox relay job publishes it, keyed by the sender. */
     public static void publish(
             KafkaTemplate<String, String> kafka,
             UUID eventId,

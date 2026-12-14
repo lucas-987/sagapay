@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** Transfers are inserted directly in their stuck state, so only the resumption job can
  * move them on. */
-@Import({TestcontainersConfiguration.class, TransferResumptionJobTest.FakeLedgerPortConfig.class})
+@Import({TestcontainersConfiguration.class, TransferResumptionJobTest.FakeLedgerFundsPortConfig.class})
 // Only the explicit calls may run the job.
 @TestPropertySource(properties = {"saga.reprise.grace-period-ms=0", "saga.reprise.sweep-interval-ms=3600000"})
 @SpringBootTest
@@ -253,7 +253,7 @@ class TransferResumptionJobTest {
     }
 
     @TestConfiguration
-    static class FakeLedgerPortConfig {
+    static class FakeLedgerFundsPortConfig {
         @Bean
         @Primary
         FakeLedgerFundsPort fakeLedgerFundsPort() {

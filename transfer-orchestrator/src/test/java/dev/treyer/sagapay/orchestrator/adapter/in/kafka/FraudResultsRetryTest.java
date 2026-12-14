@@ -67,7 +67,7 @@ class FraudResultsRetryTest {
     private RecordingLedger ledger;
 
     @Autowired
-    private FlakyApplyFraudResult flakyUseCase;
+    private FlakyApplyScreeningResult flakyUseCase;
 
     @BeforeEach
     void forgetEarlierPosts() {
@@ -206,12 +206,12 @@ class FraudResultsRetryTest {
     }
 
     /** Fails the first attempts at applying a result, as configured per transfer, then delegates. */
-    static class FlakyApplyFraudResult implements ApplyScreeningResultUseCase {
+    static class FlakyApplyScreeningResult implements ApplyScreeningResultUseCase {
         private final TransferSagaService delegate;
         private final Map<UUID, AtomicInteger> failuresLeft = new ConcurrentHashMap<>();
         private final Map<UUID, AtomicInteger> attempts = new ConcurrentHashMap<>();
 
-        FlakyApplyFraudResult(TransferSagaService delegate) {
+        FlakyApplyScreeningResult(TransferSagaService delegate) {
             this.delegate = delegate;
         }
 
@@ -231,8 +231,8 @@ class FraudResultsRetryTest {
     static class TestBeans {
         @Bean
         @Primary
-        FlakyApplyFraudResult flakyApplyFraudResult(TransferSagaService delegate) {
-            return new FlakyApplyFraudResult(delegate);
+        FlakyApplyScreeningResult flakyApplyFraudResult(TransferSagaService delegate) {
+            return new FlakyApplyScreeningResult(delegate);
         }
 
         @Bean

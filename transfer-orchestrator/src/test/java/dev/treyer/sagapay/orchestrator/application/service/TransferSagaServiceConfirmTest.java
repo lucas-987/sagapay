@@ -38,16 +38,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** The paths of the confirmation that need a transfer moving under the caller's feet, or no database. */
-class SagaServiceConfirmTest {
+class TransferSagaServiceConfirmTest {
 
     private static final String CODE = "right-code";
-    private static final SagaSettings SETTINGS = new SagaSettings(5000, 10000, 120000, 5000, 100, 100);
+    private static final TransferSagaSettings SETTINGS = new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100);
 
     private final TransferLookupPort transferLookup = mock(TransferLookupPort.class);
     private final TransferSagaStepStorePort transferSagaStepStore = mock(TransferSagaStepStorePort.class);
     private final LedgerFundsPort ledgerFunds = mock(LedgerFundsPort.class);
-    private final SagaTransitionWriter writer = mock(SagaTransitionWriter.class);
-    private final SagaService service = new SagaService(
+    private final TransferSagaTransitionWriter writer = mock(TransferSagaTransitionWriter.class);
+    private final TransferSagaService service = new TransferSagaService(
             mock(TransferInitiationPort.class),
             transferLookup,
             mock(TransferBacklogPort.class),
@@ -222,7 +222,7 @@ class SagaServiceConfirmTest {
     @ParameterizedTest(name = "\"{0}\" is refused")
     @ValueSource(strings = {"", " ", "\t"})
     void aBlankVerificationCodeRefusesTheServiceStart(String blank) {
-        assertThatThrownBy(() -> new SagaService(
+        assertThatThrownBy(() -> new TransferSagaService(
                         mock(TransferInitiationPort.class),
                         transferLookup,
                         mock(TransferBacklogPort.class),

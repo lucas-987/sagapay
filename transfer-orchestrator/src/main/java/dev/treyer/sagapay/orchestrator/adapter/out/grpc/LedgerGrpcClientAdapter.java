@@ -35,7 +35,7 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
  * {@code @TimeLimiter}, which only wraps methods returning {@code CompletionStage}.
  * A definitive refusal from the ledger becomes {@link LedgerRejectedException}
  * (the saga fails the transfer); anything else is {@link
- * LedgerUnavailableException} (the reprise poller retries). That includes every credential
+ * LedgerUnavailableException} (the resumption job retries). That includes every credential
  * problem: the ledger is not wrong about the request, the orchestrator has no accepted token yet.
  */
 @Component

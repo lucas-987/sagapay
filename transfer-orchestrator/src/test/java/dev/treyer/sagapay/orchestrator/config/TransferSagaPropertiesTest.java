@@ -1,6 +1,6 @@
 package dev.treyer.sagapay.orchestrator.config;
 
-import dev.treyer.sagapay.orchestrator.application.service.SagaSettings;
+import dev.treyer.sagapay.orchestrator.application.service.TransferSagaSettings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -10,7 +10,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class SagaPropertiesTest {
+class TransferSagaPropertiesTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withInitializer(new ConfigDataApplicationContextInitializer())
@@ -18,7 +18,7 @@ class SagaPropertiesTest {
             .withUserConfiguration(Binding.class);
 
     @EnableConfigurationProperties({
-        SagaProperties.class,
+        TransferSagaProperties.class,
         OutboxProperties.class,
         LedgerProperties.class,
         KafkaRetryProperties.class
@@ -29,8 +29,8 @@ class SagaPropertiesTest {
     void theDefaultsAreLoadedFromApplicationProperties() {
         runner.run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(context.getBean(SagaProperties.class).toSettings())
-                    .isEqualTo(new SagaSettings(5000, 10000, 120000, 5000, 100, 100));
+            assertThat(context.getBean(TransferSagaProperties.class).toSettings())
+                    .isEqualTo(new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100));
             assertThat(context.getBean(OutboxProperties.class)).isEqualTo(new OutboxProperties(500, 100));
             assertThat(context.getBean(KafkaRetryProperties.class)).isEqualTo(new KafkaRetryProperties(3, 1000));
             assertThat(context.getBean(LedgerProperties.class).grpc().deadlineMs())

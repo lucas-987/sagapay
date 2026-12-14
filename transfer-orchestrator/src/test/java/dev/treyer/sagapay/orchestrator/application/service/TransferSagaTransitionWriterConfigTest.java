@@ -30,7 +30,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** Reads the writer's configuration through Spring's property binding, in a context of its own. */
-class SagaTransitionWriterConfigTest {
+class TransferSagaTransitionWriterConfigTest {
 
     private static final Instant EXPIRES_AT = Instant.parse("2030-01-01T00:00:00Z");
 
@@ -61,11 +61,12 @@ class SagaTransitionWriterConfigTest {
                 .withBean(TransferEventPublishingPort.class, () -> mock(TransferEventPublishingPort.class))
                 .withBean(ScreeningResultClaimPort.class, () -> mock(ScreeningResultClaimPort.class))
                 .withBean(Clock.class, Clock::systemUTC)
-                .withBean(SagaSettings.class, () -> new SagaSettings(5000, 2500, 120000, 5000, 100, 100))
-                .withBean(SagaTransitionWriter.class)
+                .withBean(
+                        TransferSagaSettings.class, () -> new TransferSagaSettings(5000, 2500, 120000, 5000, 100, 100))
+                .withBean(TransferSagaTransitionWriter.class)
                 .run(context -> {
                     Instant before = Instant.now();
-                    context.getBean(SagaTransitionWriter.class)
+                    context.getBean(TransferSagaTransitionWriter.class)
                             .tryApplyReserved(transferId, transfer, reservationId, EXPIRES_AT);
                     Instant after = Instant.now();
 
@@ -109,12 +110,12 @@ class SagaTransitionWriterConfigTest {
                 .withBean(TransferEventPublishingPort.class, () -> mock(TransferEventPublishingPort.class))
                 .withBean(ScreeningResultClaimPort.class, () -> screeningResultClaim)
                 .withBean(Clock.class, Clock::systemUTC)
-                .withBean(SagaSettings.class, () -> new SagaSettings(5000, 10000, 2500, 5000, 100, 100))
-                .withBean(SagaTransitionWriter.class)
+                .withBean(TransferSagaSettings.class, () -> new TransferSagaSettings(5000, 10000, 2500, 5000, 100, 100))
+                .withBean(TransferSagaTransitionWriter.class)
                 .run(context -> {
                     Instant before = Instant.now();
-                    context.getBean(SagaTransitionWriter.class)
-                            .tryApplyFlagged(new ScreeningResult(
+                    context.getBean(TransferSagaTransitionWriter.class)
+                            .applyFlagged(new ScreeningResult(
                                     eventId, transferId, ScreeningDecision.FLAGGED, score, reasons));
                     Instant after = Instant.now();
 

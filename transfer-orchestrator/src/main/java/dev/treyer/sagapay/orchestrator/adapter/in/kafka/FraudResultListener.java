@@ -1,6 +1,6 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.kafka;
 
-import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
@@ -10,17 +10,17 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class FraudResultListener {
 
-    private final ApplyFraudResultUseCase applyFraudResult;
+    private final ApplyScreeningResultUseCase applyScreeningResult;
     private final JsonMapper jsonMapper;
 
-    public FraudResultListener(ApplyFraudResultUseCase applyFraudResult, JsonMapper jsonMapper) {
-        this.applyFraudResult = applyFraudResult;
+    public FraudResultListener(ApplyScreeningResultUseCase applyScreeningResult, JsonMapper jsonMapper) {
+        this.applyScreeningResult = applyScreeningResult;
         this.jsonMapper = jsonMapper;
     }
 
     @KafkaListener(topics = "${kafka.topics.fraud-results}", groupId = "orchestrator-fraud")
     public void onFraudResult(String value) {
-        applyFraudResult.applyFraudResult(parse(value));
+        applyScreeningResult.applyScreeningResult(parse(value));
     }
 
     private ScreeningResult parse(String value) {

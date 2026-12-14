@@ -24,16 +24,16 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-/** Transfers are inserted directly in their waiting state, so only the sweeper can
+/** Transfers are inserted directly in their waiting state, so only the expiry job can
  * move them on. */
 @Import(TestcontainersConfiguration.class)
-// Only the explicit sweep() calls may run the sweeper.
+// Only the explicit calls may run the job.
 @TestPropertySource(properties = "saga.deadline.sweep-interval-ms=3600000")
 @SpringBootTest
-class SagaDeadlineSweeperTest {
+class TransferExpiryJobTest {
 
     @Autowired
-    private SagaDeadlineSweeper sweeper;
+    private TransferExpiryJob expiryJob;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -108,12 +108,12 @@ class SagaDeadlineSweeperTest {
     }
 
     @Test
-    void sweepFailsOverdueTransfersOfBothWaitingStatusesAndReleasesEachReservationOnce() {
+    void expiryFailsOverdueTransfersOfBothWaitingStatusesAndReleasesEachReservationOnce() {
         UUID screening = waitingTransfer("SCREENING", -1);
         UUID blocked = blockedTransfer(-60, -1);
 
-        sweeper.sweep();
-        sweeper.sweep();
+        expiryJob.expireOverdueTransfers();
+        expiryJob.expireOverdueTransfers();
 
         assertThat(statusOf(screening)).isEqualTo("FAILED");
         assertThat(failureReasonOf(screening)).isEqualTo("SCREENING_TIMEOUT");
@@ -126,11 +126,11 @@ class SagaDeadlineSweeperTest {
     }
 
     @Test
-    void sweepLeavesTransfersBeforeTheirDeadlineAlone() {
+    void expiryLeavesTransfersBeforeTheirDeadlineAlone() {
         UUID screening = waitingTransfer("SCREENING", 3600);
         UUID blocked = blockedTransfer(-60, 3600);
 
-        sweeper.sweep();
+        expiryJob.expireOverdueTransfers();
 
         assertThat(statusOf(screening)).isEqualTo("SCREENING");
         assertThat(statusOf(blocked)).isEqualTo("BLOCKED");
@@ -138,21 +138,21 @@ class SagaDeadlineSweeperTest {
     }
 
     @Test
-    void sweepStopsAtTheFirstUnavailableLedgerCallAndTheNextSweepEndsTheOthers() {
+    void expiryStopsAtTheFirstUnavailableLedgerCallAndTheNextRunEndsTheOthers() {
         UUID first = waitingTransfer("SCREENING", -2);
         UUID second = waitingTransfer("SCREENING", -1);
         doThrow(new LedgerUnavailableException(new RuntimeException("deadline exceeded")))
                 .when(ledgerFunds)
                 .releaseReservation(any(), any());
 
-        sweeper.sweep();
+        expiryJob.expireOverdueTransfers();
 
         verify(ledgerFunds, times(1)).releaseReservation(any(), any());
         assertThat(statusOf(first)).isEqualTo("FAILED");
         assertThat(statusOf(second)).isEqualTo("SCREENING");
 
         Mockito.reset(ledgerFunds); // ledger back
-        sweeper.sweep();
+        expiryJob.expireOverdueTransfers();
 
         assertThat(statusOf(first)).isEqualTo("FAILED");
         assertThat(statusOf(second)).isEqualTo("FAILED");

@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.application.service;
 
-import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase;
-import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase.Direction;
+import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersQuery;
+import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersQuery.Direction;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferPageSizeOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
@@ -23,26 +23,26 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 /** The bounds are refused before any port is read, so the ports are mocks. */
-class SagaServiceBoundsTest {
+class TransferSagaServiceBoundsTest {
 
     private static final UUID USER_ID = UUID.fromString("0a1b2c3d-0000-4000-8000-000000000003");
 
     private final TransferLookupPort transferLookup = mock(TransferLookupPort.class);
-    private final SagaService service = new SagaService(
+    private final TransferSagaService service = new TransferSagaService(
             mock(TransferInitiationPort.class),
             transferLookup,
             mock(TransferBacklogPort.class),
             mock(TransferSagaStepStorePort.class),
             mock(TransferEventPublishingPort.class),
             mock(LedgerFundsPort.class),
-            mock(SagaTransitionWriter.class),
+            mock(TransferSagaTransitionWriter.class),
             mock(TransferMetricsPort.class),
             Clock.systemUTC(),
-            new SagaSettings(5000, 10000, 120000, 5000, 100, 100),
+            new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100),
             "code");
 
     @ParameterizedTest
-    @ValueSource(ints = {-1, 0, ListTransfersUseCase.LIST_TRANSFERS_MAX_LIMIT + 1})
+    @ValueSource(ints = {-1, 0, ListTransfersQuery.LIST_TRANSFERS_MAX_LIMIT + 1})
     void listTransfersRefusesALimitOutOfBounds(int limit) {
         assertThatThrownBy(() -> service.listTransfers(USER_ID, Direction.ALL, null, null, limit))
                 .isInstanceOf(TransferPageSizeOutOfBoundsException.class)
@@ -51,7 +51,7 @@ class SagaServiceBoundsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, ListTransfersUseCase.LIST_TRANSFERS_MAX_LIMIT})
+    @ValueSource(ints = {1, ListTransfersQuery.LIST_TRANSFERS_MAX_LIMIT})
     void listTransfersReadsOneRowMoreThanALimitWithinBounds(int limit) {
         assertThat(service.listTransfers(USER_ID, Direction.ALL, null, null, limit)
                         .items())

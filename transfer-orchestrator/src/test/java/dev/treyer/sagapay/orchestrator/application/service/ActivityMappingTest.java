@@ -42,7 +42,8 @@ class ActivityMappingTest {
             names = {"POSTED", "BLOCKED"})
     @DisplayName("A posted or blocked transfer is pushed to its sender and its recipient")
     void aPostedOrBlockedTransferIsPushedToBothParties(Outcome outcome) {
-        List<ActivityMapping.Delivery> deliveries = ActivityMapping.of(event(outcome, SENDER, RECIPIENT, null));
+        List<ActivityMapping.Delivery> deliveries =
+                ActivityMapping.listDeliveries(event(outcome, SENDER, RECIPIENT, null));
 
         assertThat(deliveries)
                 .containsExactly(
@@ -53,8 +54,8 @@ class ActivityMappingTest {
     @Test
     @DisplayName("A failed transfer is pushed with its cause to the sender and without it to the recipient")
     void aFailedTransferCarriesItsCauseToTheSenderOnly() {
-        List<ActivityMapping.Delivery> deliveries =
-                ActivityMapping.of(event(Outcome.FAILED, SENDER, RECIPIENT, TransferFailureReason.INSUFFICIENT_FUNDS));
+        List<ActivityMapping.Delivery> deliveries = ActivityMapping.listDeliveries(
+                event(Outcome.FAILED, SENDER, RECIPIENT, TransferFailureReason.INSUFFICIENT_FUNDS));
 
         assertThat(deliveries)
                 .containsExactly(
@@ -66,7 +67,8 @@ class ActivityMappingTest {
     @Test
     @DisplayName("A failure published without a reason is pushed without a cause to both parties")
     void aFailureWithoutAReasonHasNoCause() {
-        List<ActivityMapping.Delivery> deliveries = ActivityMapping.of(event(Outcome.FAILED, SENDER, RECIPIENT, null));
+        List<ActivityMapping.Delivery> deliveries =
+                ActivityMapping.listDeliveries(event(Outcome.FAILED, SENDER, RECIPIENT, null));
 
         assertThat(deliveries)
                 .containsExactly(
@@ -77,7 +79,8 @@ class ActivityMappingTest {
     @Test
     @DisplayName("A transfer between a user and themselves is pushed once, with the cause")
     void aTransferToSelfIsPushedOnceWithTheCause() {
-        assertThat(ActivityMapping.of(event(Outcome.FAILED, SENDER, SENDER, TransferFailureReason.POST_REJECTED)))
+        assertThat(ActivityMapping.listDeliveries(
+                        event(Outcome.FAILED, SENDER, SENDER, TransferFailureReason.POST_REJECTED)))
                 .containsExactly(new ActivityMapping.Delivery(
                         SENDER, pushed(Outcome.FAILED, SENDER, TransferFailureReason.POST_REJECTED)));
     }
@@ -85,7 +88,7 @@ class ActivityMappingTest {
     @Test
     @DisplayName("A posted transfer between a user and themselves is pushed once")
     void aPostedTransferToSelfIsPushedOnce() {
-        assertThat(ActivityMapping.of(event(Outcome.POSTED, SENDER, SENDER, null)))
+        assertThat(ActivityMapping.listDeliveries(event(Outcome.POSTED, SENDER, SENDER, null)))
                 .containsExactly(new ActivityMapping.Delivery(SENDER, pushed(Outcome.POSTED, SENDER, null)));
     }
 
@@ -95,7 +98,7 @@ class ActivityMappingTest {
     void aBlockedTransferCarriesItsDeadlineToTheSenderOnly() {
         Instant deadline = Instant.parse("2026-11-01T10:02:00.123456Z");
 
-        assertThat(ActivityMapping.of(blockedWithDeadline(SENDER, RECIPIENT, deadline)))
+        assertThat(ActivityMapping.listDeliveries(blockedWithDeadline(SENDER, RECIPIENT, deadline)))
                 .containsExactly(
                         new ActivityMapping.Delivery(SENDER, blockedWithDeadline(SENDER, RECIPIENT, deadline)),
                         new ActivityMapping.Delivery(RECIPIENT, pushed(Outcome.BLOCKED, RECIPIENT, null)));
@@ -106,7 +109,7 @@ class ActivityMappingTest {
     void aBlockedTransferToSelfIsPushedOnceWithItsDeadline() {
         Instant deadline = Instant.parse("2026-11-01T10:02:00Z");
 
-        assertThat(ActivityMapping.of(blockedWithDeadline(SENDER, SENDER, deadline)))
+        assertThat(ActivityMapping.listDeliveries(blockedWithDeadline(SENDER, SENDER, deadline)))
                 .containsExactly(new ActivityMapping.Delivery(SENDER, blockedWithDeadline(SENDER, SENDER, deadline)));
     }
 }

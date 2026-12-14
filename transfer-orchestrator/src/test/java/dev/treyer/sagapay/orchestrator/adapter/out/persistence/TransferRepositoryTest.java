@@ -225,7 +225,7 @@ class TransferRepositoryTest {
     }
 
     @Test
-    void aResultAfterTheScreeningDeadlineMovesNothingBeforeTheSweepRuns() {
+    void aResultAfterTheScreeningDeadlineMovesNothingBeforeTheExpiryJobRuns() {
         Instant now = Instant.now();
         UUID late = transferWithScreenDeadlines(TransferStatus.SCREENING, now.minusSeconds(1));
         BigDecimal score = new BigDecimal("0.1000");

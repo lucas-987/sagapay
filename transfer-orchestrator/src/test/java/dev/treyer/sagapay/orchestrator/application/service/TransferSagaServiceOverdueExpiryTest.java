@@ -31,14 +31,14 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-class SagaServiceOverdueSweepTest {
+class TransferSagaServiceOverdueExpiryTest {
 
     private final TransferInitiationPort transferInitiation = mock(TransferInitiationPort.class);
     private final TransferLookupPort transferLookup = mock(TransferLookupPort.class);
     private final TransferBacklogPort transferBacklog = mock(TransferBacklogPort.class);
     private final LedgerFundsPort ledgerFunds = mock(LedgerFundsPort.class);
-    private final SagaTransitionWriter writer = mock(SagaTransitionWriter.class);
-    private final SagaService service = new SagaService(
+    private final TransferSagaTransitionWriter writer = mock(TransferSagaTransitionWriter.class);
+    private final TransferSagaService service = new TransferSagaService(
             transferInitiation,
             transferLookup,
             transferBacklog,
@@ -48,7 +48,7 @@ class SagaServiceOverdueSweepTest {
             writer,
             mock(TransferMetricsPort.class),
             Clock.systemUTC(),
-            new SagaSettings(5000, 10000, 120000, 5000, 100, 100),
+            new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100),
             "code");
 
     private Transfer transfer() {
@@ -83,14 +83,14 @@ class SagaServiceOverdueSweepTest {
                         overdue.getId(), overdue, TransferStatus.SCREENING, TransferFailureReason.SCREENING_TIMEOUT))
                 .thenReturn(false);
 
-        int ended = service.sweepOverdueTransfers();
+        int ended = service.expireOverdueTransfers();
 
         assertThat(ended).isZero();
         verify(ledgerFunds, never()).releaseReservation(any(), any());
     }
 
     @Test
-    void aTransferThatCannotBeFailedDoesNotStopTheSweepOfTheOthers() {
+    void aTransferThatCannotBeFailedDoesNotStopTheExpiryOfTheOthers() {
         Transfer broken = transfer();
         Transfer healthy = transfer();
         when(transferBacklog.listOverdueScreenings(any(), anyInt())).thenReturn(List.of(broken, healthy));
@@ -101,7 +101,7 @@ class SagaServiceOverdueSweepTest {
                         healthy.getId(), healthy, TransferStatus.SCREENING, TransferFailureReason.SCREENING_TIMEOUT))
                 .thenReturn(true);
 
-        int ended = service.sweepOverdueTransfers();
+        int ended = service.expireOverdueTransfers();
 
         assertThat(ended).isEqualTo(1);
         verify(ledgerFunds).releaseReservation(healthy.getId().toString(), healthy.getReservationId());
@@ -110,7 +110,7 @@ class SagaServiceOverdueSweepTest {
 
     @Test
     void eachKindOfWaitIsQueriedWithTheBatchLimitOf100() {
-        service.sweepOverdueTransfers();
+        service.expireOverdueTransfers();
 
         verify(transferBacklog).listOverdueScreenings(any(Instant.class), eq(100));
         verify(transferBacklog).listOverdueConfirmations(any(Instant.class), eq(100));
@@ -119,7 +119,7 @@ class SagaServiceOverdueSweepTest {
     }
 
     @Test
-    void anUnavailableLedgerLeavesTheBlockedTransferForTheNextSweep() {
+    void anUnavailableLedgerLeavesTheBlockedTransferForTheNextRun() {
         Transfer screening = transfer();
         Transfer blocked = transfer();
         when(transferBacklog.listOverdueScreenings(any(), anyInt()))
@@ -140,14 +140,14 @@ class SagaServiceOverdueSweepTest {
                 .when(ledgerFunds)
                 .releaseReservation(screening.getId().toString(), screening.getReservationId());
 
-        int firstSweep = service.sweepOverdueTransfers();
+        int firstRun = service.expireOverdueTransfers();
 
-        assertThat(firstSweep).isEqualTo(1);
+        assertThat(firstRun).isEqualTo(1);
         verify(writer, never()).tryApplyTimedOut(any(), eq(blocked), any(), any());
 
-        int secondSweep = service.sweepOverdueTransfers();
+        int secondRun = service.expireOverdueTransfers();
 
-        assertThat(secondSweep).isEqualTo(1);
+        assertThat(secondRun).isEqualTo(1);
         verify(writer)
                 .tryApplyTimedOut(
                         blocked.getId(), blocked, TransferStatus.BLOCKED, TransferFailureReason.VERIFICATION_EXPIRED);
@@ -155,7 +155,7 @@ class SagaServiceOverdueSweepTest {
     }
 
     @Test
-    void aReleaseThatFailsUnexpectedlyDoesNotStopTheSweepOfTheOthers() {
+    void aReleaseThatFailsUnexpectedlyDoesNotStopTheExpiryOfTheOthers() {
         Transfer broken = transfer();
         Transfer healthy = transfer();
         when(transferBacklog.listOverdueScreenings(any(), anyInt())).thenReturn(List.of(broken, healthy));
@@ -169,11 +169,11 @@ class SagaServiceOverdueSweepTest {
                 .when(ledgerFunds)
                 .releaseReservation(broken.getId().toString(), broken.getReservationId());
 
-        int ended = service.sweepOverdueTransfers();
+        int ended = service.expireOverdueTransfers();
 
         assertThat(ended).isEqualTo(2);
         verify(ledgerFunds).releaseReservation(healthy.getId().toString(), healthy.getReservationId());
-        verify(writer).recordReleased(healthy.getId());
-        verify(writer, never()).recordReleased(broken.getId());
+        verify(writer).markReleased(healthy.getId());
+        verify(writer, never()).markReleased(broken.getId());
     }
 }

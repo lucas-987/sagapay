@@ -15,7 +15,7 @@ import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPo
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
-import dev.treyer.sagapay.orchestrator.application.service.SagaTransitionWriter.FlagOutcome;
+import dev.treyer.sagapay.orchestrator.application.service.TransferSagaTransitionWriter.FlagOutcome;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
@@ -46,16 +46,16 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-class SagaServiceSweepAndFlagTest {
+class TransferSagaServiceExpiryAndFlagTest {
 
     private static final int REPRISE_BATCH_SIZE = 7;
 
     private final TransferLookupPort transferLookup = mock(TransferLookupPort.class);
     private final TransferBacklogPort transferBacklog = mock(TransferBacklogPort.class);
     private final LedgerFundsPort ledgerFunds = mock(LedgerFundsPort.class);
-    private final SagaTransitionWriter writer = mock(SagaTransitionWriter.class);
+    private final TransferSagaTransitionWriter writer = mock(TransferSagaTransitionWriter.class);
     private final TransferMetricsPort transferMetrics = mock(TransferMetricsPort.class);
-    private final SagaService service = new SagaService(
+    private final TransferSagaService service = new TransferSagaService(
             mock(TransferInitiationPort.class),
             transferLookup,
             transferBacklog,
@@ -65,13 +65,13 @@ class SagaServiceSweepAndFlagTest {
             writer,
             transferMetrics,
             Clock.systemUTC(),
-            new SagaSettings(5000, 10000, 120000, 5000, 100, REPRISE_BATCH_SIZE),
+            new TransferSagaSettings(5000, 10000, 120000, 5000, 100, REPRISE_BATCH_SIZE),
             "code");
 
     // Attached to the service's logger: without a Spring context the JSON format is not
     // configured, and which test starts one first is not something a unit test may rely on.
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
-    private final Logger serviceLogger = (Logger) LoggerFactory.getLogger(SagaService.class);
+    private final Logger serviceLogger = (Logger) LoggerFactory.getLogger(TransferSagaService.class);
 
     @BeforeEach
     void captureTheServiceLogs() {
@@ -114,13 +114,13 @@ class SagaServiceSweepAndFlagTest {
         stuckCleared(brokenTransfer, healthyTransfer);
         when(transferLookup.find(broken)).thenThrow(new IllegalStateException("corrupt row"));
 
-        assertThat(service.sweepStuckTransfers()).isEqualTo(1);
+        assertThat(service.resumeStuckTransfers()).isEqualTo(1);
 
         verify(writer).tryApplyPosted(eq(healthy), any());
     }
 
     @Test
-    void anUnavailableLedgerStopsTheSweepAndKeepsTheCount() {
+    void anUnavailableLedgerStopsTheExpiryAndKeepsTheCount() {
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
         Transfer firstTransfer = cleared(first);
@@ -130,14 +130,14 @@ class SagaServiceSweepAndFlagTest {
                 .when(ledgerFunds)
                 .postTransfer(eq(second.toString()), any(), any(), any(Money.class));
 
-        assertThat(service.sweepStuckTransfers()).isEqualTo(1);
+        assertThat(service.resumeStuckTransfers()).isEqualTo(1);
 
         verify(transferBacklog, never()).listReleasesPending(any(), anyInt());
     }
 
     @Test
     void everyKindOfStuckWorkIsReadWithTheConfiguredBatchSize() {
-        service.sweepStuckTransfers();
+        service.resumeStuckTransfers();
 
         verify(transferBacklog).listStuck(eq(TransferStatus.INITIATED), any(), eq(REPRISE_BATCH_SIZE));
         verify(transferBacklog).listStuck(eq(TransferStatus.CLEARED), any(), eq(REPRISE_BATCH_SIZE));
@@ -156,9 +156,9 @@ class SagaServiceSweepAndFlagTest {
     @Test
     void aShortenedWindowIsCounted() {
         ScreeningResult result = flagged(UUID.randomUUID());
-        when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.BLOCKED_SHORTENED);
+        when(writer.applyFlagged(result)).thenReturn(FlagOutcome.BLOCKED_SHORTENED);
 
-        service.applyFraudResult(result);
+        service.applyScreeningResult(result);
 
         verify(transferMetrics).markConfirmationWindowShortened();
     }
@@ -166,9 +166,9 @@ class SagaServiceSweepAndFlagTest {
     @Test
     void aWholeWindowIsNotCounted() {
         ScreeningResult result = flagged(UUID.randomUUID());
-        when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.BLOCKED);
+        when(writer.applyFlagged(result)).thenReturn(FlagOutcome.BLOCKED);
 
-        service.applyFraudResult(result);
+        service.applyScreeningResult(result);
 
         verify(transferMetrics, never()).markConfirmationWindowShortened();
     }
@@ -182,29 +182,29 @@ class SagaServiceSweepAndFlagTest {
         when(transfer.getReservationId()).thenReturn(reservationId);
         when(transferLookup.find(id)).thenReturn(Optional.of(transfer));
         ScreeningResult result = flagged(id);
-        when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
+        when(writer.applyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
 
-        service.applyFraudResult(result);
+        service.applyScreeningResult(result);
 
         verify(ledgerFunds).releaseReservation(id.toString(), reservationId);
-        verify(writer).recordReleased(id);
+        verify(writer).markReleased(id);
     }
 
     @Test
-    void anUnavailableLedgerLeavesTheReleaseToTheReprisePoller() {
+    void anUnavailableLedgerLeavesTheReleaseToTheResumptionJob() {
         UUID id = UUID.randomUUID();
         Transfer transfer = mock(Transfer.class);
         when(transfer.getId()).thenReturn(id);
         when(transferLookup.find(id)).thenReturn(Optional.of(transfer));
         ScreeningResult result = flagged(id);
-        when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
+        when(writer.applyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
         doThrow(new LedgerUnavailableException(new RuntimeException("down")))
                 .when(ledgerFunds)
                 .releaseReservation(any(), any());
 
-        assertThatCode(() -> service.applyFraudResult(result)).doesNotThrowAnyException();
+        assertThatCode(() -> service.applyScreeningResult(result)).doesNotThrowAnyException();
 
-        verify(writer, never()).recordReleased(any());
+        verify(writer, never()).markReleased(any());
     }
 
     @Test
@@ -212,7 +212,7 @@ class SagaServiceSweepAndFlagTest {
         UUID id = UUID.randomUUID();
         when(transferLookup.find(id)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.advance(id)).isInstanceOf(TransferNotFoundException.class);
+        assertThatThrownBy(() -> service.advanceTransfer(id)).isInstanceOf(TransferNotFoundException.class);
     }
 
     @Test
@@ -222,16 +222,19 @@ class SagaServiceSweepAndFlagTest {
         when(transfer.getId()).thenReturn(id);
         when(transferLookup.find(id)).thenReturn(Optional.of(transfer));
         ScreeningResult result = flagged(id);
-        when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
+        when(writer.applyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
         doThrow(new LedgerRejectedException(new TransferSagaStep.Rejection("NOT_FOUND", "no reservation"), null))
                 .when(ledgerFunds)
                 .releaseReservation(any(), any());
 
-        service.applyFraudResult(result);
+        service.applyScreeningResult(result);
 
-        verify(writer).recordReleaseRefused(eq(id), any());
+        verify(writer).markReleaseRefused(eq(id), any());
         assertThat(logs.list)
-                .extracting(ILoggingEvent::getLevel, ILoggingEvent::getMessage, SagaServiceSweepAndFlagTest::fieldsOf)
+                .extracting(
+                        ILoggingEvent::getLevel,
+                        ILoggingEvent::getMessage,
+                        TransferSagaServiceExpiryAndFlagTest::fieldsOf)
                 .containsExactly(
                         tuple(
                                 Level.WARN,
@@ -252,10 +255,13 @@ class SagaServiceSweepAndFlagTest {
                 .postTransfer(any(), any(), any(), any(Money.class));
         when(writer.tryApplyPostingRejected(eq(id), any(), any(), any(), any())).thenReturn(true);
 
-        service.postCleared(id);
+        service.postClearedTransfer(id);
 
         assertThat(logs.list)
-                .extracting(ILoggingEvent::getLevel, ILoggingEvent::getMessage, SagaServiceSweepAndFlagTest::fieldsOf)
+                .extracting(
+                        ILoggingEvent::getLevel,
+                        ILoggingEvent::getMessage,
+                        TransferSagaServiceExpiryAndFlagTest::fieldsOf)
                 .containsExactly(
                         tuple(
                                 Level.WARN,
@@ -271,10 +277,13 @@ class SagaServiceSweepAndFlagTest {
                 UUID.randomUUID(), id, ScreeningDecision.CLEARED, new BigDecimal("0.1000"), List.of());
         when(writer.tryApplyCleared(result)).thenReturn(false);
 
-        service.applyFraudResult(result);
+        service.applyScreeningResult(result);
 
         assertThat(logs.list)
-                .extracting(ILoggingEvent::getLevel, ILoggingEvent::getMessage, SagaServiceSweepAndFlagTest::fieldsOf)
+                .extracting(
+                        ILoggingEvent::getLevel,
+                        ILoggingEvent::getMessage,
+                        TransferSagaServiceExpiryAndFlagTest::fieldsOf)
                 .containsExactly(tuple(Level.INFO, "cleared fraud result skipped", List.of("transfer.id=" + id)));
     }
 
@@ -284,10 +293,13 @@ class SagaServiceSweepAndFlagTest {
         cleared(id);
         when(writer.tryApplyPosted(eq(id), any())).thenReturn(true);
 
-        service.postCleared(id);
+        service.postClearedTransfer(id);
 
         assertThat(logs.list)
-                .extracting(ILoggingEvent::getLevel, ILoggingEvent::getMessage, SagaServiceSweepAndFlagTest::fieldsOf)
+                .extracting(
+                        ILoggingEvent::getLevel,
+                        ILoggingEvent::getMessage,
+                        TransferSagaServiceExpiryAndFlagTest::fieldsOf)
                 .containsExactly(tuple(Level.INFO, "transfer posted", List.of("transfer.id=" + id)));
     }
 }

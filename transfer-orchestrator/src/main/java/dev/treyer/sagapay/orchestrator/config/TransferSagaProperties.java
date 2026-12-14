@@ -1,6 +1,6 @@
 package dev.treyer.sagapay.orchestrator.config;
 
-import dev.treyer.sagapay.orchestrator.application.service.SagaSettings;
+import dev.treyer.sagapay.orchestrator.application.service.TransferSagaSettings;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -12,7 +12,7 @@ import org.springframework.validation.annotation.Validated;
 /** Bound at startup, so that a wrong value stops the service instead of stalling its sagas. */
 @Validated
 @ConfigurationProperties(prefix = "saga")
-public record SagaProperties(
+public record TransferSagaProperties(
         @NotNull @Valid Reprise reprise,
         @NotNull @Valid Deadline deadline,
         @NotNull @Valid Screening screening,
@@ -31,8 +31,8 @@ public record SagaProperties(
     public record Confirmation(
             @Positive long windowMs, @PositiveOrZero long reservationMarginMs) {}
 
-    public SagaSettings toSettings() {
-        return new SagaSettings(
+    public TransferSagaSettings toSettings() {
+        return new TransferSagaSettings(
                 reprise.gracePeriodMs(),
                 screening.timeoutMs(),
                 confirmation.windowMs(),

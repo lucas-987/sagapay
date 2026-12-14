@@ -7,7 +7,7 @@ import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import java.util.List;
 import java.util.UUID;
 
-public interface ListTransfersUseCase {
+public interface ListTransfersQuery {
 
     /** Bounds the rows of one page whichever adapter calls it; the REST contract declares the same bound. */
     int LIST_TRANSFERS_MAX_LIMIT = 200;

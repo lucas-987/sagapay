@@ -33,7 +33,7 @@ public class ActivityStreamController {
         UUID userId = CallerIdentity.requireUserId();
         SseEmitter emitter = new SseEmitter(timeoutMs);
         BufferedSseSink sink = sinks.create(emitter, userId);
-        OpenActivityStreamUseCase.Connection connection = openActivityStream.open(userId, sink);
+        OpenActivityStreamUseCase.Connection connection = openActivityStream.openActivityStream(userId, sink);
         // Every way the stream ends, the sink included (it completes the emitter), ends up in
         // onCompletion or onError: the subscription is released there and nowhere else.
         emitter.onCompletion(() -> end(sink, connection));

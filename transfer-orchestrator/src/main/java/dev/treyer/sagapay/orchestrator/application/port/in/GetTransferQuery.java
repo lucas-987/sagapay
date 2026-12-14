@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.UUID;
 
 /** A transfer the user is not a party to reads as unknown: a third party cannot tell it exists. */
-public interface GetTransferUseCase {
+public interface GetTransferQuery {
 
     /**
      * {@code steps} oldest first, and only for the sender: see {@code SenderOnlyDetails}.

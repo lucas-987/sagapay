@@ -6,7 +6,7 @@ import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublish
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferTransitionPort;
-import dev.treyer.sagapay.orchestrator.application.service.SagaTransitionWriter.FlagOutcome;
+import dev.treyer.sagapay.orchestrator.application.service.TransferSagaTransitionWriter.FlagOutcome;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
@@ -35,7 +35,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-class SagaTransitionWriterFlagTest {
+class TransferSagaTransitionWriterFlagTest {
 
     private static final Instant NOW = Instant.parse("2026-11-07T10:00:00Z");
     private static final long WINDOW_MS = 120_000;
@@ -48,14 +48,14 @@ class SagaTransitionWriterFlagTest {
     private final TransferSagaStepStorePort transferSagaStepStore = mock(TransferSagaStepStorePort.class);
     private final TransferEventPublishingPort transferEventPublishing = mock(TransferEventPublishingPort.class);
     private final ScreeningResultClaimPort screeningResultClaim = mock(ScreeningResultClaimPort.class);
-    private final SagaTransitionWriter writer = new SagaTransitionWriter(
+    private final TransferSagaTransitionWriter writer = new TransferSagaTransitionWriter(
             transferLookup,
             transferTransitions,
             transferSagaStepStore,
             transferEventPublishing,
             screeningResultClaim,
             Clock.fixed(NOW, ZoneOffset.UTC),
-            new SagaSettings(5000, 10000, WINDOW_MS, MARGIN_MS, 100, 100));
+            new TransferSagaSettings(5000, 10000, WINDOW_MS, MARGIN_MS, 100, 100));
 
     private final UUID transferId = UUID.randomUUID();
     private final ScreeningResult flagged =
@@ -97,7 +97,7 @@ class SagaTransitionWriterFlagTest {
     void aBlockedTransferOpensItsConfirmationWaitUnderTheConfirmStep() {
         screening(NOW.plusMillis(WINDOW_MS + MARGIN_MS + 1));
 
-        writer.tryApplyFlagged(flagged);
+        writer.applyFlagged(flagged);
 
         assertThat(savedSteps(1))
                 .containsExactly(new TransferSagaStep.Confirm.Opened(
@@ -108,7 +108,7 @@ class SagaTransitionWriterFlagTest {
     void aReservationOutlastingTheWindowLeavesItWhole() {
         screening(NOW.plusMillis(WINDOW_MS + MARGIN_MS + 1));
 
-        assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED);
+        assertThat(writer.applyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED);
 
         assertThat(savedConfirmation().deadline()).isEqualTo(NOW.plusMillis(WINDOW_MS));
     }
@@ -117,7 +117,7 @@ class SagaTransitionWriterFlagTest {
     void aReservationEndingExactlyAfterTheMarginLeavesTheWindowWhole() {
         screening(NOW.plusMillis(WINDOW_MS + MARGIN_MS));
 
-        assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED);
+        assertThat(writer.applyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED);
 
         assertThat(savedConfirmation().deadline()).isEqualTo(NOW.plusMillis(WINDOW_MS));
     }
@@ -129,23 +129,23 @@ class SagaTransitionWriterFlagTest {
         Instant expiresAt = NOW.plusSeconds(60);
         screening(expiresAt);
 
-        assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED_SHORTENED);
+        assertThat(writer.applyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED_SHORTENED);
 
         assertThat(savedConfirmation().deadline()).isEqualTo(expiresAt.minusMillis(MARGIN_MS));
     }
 
     /** The writer at a clock reading {@code now}, which the stubs of {@link #setUp} do not cover. */
-    private SagaTransitionWriter writerAt(Instant now) {
+    private TransferSagaTransitionWriter writerAt(Instant now) {
         when(transferTransitions.tryApplyFlagged(transferId, SCORE, REASONS, now))
                 .thenReturn(true);
-        return new SagaTransitionWriter(
+        return new TransferSagaTransitionWriter(
                 transferLookup,
                 transferTransitions,
                 transferSagaStepStore,
                 transferEventPublishing,
                 screeningResultClaim,
                 Clock.fixed(now, ZoneOffset.UTC),
-                new SagaSettings(5000, 10000, WINDOW_MS, MARGIN_MS, 100, 100));
+                new TransferSagaSettings(5000, 10000, WINDOW_MS, MARGIN_MS, 100, 100));
     }
 
     private Instant savedBlockedDeadline() {
@@ -161,7 +161,7 @@ class SagaTransitionWriterFlagTest {
         screening(NOW.plusSeconds(600));
         Instant now = NOW.plusNanos(123_456_789);
 
-        assertThat(writerAt(now).tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED);
+        assertThat(writerAt(now).applyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED);
 
         Instant expected = NOW.plusMillis(WINDOW_MS).plusNanos(123_456_000);
         assertThat(savedConfirmation().deadline()).isEqualTo(expected);
@@ -173,7 +173,7 @@ class SagaTransitionWriterFlagTest {
     void theReservationLimitIsCutToMicrosecondsAndTheEventCarriesIt() {
         screening(NOW.plusSeconds(60).plusNanos(999));
 
-        assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED_SHORTENED);
+        assertThat(writer.applyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED_SHORTENED);
 
         Instant expected = NOW.plusSeconds(55);
         assertThat(savedConfirmation().deadline()).isEqualTo(expected);
@@ -188,7 +188,7 @@ class SagaTransitionWriterFlagTest {
         // Before the cut the limit (1 100 ns past the second) is earlier than the window end (1 900 ns).
         screening(NOW.plusMillis(WINDOW_MS + MARGIN_MS).plusNanos(1_100));
 
-        assertThat(writerAt(now).tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED);
+        assertThat(writerAt(now).applyFlagged(flagged)).isEqualTo(FlagOutcome.BLOCKED);
 
         assertThat(windowEnd).isEqualTo(NOW.plusMillis(WINDOW_MS).plusNanos(1_900));
         assertThat(savedConfirmation().deadline())
@@ -201,7 +201,7 @@ class SagaTransitionWriterFlagTest {
     void aReservationLeavingNoTimeFailsTheTransfer() {
         screening(NOW.plusMillis(MARGIN_MS));
 
-        assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.EXPIRED);
+        assertThat(writer.applyFlagged(flagged)).isEqualTo(FlagOutcome.EXPIRED);
 
         verify(transferTransitions, never()).tryApplyFlagged(any(), any(), any(), any());
         verify(transferTransitions).markReleasePending(transferId);
@@ -222,7 +222,7 @@ class SagaTransitionWriterFlagTest {
         when(failed.getStatus()).thenReturn(TransferStatus.FAILED);
         when(transferLookup.find(transferId)).thenReturn(Optional.of(failed));
 
-        assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
+        assertThat(writer.applyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
 
         verify(transferTransitions, never()).tryApplyFlagged(any(), any(), any(), any());
         verify(transferSagaStepStore, never()).save(any());
@@ -232,7 +232,7 @@ class SagaTransitionWriterFlagTest {
     void aFlagForAnUnknownTransferIsRecordedAndChangesNothing() {
         when(transferLookup.find(transferId)).thenReturn(Optional.empty());
 
-        assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
+        assertThat(writer.applyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
 
         verify(transferSagaStepStore, never()).save(any());
     }
@@ -243,7 +243,7 @@ class SagaTransitionWriterFlagTest {
         when(transferTransitions.tryApplyFlagged(transferId, SCORE, REASONS, NOW))
                 .thenReturn(false);
 
-        assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
+        assertThat(writer.applyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
 
         verify(transferSagaStepStore, never()).save(any());
     }
@@ -254,7 +254,7 @@ class SagaTransitionWriterFlagTest {
         when(transferTransitions.tryExpireFlagged(transferId, SCORE, REASONS, NOW))
                 .thenReturn(false);
 
-        assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
+        assertThat(writer.applyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
 
         verify(transferSagaStepStore, never()).save(any());
         verify(transferEventPublishing, never()).enqueue(any());

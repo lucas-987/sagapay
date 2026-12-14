@@ -78,7 +78,7 @@ class BufferedSseSinkTest {
         BufferedSseSink sink = sink(8);
         List<TransferEvent> events = List.of(event(), event(), event(), event());
 
-        events.forEach(sink::push);
+        events.forEach(sink::send);
 
         await().atMost(PATIENCE).until(() -> emitter.written.size() == 4);
         assertThat(emitter.written).containsExactlyElementsOf(ids(events));
@@ -92,9 +92,9 @@ class BufferedSseSinkTest {
         emitter.failWith = failure;
         BufferedSseSink sink = sink(8);
 
-        sink.push(event());
+        sink.send(event());
         await().atMost(PATIENCE).until(() -> emitter.completed.get() == 1);
-        sink.push(event());
+        sink.send(event());
 
         // A negative outcome: the dropped event must stay unwritten, so the emitter gets a moment to prove it.
         await().during(Duration.ofMillis(300)).atMost(PATIENCE).until(() -> emitter.attempts.get() == 1);
@@ -110,12 +110,12 @@ class BufferedSseSinkTest {
         TransferEvent first = event();
 
         // One event in the blocked write, two in the buffer, the fourth finds it full.
-        sink.push(first);
+        sink.send(first);
         await().atMost(PATIENCE).until(() -> emitter.attempts.get() == 1);
-        sink.push(event());
-        sink.push(event());
+        sink.send(event());
+        sink.send(event());
         assertThat(emitter.completed.get()).isZero();
-        sink.push(event());
+        sink.send(event());
 
         await().atMost(PATIENCE).until(() -> emitter.completed.get() == 1);
         emitter.blocked.countDown();
@@ -132,7 +132,7 @@ class BufferedSseSinkTest {
 
         sink.stop();
         sink.stop();
-        sink.push(event());
+        sink.send(event());
 
         await().during(Duration.ofMillis(300)).atMost(PATIENCE).until(() -> emitter.attempts.get() == 0);
         assertThat(emitter.completed.get()).isZero();
@@ -145,11 +145,11 @@ class BufferedSseSinkTest {
         emitter.completeBlocked = new CountDownLatch(1);
         BufferedSseSink sink = sink(1);
 
-        sink.push(event());
+        sink.send(event());
         await().atMost(PATIENCE).until(() -> emitter.attempts.get() == 1);
-        sink.push(event());
+        sink.send(event());
         // The buffer is full: this push disconnects, and must come back while complete() still waits.
-        sink.push(event());
+        sink.send(event());
 
         assertThat(emitter.completed.get()).isZero();
         emitter.completeBlocked.countDown();
@@ -163,7 +163,7 @@ class BufferedSseSinkTest {
         BufferedSseSink sink = sink(8);
         TransferEvent event = event();
 
-        sink.push(event);
+        sink.send(event);
 
         await().atMost(PATIENCE).until(() -> emitter.sent.size() == 1);
         // The emitter records each part as text: the data part is the generated model, as its toString.
@@ -180,7 +180,7 @@ class BufferedSseSinkTest {
     void eachOutcomeIsSentUnderItsEventName(TransferEvent.Outcome outcome, String name) {
         BufferedSseSink sink = sink(8);
 
-        sink.push(event(outcome));
+        sink.send(event(outcome));
 
         await().atMost(PATIENCE).until(() -> emitter.sent.size() == 1);
         assertThat(emitter.sent.get(0)).contains("\nevent:" + name + "\n");
@@ -200,9 +200,9 @@ class BufferedSseSinkTest {
         TransferEvent before = event();
         TransferEvent after = event();
 
-        sink.push(before);
+        sink.send(before);
         sink.heartbeat();
-        sink.push(after);
+        sink.send(after);
 
         await().atMost(PATIENCE).until(() -> emitter.sent.size() == 3);
         assertThat(emitter.sent.get(0)).startsWith("id:" + before.eventId());

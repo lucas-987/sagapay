@@ -2,7 +2,7 @@ package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
@@ -55,7 +55,7 @@ class ConfirmationDeadlineDeliveryTest {
     private JdbcTemplate jdbc;
 
     @Autowired
-    private ApplyFraudResultUseCase fraudResults;
+    private ApplyScreeningResultUseCase fraudResults;
 
     @Autowired
     private KafkaListenerEndpointRegistry registry;
@@ -79,7 +79,7 @@ class ConfirmationDeadlineDeliveryTest {
         UUID transferId = UUID.fromString(
                 (String) JSON.readValue(response.body(), Map.class).get("id"));
         awaitStatus(transferId, "SCREENING");
-        fraudResults.applyFraudResult(new ScreeningResult(
+        fraudResults.applyScreeningResult(new ScreeningResult(
                 UUID.randomUUID(),
                 transferId,
                 ScreeningDecision.FLAGGED,

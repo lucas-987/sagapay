@@ -2,7 +2,7 @@ package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
@@ -67,7 +67,7 @@ class SendIdempotencyTest {
     private JdbcTemplate jdbc;
 
     @Autowired
-    private ApplyFraudResultUseCase fraudResults;
+    private ApplyScreeningResultUseCase fraudResults;
 
     @MockitoBean
     private LedgerFundsPort ledgerFunds;
@@ -177,7 +177,7 @@ class SendIdempotencyTest {
         UUID key = UUID.randomUUID();
         String transferId = (String) json(send(sender, key, eur80(RECIPIENT))).get("id");
         await().atMost(Duration.ofSeconds(10)).until(() -> "SCREENING".equals(statusOf(transferId)));
-        fraudResults.applyFraudResult(new ScreeningResult(
+        fraudResults.applyScreeningResult(new ScreeningResult(
                 UUID.randomUUID(),
                 UUID.fromString(transferId),
                 ScreeningDecision.CLEARED,

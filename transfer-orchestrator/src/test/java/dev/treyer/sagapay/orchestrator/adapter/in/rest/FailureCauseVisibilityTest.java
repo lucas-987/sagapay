@@ -2,7 +2,7 @@ package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
@@ -60,7 +60,7 @@ class FailureCauseVisibilityTest {
     private JdbcTemplate jdbc;
 
     @Autowired
-    private ApplyFraudResultUseCase fraudResults;
+    private ApplyScreeningResultUseCase fraudResults;
 
     @Autowired
     private KafkaListenerEndpointRegistry registry;
@@ -101,7 +101,7 @@ class FailureCauseVisibilityTest {
                         UUID.randomUUID(), Instant.now().plusSeconds(600)));
         UUID transferId = send(sender, recipient);
         awaitStatus(transferId, "SCREENING");
-        fraudResults.applyFraudResult(new ScreeningResult(
+        fraudResults.applyScreeningResult(new ScreeningResult(
                 UUID.randomUUID(), transferId, ScreeningDecision.CLEARED, new BigDecimal("0.1000"), List.of()));
         awaitStatus(transferId, "POSTED");
         return transferId;

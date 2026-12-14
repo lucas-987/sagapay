@@ -10,7 +10,7 @@ import dev.treyer.sagapay.ledger.v1.ReleaseReservationResponse;
 import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
 import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.adapter.in.scheduler.SagaReprisePoller;
+import dev.treyer.sagapay.orchestrator.adapter.in.scheduler.TransferResumptionJob;
 import dev.treyer.sagapay.orchestrator.adapter.out.grpc.LedgerTokenProvider;
 import dev.treyer.sagapay.orchestrator.adapter.out.grpc.LedgerTokenUnavailableException;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
@@ -55,7 +55,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * The real ledger client and the real saga, against an in-process ledger and an identity provider
  * that the test breaks and repairs: a credential problem leaves the transfer where it was, and the
- * recovery poller finishes it once the credential works.
+ * resumption job finishes it once the credential works.
  */
 @Import({TestcontainersConfiguration.class, LedgerCredentialFailureSagaTest.CredentialConfig.class})
 @SpringBootTest(
@@ -76,10 +76,10 @@ class LedgerCredentialFailureSagaTest {
     private static final String SERVICE_TOKEN = "Bearer service-token";
 
     @Autowired
-    private SagaService sagaService;
+    private TransferSagaService transferSagaService;
 
     @Autowired
-    private SagaReprisePoller reprisePoller;
+    private TransferResumptionJob resumptionJob;
 
     @Autowired
     private TransferRepository transferRepository;
@@ -88,7 +88,7 @@ class LedgerCredentialFailureSagaTest {
     private TransferSagaStepStorePort transferSagaStepStore;
 
     @Autowired
-    private SagaTransitionWriter writer;
+    private TransferSagaTransitionWriter writer;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -112,7 +112,7 @@ class LedgerCredentialFailureSagaTest {
     }
 
     private Transfer initiate() {
-        return sagaService
+        return transferSagaService
                 .initiateTransfer(
                         UUID.randomUUID(),
                         UUID.randomUUID(),
@@ -148,7 +148,7 @@ class LedgerCredentialFailureSagaTest {
         Transfer transfer = initiate();
         credential.breaks(breakage);
 
-        sagaService.advance(transfer.getId());
+        transferSagaService.advanceTransfer(transfer.getId());
 
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.INITIATED);
         assertThat(eventTypes(transfer)).containsExactly("TransferInitiated");
@@ -156,7 +156,7 @@ class LedgerCredentialFailureSagaTest {
 
         credential.works();
         circuitBreakerRegistry.circuitBreaker("ledger").reset();
-        reprisePoller.sweep();
+        resumptionJob.resumeStuckTransfers();
 
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.SCREENING);
         assertThat(eventTypes(transfer)).containsExactly("TransferInitiated", "FundsReserved");
@@ -170,10 +170,10 @@ class LedgerCredentialFailureSagaTest {
     @DisplayName("A credential failure on the posting keeps the reservation until recovery posts")
     void aCredentialFailureOnThePostingKeepsTheReservationUntilRecoveryPosts(Breakage breakage) {
         Transfer transfer = initiate();
-        sagaService.advance(transfer.getId());
+        transferSagaService.advanceTransfer(transfer.getId());
         credential.breaks(breakage);
 
-        sagaService.applyFraudResult(new ScreeningResult(
+        transferSagaService.applyScreeningResult(new ScreeningResult(
                 UUID.randomUUID(), transfer.getId(), ScreeningDecision.CLEARED, new BigDecimal("0.1500"), List.of()));
 
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.CLEARED);
@@ -182,7 +182,7 @@ class LedgerCredentialFailureSagaTest {
 
         credential.works();
         circuitBreakerRegistry.circuitBreaker("ledger").reset();
-        reprisePoller.sweep();
+        resumptionJob.resumeStuckTransfers();
 
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.POSTED);
         assertThat(ledger.posts()).hasSize(1);
@@ -190,19 +190,19 @@ class LedgerCredentialFailureSagaTest {
     }
 
     @ParameterizedTest(
-            name = "{0} on the sweeper's release: the release stays pending, then recovery releases the funds")
+            name = "{0} on the expiry job's release: the release stays pending, then recovery releases the funds")
     @EnumSource(Breakage.class)
-    @DisplayName("A credential failure on the sweeper's release stays pending until recovery releases")
-    void aCredentialFailureOnTheSweepersReleaseStaysPendingUntilRecoveryReleases(Breakage breakage) {
+    @DisplayName("A credential failure on the expiry job's release stays pending until recovery releases")
+    void aCredentialFailureOnTheExpiryJobsReleaseStaysPendingUntilRecoveryReleases(Breakage breakage) {
         Transfer transfer = initiate();
-        sagaService.advance(transfer.getId());
+        transferSagaService.advanceTransfer(transfer.getId());
         jdbcTemplate.update("""
                 update saga_steps set deadline = now() - make_interval(secs => 1)
                 where transfer_id = ? and step = 'SCREEN'
                 """, transfer.getId());
         credential.breaks(breakage);
 
-        sagaService.sweepOverdueTransfers();
+        transferSagaService.expireOverdueTransfers();
 
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.FAILED);
         assertThat(steps(transfer)).last().isEqualTo("RELEASE RETRY");
@@ -210,7 +210,7 @@ class LedgerCredentialFailureSagaTest {
 
         credential.works();
         circuitBreakerRegistry.circuitBreaker("ledger").reset();
-        reprisePoller.sweep();
+        resumptionJob.resumeStuckTransfers();
 
         assertThat(steps(transfer)).last().isEqualTo("RELEASE COMPENSATED");
         assertThat(ledger.releases()).hasSize(1);

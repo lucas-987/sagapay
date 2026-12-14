@@ -210,7 +210,7 @@ class TransferOrchestratorE2ETest {
     }
 
     @Test
-    void reprisePollerAlonePostsATransferForcedIntoClearedWithoutTheEagerPath() {
+    void resumptionJobAlonePostsATransferForcedIntoClearedWithoutTheEagerPath() {
         UUID senderId = lookupAccountId("julien"); // seeded 15000.00 EUR
         UUID recipientId = lookupAccountId("tomasz");
         BigDecimal senderBefore = balanceOf(senderId);
@@ -230,7 +230,7 @@ class TransferOrchestratorE2ETest {
                 .build());
         assertThat(reserved.getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_OK);
 
-        // Only the reprise poller can move this transfer on.
+        // Only the resumption job can move this transfer on.
         jdbcTemplate.update(
                 """
                 insert into transfers (id, idempotency_key, sender_id, sender_account_id,
@@ -257,7 +257,7 @@ class TransferOrchestratorE2ETest {
     /** Crash after the ledger reserved, before the reservation was recorded: the replayed
      * reserveFunds returns the same reservation instead of holding twice. */
     @Test
-    void reprisePollerAloneScreensATransferLeftInitiatedAfterTheLedgerAlreadyReserved() {
+    void resumptionJobAloneScreensATransferLeftInitiatedAfterTheLedgerAlreadyReserved() {
         UUID senderId = lookupAccountId("julien");
         UUID recipientId = lookupAccountId("tomasz");
         BigDecimal senderBefore = balanceOf(senderId);

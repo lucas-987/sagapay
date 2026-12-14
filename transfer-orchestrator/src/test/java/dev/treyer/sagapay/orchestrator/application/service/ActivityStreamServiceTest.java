@@ -45,12 +45,12 @@ class ActivityStreamServiceTest {
         RecordingSink sender = new RecordingSink();
         RecordingSink recipient = new RecordingSink();
         RecordingSink third = new RecordingSink();
-        service.open(SENDER, sender);
-        service.open(RECIPIENT, recipient);
-        service.open(THIRD, third);
+        service.openActivityStream(SENDER, sender);
+        service.openActivityStream(RECIPIENT, recipient);
+        service.openActivityStream(THIRD, third);
         TransferEvent event = posted(SENDER, RECIPIENT);
 
-        service.relay(event);
+        service.relayTransferEvent(event);
 
         assertThat(ids(sender)).containsExactly(event.eventId());
         assertThat(ids(recipient)).containsExactly(event.eventId());
@@ -62,11 +62,11 @@ class ActivityStreamServiceTest {
     void aUserWithTwoConnectionsGetsEachEventOnBoth() {
         RecordingSink phone = new RecordingSink();
         RecordingSink laptop = new RecordingSink();
-        service.open(SENDER, phone);
-        service.open(SENDER, laptop);
+        service.openActivityStream(SENDER, phone);
+        service.openActivityStream(SENDER, laptop);
         TransferEvent event = posted(SENDER, RECIPIENT);
 
-        service.relay(event);
+        service.relayTransferEvent(event);
 
         assertThat(ids(phone)).containsExactly(event.eventId());
         assertThat(ids(laptop)).containsExactly(event.eventId());
@@ -76,10 +76,10 @@ class ActivityStreamServiceTest {
     @DisplayName("A user who is both parties gets one event, not two")
     void aUserWhoIsBothPartiesGetsOneEvent() {
         RecordingSink sink = new RecordingSink();
-        service.open(SENDER, sink);
+        service.openActivityStream(SENDER, sink);
         TransferEvent toSelf = posted(SENDER, SENDER);
 
-        service.relay(toSelf);
+        service.relayTransferEvent(toSelf);
 
         assertThat(ids(sink)).containsExactly(toSelf.eventId());
     }
@@ -89,12 +89,12 @@ class ActivityStreamServiceTest {
     void aClosedConnectionIsPushedNothingAndTheOthersKeepReceiving() {
         RecordingSink closing = new RecordingSink();
         RecordingSink staying = new RecordingSink();
-        OpenActivityStreamUseCase.Connection connection = service.open(SENDER, closing);
-        service.open(SENDER, staying);
+        OpenActivityStreamUseCase.Connection connection = service.openActivityStream(SENDER, closing);
+        service.openActivityStream(SENDER, staying);
 
         connection.close();
         TransferEvent event = posted(SENDER, RECIPIENT);
-        service.relay(event);
+        service.relayTransferEvent(event);
 
         assertThat(ids(staying)).containsExactly(event.eventId());
         assertThat(closing.received).isEmpty();
@@ -104,14 +104,14 @@ class ActivityStreamServiceTest {
     @DisplayName("A user whose last connection closed is pushed nothing, and a new connection receives again")
     void aUserWhoseLastConnectionClosedCanConnectAgain() {
         RecordingSink first = new RecordingSink();
-        service.open(SENDER, first).close();
+        service.openActivityStream(SENDER, first).close();
         TransferEvent missed = posted(SENDER, RECIPIENT);
-        service.relay(missed);
+        service.relayTransferEvent(missed);
         RecordingSink again = new RecordingSink();
-        service.open(SENDER, again);
+        service.openActivityStream(SENDER, again);
         TransferEvent next = posted(SENDER, RECIPIENT);
 
-        service.relay(next);
+        service.relayTransferEvent(next);
 
         assertThat(first.received).isEmpty();
         assertThat(ids(again)).containsExactly(next.eventId());
@@ -122,13 +122,13 @@ class ActivityStreamServiceTest {
     void closingTwiceLeavesTheOthersOpen() {
         RecordingSink closing = new RecordingSink();
         RecordingSink staying = new RecordingSink();
-        OpenActivityStreamUseCase.Connection connection = service.open(SENDER, closing);
-        service.open(SENDER, staying);
+        OpenActivityStreamUseCase.Connection connection = service.openActivityStream(SENDER, closing);
+        service.openActivityStream(SENDER, staying);
 
         connection.close();
         connection.close();
         TransferEvent event = posted(SENDER, RECIPIENT);
-        service.relay(event);
+        service.relayTransferEvent(event);
 
         assertThat(ids(staying)).containsExactly(event.eventId());
     }
@@ -139,7 +139,7 @@ class ActivityStreamServiceTest {
         // The race needs the two to overlap: many rounds make an overlap all but certain.
         for (int round = 0; round < 2_000; round++) {
             ActivityStreamService fresh = new ActivityStreamService();
-            OpenActivityStreamUseCase.Connection last = fresh.open(SENDER, new RecordingSink());
+            OpenActivityStreamUseCase.Connection last = fresh.openActivityStream(SENDER, new RecordingSink());
             RecordingSink reconnected = new RecordingSink();
             CyclicBarrier start = new CyclicBarrier(2);
             Thread closer = Thread.ofPlatform().start(() -> {
@@ -147,11 +147,11 @@ class ActivityStreamServiceTest {
                 last.close();
             });
             await(start);
-            fresh.open(SENDER, reconnected);
+            fresh.openActivityStream(SENDER, reconnected);
             closer.join();
 
             TransferEvent event = posted(SENDER, RECIPIENT);
-            fresh.relay(event);
+            fresh.relayTransferEvent(event);
 
             assertThat(ids(reconnected)).as("round %d", round).containsExactly(event.eventId());
         }
@@ -172,7 +172,7 @@ class ActivityStreamServiceTest {
         final List<TransferEvent> received = new CopyOnWriteArrayList<>();
 
         @Override
-        public void push(TransferEvent event) {
+        public void send(TransferEvent event) {
             received.add(event);
         }
     }

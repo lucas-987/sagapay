@@ -43,7 +43,7 @@ import javax.sql.DataSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** The background sweeps are pushed out of the way so that only the two racing threads act. */
+/** The background jobs are pushed out of the way so that only the two racing threads act. */
 @Import({TestcontainersConfiguration.class, ConfirmExpiryRaceTest.RecordingLedgerConfig.class})
 @SpringBootTest(properties = {"saga.deadline.sweep-interval-ms=3600000", "saga.reprise.sweep-interval-ms=3600000"})
 class ConfirmExpiryRaceTest {
@@ -57,10 +57,10 @@ class ConfirmExpiryRaceTest {
     private static final Duration LOCKED_LEAD = Duration.ofSeconds(3);
 
     @Autowired
-    private SagaService sagaService;
+    private TransferSagaService transferSagaService;
 
     @Autowired
-    private SagaTransitionWriter writer;
+    private TransferSagaTransitionWriter writer;
 
     @Autowired
     private TransferRepository transferRepository;
@@ -113,29 +113,29 @@ class ConfirmExpiryRaceTest {
         return () -> {
             start.await();
             try {
-                sagaService.confirmTransfer(transferId, senderOf(transferId), CODE);
+                transferSagaService.confirmTransfer(transferId, senderOf(transferId), CODE);
             } catch (ConfirmationExpiredException e) {
                 return new int[] {0, 1};
             }
-            sagaService.postCleared(transferId);
+            transferSagaService.postClearedTransfer(transferId);
             return new int[] {1, 0};
         };
     }
 
-    /** The sweep starts once the deadline has passed, as the scheduled job does. */
+    /** The expiry starts once the deadline has passed, as the scheduled job does. */
     private Callable<Integer> expiryTask(Instant deadline, CountDownLatch start) {
         return () -> {
             start.await();
             while (Instant.now().isBefore(deadline)) {
                 Thread.onSpinWait();
             }
-            return sagaService.sweepOverdueTransfers();
+            return transferSagaService.expireOverdueTransfers();
         };
     }
 
     private Transfer blockedTransfer(UUID reservationId) {
         ledger.willReserve(reservationId);
-        Transfer transfer = sagaService
+        Transfer transfer = transferSagaService
                 .initiateTransfer(
                         UUID.randomUUID(),
                         UUID.randomUUID(),
@@ -145,14 +145,14 @@ class ConfirmExpiryRaceTest {
                         UUID.randomUUID(),
                         null)
                 .transfer();
-        sagaService.advance(transfer.getId());
-        assertThat(writer.tryApplyFlagged(new ScreeningResult(
+        transferSagaService.advanceTransfer(transfer.getId());
+        assertThat(writer.applyFlagged(new ScreeningResult(
                         UUID.randomUUID(),
                         transfer.getId(),
                         ScreeningDecision.FLAGGED,
                         new BigDecimal("0.9000"),
                         List.of("VELOCITY"))))
-                .isEqualTo(SagaTransitionWriter.FlagOutcome.BLOCKED);
+                .isEqualTo(TransferSagaTransitionWriter.FlagOutcome.BLOCKED);
         return transfer;
     }
 
@@ -199,25 +199,25 @@ class ConfirmExpiryRaceTest {
     }
 
     /** The confirmation's deadline checks pass, so only the compare-and-set on the status can
-     * refuse it once the sweep has ended the transfer. */
+     * refuse it once the expiry has ended the transfer. */
     @Test
-    @DisplayName("A confirmation queued behind the sweep on the same blocked row is refused")
-    void aConfirmationQueuedBehindTheSweepOnTheSameBlockedRowIsRefused() throws Exception {
+    @DisplayName("A confirmation queued behind the expiry on the same blocked row is refused")
+    void aConfirmationQueuedBehindTheExpiryOnTheSameBlockedRowIsRefused() throws Exception {
         List<String> failures = new ArrayList<>();
         for (int i = 0; i < LOCKED_ITERATIONS; i++) {
             UUID reservationId = UUID.randomUUID();
             Transfer transfer = blockedTransfer(reservationId);
 
-            Outcome outcome = sweepQueuedBeforeConfirmationBehindARowLock(transfer);
+            Outcome outcome = expiryQueuedBeforeConfirmationBehindARowLock(transfer);
 
             verifyOneWinner(failures, i, transfer, reservationId, outcome);
-            check(failures, i, "the sweep won", outcome.expired(), 1);
+            check(failures, i, "the expiry won", outcome.expired(), 1);
         }
 
         assertThat(failures).isEmpty();
     }
 
-    /** The confirmation is checked and queued on the locked row before the deadline, the sweep
+    /** The confirmation is checked and queued on the locked row before the deadline, the expiry
      * after it: the confirmation is the first updater. */
     private Outcome raceBehindARowLock(Transfer transfer) throws Exception {
         Instant deadline = Instant.now().plus(LOCKED_LEAD);
@@ -234,10 +234,10 @@ class ConfirmExpiryRaceTest {
         }
     }
 
-    /** The deadline has passed, so the sweep queues its update first. The deadline is then moved
+    /** The deadline has passed, so the expiry queues its update first. The deadline is then moved
      * ahead, so that the confirmation passes its deadline checks and only the status of the row
      * can refuse it. */
-    private Outcome sweepQueuedBeforeConfirmationBehindARowLock(Transfer transfer) throws Exception {
+    private Outcome expiryQueuedBeforeConfirmationBehindARowLock(Transfer transfer) throws Exception {
         setOpenWindowDeadline(transfer.getId(), Instant.now().minusSeconds(1));
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -294,7 +294,7 @@ class ConfirmExpiryRaceTest {
                     "an accepted confirmation ends POSTED",
                     after.getStatus(),
                     TransferStatus.POSTED);
-            check(failures, iteration, "the expiry sweep ends nothing", outcome.expired(), 0);
+            check(failures, iteration, "the expiry ends nothing", outcome.expired(), 0);
             check(failures, iteration, "the ledger receives one post", calls, List.of("POST " + id));
         } else {
             check(
@@ -310,7 +310,7 @@ class ConfirmExpiryRaceTest {
                     "expiry reason",
                     after.getFailureReason(),
                     TransferFailureReason.VERIFICATION_EXPIRED);
-            check(failures, iteration, "the expiry sweep ends one transfer", outcome.expired(), 1);
+            check(failures, iteration, "the expiry ends one transfer", outcome.expired(), 1);
             check(
                     failures,
                     iteration,

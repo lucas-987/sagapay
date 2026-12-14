@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static net.logstash.logback.argument.StructuredArguments.kv;
 
 /**
- * The sink of one stream. A push only enqueues into a bounded buffer drained by a task of its own:
+ * The sink of one stream. A send only enqueues into a bounded buffer drained by a task of its own:
  * a client too slow is disconnected instead of holding back the thread that relays every event.
  * Heartbeat comments share the buffer, so a quiet stream stays open through proxies and a client
  * that has gone is found by the write that fails.
@@ -47,7 +47,7 @@ final class BufferedSseSink implements OpenActivityStreamUseCase.Sink {
     }
 
     @Override
-    public void push(TransferEvent event) {
+    public void send(TransferEvent event) {
         enqueue(ActivityStreamFrameFactory.sseEventFromTransferEvent(event));
     }
 

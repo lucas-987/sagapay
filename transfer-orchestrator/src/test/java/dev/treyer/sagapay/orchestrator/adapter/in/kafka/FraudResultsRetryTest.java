@@ -2,9 +2,9 @@ package dev.treyer.sagapay.orchestrator.adapter.in.kafka;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
-import dev.treyer.sagapay.orchestrator.application.service.SagaService;
+import dev.treyer.sagapay.orchestrator.application.service.TransferSagaService;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -206,24 +206,24 @@ class FraudResultsRetryTest {
     }
 
     /** Fails the first attempts at applying a result, as configured per transfer, then delegates. */
-    static class FlakyApplyFraudResult implements ApplyFraudResultUseCase {
-        private final SagaService delegate;
+    static class FlakyApplyFraudResult implements ApplyScreeningResultUseCase {
+        private final TransferSagaService delegate;
         private final Map<UUID, AtomicInteger> failuresLeft = new ConcurrentHashMap<>();
         private final Map<UUID, AtomicInteger> attempts = new ConcurrentHashMap<>();
 
-        FlakyApplyFraudResult(SagaService delegate) {
+        FlakyApplyFraudResult(TransferSagaService delegate) {
             this.delegate = delegate;
         }
 
         @Override
-        public void applyFraudResult(ScreeningResult result) {
+        public void applyScreeningResult(ScreeningResult result) {
             attempts.computeIfAbsent(result.transferId(), id -> new AtomicInteger())
                     .incrementAndGet();
             AtomicInteger left = failuresLeft.get(result.transferId());
             if (left != null && left.getAndDecrement() > 0) {
                 throw new IllegalStateException("database briefly down");
             }
-            delegate.applyFraudResult(result);
+            delegate.applyScreeningResult(result);
         }
     }
 
@@ -231,7 +231,7 @@ class FraudResultsRetryTest {
     static class TestBeans {
         @Bean
         @Primary
-        FlakyApplyFraudResult flakyApplyFraudResult(SagaService delegate) {
+        FlakyApplyFraudResult flakyApplyFraudResult(TransferSagaService delegate) {
             return new FlakyApplyFraudResult(delegate);
         }
 

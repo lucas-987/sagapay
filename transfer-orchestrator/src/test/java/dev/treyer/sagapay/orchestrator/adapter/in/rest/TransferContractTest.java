@@ -1,6 +1,6 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
-import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersQuery;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -42,7 +42,7 @@ class TransferContractTest {
     void theTransfersListBoundsItsLimitAsTheUseCase() throws IOException {
         assertThat(parameterSchema("/v1/transfers", "get", "limit"))
                 .containsEntry("minimum", 1)
-                .containsEntry("maximum", ListTransfersUseCase.LIST_TRANSFERS_MAX_LIMIT);
+                .containsEntry("maximum", ListTransfersQuery.LIST_TRANSFERS_MAX_LIMIT);
     }
 
     private static final String ACTIVITY_STREAM_DOCUMENT = "/openapi/activity-stream.openapi.yaml";

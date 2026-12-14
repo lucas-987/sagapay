@@ -21,7 +21,7 @@ import static org.awaitility.Awaitility.await;
 @Import(TestcontainersConfiguration.class)
 @TestPropertySource(properties = "saga.deadline.sweep-interval-ms=100")
 @SpringBootTest
-class SagaDeadlineSweeperScheduleTest {
+class TransferExpiryJobScheduleTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;

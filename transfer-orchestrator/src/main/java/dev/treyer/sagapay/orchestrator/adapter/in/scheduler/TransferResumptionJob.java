@@ -1,6 +1,6 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.scheduler;
 
-import dev.treyer.sagapay.orchestrator.application.port.in.SweepReprisePendingTransfersUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.ResumeStuckTransfersUseCase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -15,20 +15,20 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
  * stuck saga is a production concern.
  */
 @Component
-public class SagaReprisePoller {
+public class TransferResumptionJob {
 
-    private static final Logger log = LoggerFactory.getLogger(SagaReprisePoller.class);
+    private static final Logger log = LoggerFactory.getLogger(TransferResumptionJob.class);
 
-    private final SweepReprisePendingTransfersUseCase sweepUseCase;
+    private final ResumeStuckTransfersUseCase resumeStuckTransfersUseCase;
 
-    public SagaReprisePoller(SweepReprisePendingTransfersUseCase sweepUseCase) {
-        this.sweepUseCase = sweepUseCase;
+    public TransferResumptionJob(ResumeStuckTransfersUseCase resumeStuckTransfersUseCase) {
+        this.resumeStuckTransfersUseCase = resumeStuckTransfersUseCase;
     }
 
-    /** {@code fixedDelay}, so a slow sweep cannot overlap with the next one. */
+    /** {@code fixedDelay}, so a slow run cannot overlap with the next one. */
     @Scheduled(fixedDelayString = "${saga.reprise.sweep-interval-ms:60000}")
-    public void sweep() {
-        int resumed = sweepUseCase.sweepStuckTransfers();
+    public void resumeStuckTransfers() {
+        int resumed = resumeStuckTransfersUseCase.resumeStuckTransfers();
         if (resumed > 0) {
             log.info("stuck transfers resumed", kv("transfer.resumed.count", resumed));
         }

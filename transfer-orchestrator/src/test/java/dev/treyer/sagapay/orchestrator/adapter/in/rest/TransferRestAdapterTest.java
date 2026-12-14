@@ -2,11 +2,11 @@ package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
 import com.jayway.jsonpath.JsonPath;
 import dev.treyer.sagapay.common.domain.Money;
-import dev.treyer.sagapay.orchestrator.application.port.in.AdvanceSagaUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.AdvanceTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.ConfirmTransferUseCase;
-import dev.treyer.sagapay.orchestrator.application.port.in.GetTransferUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.GetTransferQuery;
 import dev.treyer.sagapay.orchestrator.application.port.in.InitiateTransferUseCase;
-import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersQuery;
 import dev.treyer.sagapay.orchestrator.application.port.in.PostClearedTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferPageSizeOutOfBoundsException;
@@ -125,13 +125,13 @@ class TransferRestAdapterTest {
     private InitiateTransferUseCase initiateTransferUseCase;
 
     @MockitoBean
-    private AdvanceSagaUseCase advanceSagaUseCase;
+    private AdvanceTransferUseCase advanceTransferUseCase;
 
     @MockitoBean
-    private ListTransfersUseCase listTransfersUseCase;
+    private ListTransfersQuery listTransfersQuery;
 
     @MockitoBean
-    private GetTransferUseCase getTransferUseCase;
+    private GetTransferQuery getTransferQuery;
 
     @MockitoBean
     private ConfirmTransferUseCase confirmTransferUseCase;
@@ -177,7 +177,7 @@ class TransferRestAdapterTest {
                 .andExpect(jsonPath("$.id").value(transfer.getId().toString()))
                 .andExpect(jsonPath("$.status").value("INITIATED"));
 
-        verify(advanceSagaUseCase).advance(transfer.getId());
+        verify(advanceTransferUseCase).advanceTransfer(transfer.getId());
     }
 
     @Test
@@ -203,7 +203,7 @@ class TransferRestAdapterTest {
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.id").value(transfer.getId().toString()));
 
-        verify(advanceSagaUseCase, never()).advance(any());
+        verify(advanceTransferUseCase, never()).advanceTransfer(any());
     }
 
     @Test
@@ -239,7 +239,7 @@ class TransferRestAdapterTest {
                                 {"title": "Unprocessable Content", "status": 422,
                                  "detail": "idempotency key %s was already used for a different transfer",
                                  "instance": "/v1/transfers", "code": "IDEMPOTENCY_KEY_REUSED"}""".formatted(key), JsonCompareMode.STRICT));
-        verify(advanceSagaUseCase, never()).advance(any());
+        verify(advanceTransferUseCase, never()).advanceTransfer(any());
     }
 
     @Test
@@ -375,7 +375,7 @@ class TransferRestAdapterTest {
     void getTransferWithATokenOfNeitherPartyReturns404() throws Exception {
         UUID transferId = UUID.randomUUID();
         UUID stranger = UUID.randomUUID();
-        when(getTransferUseCase.getTransfer(transferId, stranger)).thenThrow(new TransferNotFoundException(transferId));
+        when(getTransferQuery.getTransfer(transferId, stranger)).thenThrow(new TransferNotFoundException(transferId));
 
         mockMvc.perform(get("/v1/transfers/{id}", transferId).with(token(stranger)))
                 .andExpect(answeredAsProblem(
@@ -404,7 +404,7 @@ class TransferRestAdapterTest {
                         "/v1/transfers/" + transferId + ":confirm",
                         "TRANSFER_NOT_FOUND"));
 
-        verify(postClearedTransferUseCase, never()).postCleared(any());
+        verify(postClearedTransferUseCase, never()).postClearedTransfer(any());
     }
 
     private static final String CONFIRM_BODY = """
@@ -435,7 +435,7 @@ class TransferRestAdapterTest {
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.id").value(transfer.getId().toString()));
 
-        verify(postClearedTransferUseCase).postCleared(transfer.getId());
+        verify(postClearedTransferUseCase).postClearedTransfer(transfer.getId());
     }
 
     @Test
@@ -471,7 +471,7 @@ class TransferRestAdapterTest {
                                         "TRANSFER_NOT_FOUND",
                                         transferId),
                                 true));
-        verify(postClearedTransferUseCase, never()).postCleared(any());
+        verify(postClearedTransferUseCase, never()).postClearedTransfer(any());
     }
 
     @Test
@@ -492,7 +492,7 @@ class TransferRestAdapterTest {
                                         "TRANSFER_NOT_BLOCKED",
                                         transferId),
                                 true));
-        verify(postClearedTransferUseCase, never()).postCleared(any());
+        verify(postClearedTransferUseCase, never()).postClearedTransfer(any());
     }
 
     @Test
@@ -513,7 +513,7 @@ class TransferRestAdapterTest {
                                         "VERIFICATION_EXPIRED",
                                         transferId),
                                 true));
-        verify(postClearedTransferUseCase, never()).postCleared(any());
+        verify(postClearedTransferUseCase, never()).postClearedTransfer(any());
     }
 
     @Test
@@ -534,7 +534,7 @@ class TransferRestAdapterTest {
                                         "INVALID_VERIFICATION_CODE",
                                         transferId),
                                 true));
-        verify(postClearedTransferUseCase, never()).postCleared(any());
+        verify(postClearedTransferUseCase, never()).postClearedTransfer(any());
     }
 
     @Test
@@ -543,7 +543,7 @@ class TransferRestAdapterTest {
 
         mockMvc.perform(get("/v1/transfers/{id}", id)).andExpect(refusedAsUnauthenticated());
 
-        verify(getTransferUseCase, never()).getTransfer(any(), any());
+        verify(getTransferQuery, never()).getTransfer(any(), any());
     }
 
     @Test
@@ -562,7 +562,7 @@ class TransferRestAdapterTest {
     void listTransfersWithoutATokenReturns401() throws Exception {
         mockMvc.perform(get("/v1/transfers")).andExpect(refusedAsUnauthenticated());
 
-        verify(listTransfersUseCase, never()).listTransfers(any(), any(), any(), any(), anyInt());
+        verify(listTransfersQuery, never()).listTransfers(any(), any(), any(), any(), anyInt());
     }
 
     @ParameterizedTest(name = "limit {0}")
@@ -575,14 +575,14 @@ class TransferRestAdapterTest {
         mockMvc.perform(get("/v1/transfers").with(token(CALLER_ID)).param("limit", String.valueOf(limit)))
                 .andExpect(answeredAsProblem(400, "Bad Request", detail, "/v1/transfers", "MALFORMED_REQUEST"));
 
-        verify(listTransfersUseCase, never()).listTransfers(any(), any(), any(), any(), anyInt());
+        verify(listTransfersQuery, never()).listTransfers(any(), any(), any(), any(), anyInt());
     }
 
     @ParameterizedTest
     @ValueSource(ints = {1, 200})
     void listTransfersAcceptsTheBoundsOfTheLimit(int limit) throws Exception {
-        when(listTransfersUseCase.listTransfers(any(), any(), any(), any(), eq(limit)))
-                .thenReturn(new ListTransfersUseCase.Page(List.of(), null));
+        when(listTransfersQuery.listTransfers(any(), any(), any(), any(), eq(limit)))
+                .thenReturn(new ListTransfersQuery.Page(List.of(), null));
 
         mockMvc.perform(get("/v1/transfers").with(token(CALLER_ID)).param("limit", String.valueOf(limit)))
                 .andExpect(status().isOk());
@@ -590,7 +590,7 @@ class TransferRestAdapterTest {
 
     @Test
     void listTransfersAnswersTheUseCaseRefusalOfTheLimitAsMalformed() throws Exception {
-        when(listTransfersUseCase.listTransfers(any(), any(), any(), any(), eq(100)))
+        when(listTransfersQuery.listTransfers(any(), any(), any(), any(), eq(100)))
                 .thenThrow(new TransferPageSizeOutOfBoundsException(100, 50));
 
         mockMvc.perform(get("/v1/transfers").with(token(CALLER_ID)).param("limit", "100"))
@@ -607,14 +607,13 @@ class TransferRestAdapterTest {
         mockMvc.perform(get("/v1/transfers").with(token(CALLER_ID)).param("direction", "foo"))
                 .andExpect(answeredAsProblem(
                         400, "Bad Request", "malformed direction: foo", "/v1/transfers", "MALFORMED_REQUEST"));
-        verify(listTransfersUseCase, never()).listTransfers(any(), any(), any(), any(), anyInt());
+        verify(listTransfersQuery, never()).listTransfers(any(), any(), any(), any(), anyInt());
     }
 
     @Test
     void getTransferUnknownIdReturns404WithTransferNotFoundCode() throws Exception {
         UUID transferId = UUID.randomUUID();
-        when(getTransferUseCase.getTransfer(transferId, CALLER_ID))
-                .thenThrow(new TransferNotFoundException(transferId));
+        when(getTransferQuery.getTransfer(transferId, CALLER_ID)).thenThrow(new TransferNotFoundException(transferId));
 
         mockMvc.perform(get("/v1/transfers/{id}", transferId).with(token(CALLER_ID)))
                 .andExpect(answeredAsProblem(
@@ -630,8 +629,8 @@ class TransferRestAdapterTest {
         UUID senderId = UUID.randomUUID();
         UUID recipientId = UUID.randomUUID();
         Transfer transfer = newTransfer(senderId, recipientId);
-        when(getTransferUseCase.getTransfer(transfer.getId(), CALLER_ID))
-                .thenReturn(new GetTransferUseCase.TransferWithSteps(transfer, List.of(), null));
+        when(getTransferQuery.getTransfer(transfer.getId(), CALLER_ID))
+                .thenReturn(new GetTransferQuery.TransferWithSteps(transfer, List.of(), null));
 
         mockMvc.perform(get("/v1/transfers/{id}", transfer.getId()).with(token(CALLER_ID)))
                 .andExpect(status().isOk())
@@ -642,8 +641,8 @@ class TransferRestAdapterTest {
     @DisplayName("The detail of a blocked transfer shows its confirmation deadline as an instant")
     void getTransferShowsTheConfirmationDeadline() throws Exception {
         Transfer transfer = newTransfer(CALLER_ID, UUID.randomUUID());
-        when(getTransferUseCase.getTransfer(transfer.getId(), CALLER_ID))
-                .thenReturn(new GetTransferUseCase.TransferWithSteps(
+        when(getTransferQuery.getTransfer(transfer.getId(), CALLER_ID))
+                .thenReturn(new GetTransferQuery.TransferWithSteps(
                         transfer, List.of(), Instant.parse("2026-11-01T10:02:00.123456Z")));
 
         mockMvc.perform(get("/v1/transfers/{id}", transfer.getId()).with(token(CALLER_ID)))
@@ -655,8 +654,8 @@ class TransferRestAdapterTest {
     @DisplayName("The detail of a transfer with no confirmation deadline shows none")
     void getTransferShowsNoConfirmationDeadlineWhenThereIsNone() throws Exception {
         Transfer transfer = newTransfer(UUID.randomUUID(), CALLER_ID);
-        when(getTransferUseCase.getTransfer(transfer.getId(), CALLER_ID))
-                .thenReturn(new GetTransferUseCase.TransferWithSteps(transfer, List.of(), null));
+        when(getTransferQuery.getTransfer(transfer.getId(), CALLER_ID))
+                .thenReturn(new GetTransferQuery.TransferWithSteps(transfer, List.of(), null));
 
         mockMvc.perform(get("/v1/transfers/{id}", transfer.getId()).with(token(CALLER_ID)))
                 .andExpect(status().isOk())
@@ -668,10 +667,10 @@ class TransferRestAdapterTest {
     void detailAndListGiveBothIdsAndNoDisplayName() throws Exception {
         UUID recipientId = UUID.randomUUID();
         Transfer transfer = newTransfer(CALLER_ID, recipientId);
-        when(getTransferUseCase.getTransfer(transfer.getId(), CALLER_ID))
-                .thenReturn(new GetTransferUseCase.TransferWithSteps(transfer, List.of(), null));
-        when(listTransfersUseCase.listTransfers(any(), any(), any(), any(), anyInt()))
-                .thenReturn(new ListTransfersUseCase.Page(List.of(transfer), null));
+        when(getTransferQuery.getTransfer(transfer.getId(), CALLER_ID))
+                .thenReturn(new GetTransferQuery.TransferWithSteps(transfer, List.of(), null));
+        when(listTransfersQuery.listTransfers(any(), any(), any(), any(), anyInt()))
+                .thenReturn(new ListTransfersQuery.Page(List.of(transfer), null));
 
         String detail = mockMvc.perform(
                         get("/v1/transfers/{id}", transfer.getId()).with(token(CALLER_ID)))
@@ -707,8 +706,8 @@ class TransferRestAdapterTest {
                 new BigDecimal("0.9"),
                 List.of("NEW_RECIPIENT"));
         // The use case gives the steps to the sender only.
-        when(getTransferUseCase.getTransfer(flagged.getId(), CALLER_ID))
-                .thenReturn(new GetTransferUseCase.TransferWithSteps(
+        when(getTransferQuery.getTransfer(flagged.getId(), CALLER_ID))
+                .thenReturn(new GetTransferQuery.TransferWithSteps(
                         flagged, party == Party.SENDER ? List.of(screen) : List.of(), null));
 
         mockMvc.perform(get("/v1/transfers/{id}", flagged.getId()).with(token(CALLER_ID)))
@@ -745,7 +744,7 @@ class TransferRestAdapterTest {
     void anUnexpectedFailureIsAnsweredAsAnInternalErrorWithoutItsMessage(String ignoredName, RuntimeException failure)
             throws Exception {
         UUID id = UUID.randomUUID();
-        when(getTransferUseCase.getTransfer(id, CALLER_ID)).thenThrow(failure);
+        when(getTransferQuery.getTransfer(id, CALLER_ID)).thenThrow(failure);
 
         mockMvc.perform(get("/v1/transfers/{id}", id).with(token(CALLER_ID)))
                 .andExpect(status().isInternalServerError())
@@ -758,7 +757,7 @@ class TransferRestAdapterTest {
     @Test
     void anUnexpectedFailureIsLoggedAtErrorWithTheRequest(CapturedOutput output) throws Exception {
         UUID id = UUID.randomUUID();
-        when(getTransferUseCase.getTransfer(id, CALLER_ID))
+        when(getTransferQuery.getTransfer(id, CALLER_ID))
                 .thenThrow(new IllegalStateException("connection pool exhausted"));
 
         mockMvc.perform(get("/v1/transfers/{id}", id).with(token(CALLER_ID)));
@@ -798,7 +797,7 @@ class TransferRestAdapterTest {
                                 {"title": "Bad Request", "status": 400,
                                  "detail": "Failed to convert 'id' with value: 'not-a-uuid'",
                                  "instance": "%s", "code": "MALFORMED_REQUEST"}""".formatted(path), JsonCompareMode.STRICT));
-        verify(getTransferUseCase, never()).getTransfer(any(), any());
+        verify(getTransferQuery, never()).getTransfer(any(), any());
         verify(confirmTransferUseCase, never()).confirmTransfer(any(), any(), any());
     }
 
@@ -810,7 +809,7 @@ class TransferRestAdapterTest {
                 .andExpect(content().json("""
                                 {"title": "Bad Request", "status": 400, "detail": "malformed cursor",
                                  "instance": "/v1/transfers", "code": "INVALID_CURSOR"}""", JsonCompareMode.STRICT));
-        verify(listTransfersUseCase, never()).listTransfers(any(), any(), any(), any(), anyInt());
+        verify(listTransfersQuery, never()).listTransfers(any(), any(), any(), any(), anyInt());
     }
 
     @Test
@@ -822,7 +821,7 @@ class TransferRestAdapterTest {
                                 {"title": "Bad Request", "status": 400,
                                  "detail": "Failed to convert 'status' with value: 'LOST'",
                                  "instance": "/v1/transfers", "code": "MALFORMED_REQUEST"}""", JsonCompareMode.STRICT));
-        verify(listTransfersUseCase, never()).listTransfers(any(), any(), any(), any(), anyInt());
+        verify(listTransfersQuery, never()).listTransfers(any(), any(), any(), any(), anyInt());
     }
 
     @Test

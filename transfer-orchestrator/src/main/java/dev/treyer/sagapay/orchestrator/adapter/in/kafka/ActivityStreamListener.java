@@ -32,11 +32,11 @@ public class ActivityStreamListener {
             TransferEventType.TRANSFER_BLOCKED.cloudEventType(), TransferEvent.Outcome.BLOCKED,
             TransferEventType.TRANSFER_FAILED.cloudEventType(), TransferEvent.Outcome.FAILED);
 
-    private final RelayTransferEventUseCase relay;
+    private final RelayTransferEventUseCase relayTransferEvent;
     private final JsonMapper jsonMapper;
 
-    public ActivityStreamListener(RelayTransferEventUseCase relay, JsonMapper jsonMapper) {
-        this.relay = relay;
+    public ActivityStreamListener(RelayTransferEventUseCase relayTransferEvent, JsonMapper jsonMapper) {
+        this.relayTransferEvent = relayTransferEvent;
         this.jsonMapper = jsonMapper;
     }
 
@@ -87,7 +87,7 @@ public class ActivityStreamListener {
             skip(record, "record has a value the stream cannot read", e);
             return;
         }
-        relay.relay(new TransferEvent(
+        relayTransferEvent.relayTransferEvent(new TransferEvent(
                 message.id(),
                 outcome,
                 data.transferId(),

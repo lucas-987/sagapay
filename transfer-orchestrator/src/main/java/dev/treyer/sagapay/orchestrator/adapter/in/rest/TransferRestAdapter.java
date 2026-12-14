@@ -1,11 +1,11 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
 import dev.treyer.sagapay.common.domain.Money;
-import dev.treyer.sagapay.orchestrator.application.port.in.AdvanceSagaUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.AdvanceTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.ConfirmTransferUseCase;
-import dev.treyer.sagapay.orchestrator.application.port.in.GetTransferUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.GetTransferQuery;
 import dev.treyer.sagapay.orchestrator.application.port.in.InitiateTransferUseCase;
-import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersQuery;
 import dev.treyer.sagapay.orchestrator.application.port.in.PostClearedTransferUseCase;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferCursor;
@@ -34,25 +34,25 @@ import java.util.concurrent.Executor;
 public class TransferRestAdapter implements V1Api {
 
     private final InitiateTransferUseCase initiateTransferUseCase;
-    private final AdvanceSagaUseCase advanceSagaUseCase;
-    private final ListTransfersUseCase listTransfersUseCase;
-    private final GetTransferUseCase getTransferUseCase;
+    private final AdvanceTransferUseCase advanceTransferUseCase;
+    private final ListTransfersQuery listTransfersQuery;
+    private final GetTransferQuery getTransferQuery;
     private final ConfirmTransferUseCase confirmTransferUseCase;
     private final PostClearedTransferUseCase postClearedTransferUseCase;
     private final Executor executor;
 
     public TransferRestAdapter(
             InitiateTransferUseCase initiateTransferUseCase,
-            AdvanceSagaUseCase advanceSagaUseCase,
-            ListTransfersUseCase listTransfersUseCase,
-            GetTransferUseCase getTransferUseCase,
+            AdvanceTransferUseCase advanceTransferUseCase,
+            ListTransfersQuery listTransfersQuery,
+            GetTransferQuery getTransferQuery,
             ConfirmTransferUseCase confirmTransferUseCase,
             PostClearedTransferUseCase postClearedTransferUseCase,
             @Qualifier("applicationTaskExecutor") Executor applicationTaskExecutor) {
         this.initiateTransferUseCase = initiateTransferUseCase;
-        this.advanceSagaUseCase = advanceSagaUseCase;
-        this.listTransfersUseCase = listTransfersUseCase;
-        this.getTransferUseCase = getTransferUseCase;
+        this.advanceTransferUseCase = advanceTransferUseCase;
+        this.listTransfersQuery = listTransfersQuery;
+        this.getTransferQuery = getTransferQuery;
         this.confirmTransferUseCase = confirmTransferUseCase;
         this.postClearedTransferUseCase = postClearedTransferUseCase;
         this.executor = applicationTaskExecutor;
@@ -71,7 +71,7 @@ public class TransferRestAdapter implements V1Api {
         if (result.created()) {
             // The 202 does not wait for the ledger.
             UUID transferId = result.transfer().getId();
-            executor.execute(() -> advanceSagaUseCase.advance(transferId));
+            executor.execute(() -> advanceTransferUseCase.advanceTransfer(transferId));
         }
 
         return ResponseEntity.accepted().body(toRestTransfer(result.transfer(), senderId));
@@ -81,7 +81,7 @@ public class TransferRestAdapter implements V1Api {
     public ResponseEntity<ListTransfers200Response> listTransfers(
             String direction, dev.treyer.sagapay.transfer.model.TransferStatus status, String cursor, Integer limit) {
         UUID userId = CallerIdentity.requireUserId();
-        ListTransfersUseCase.Direction dir = toDirection(direction);
+        ListTransfersQuery.Direction dir = toDirection(direction);
         TransferCursor after = cursor == null ? null : TransferCursorCodec.decode(cursor);
 
         dev.treyer.sagapay.orchestrator.domain.TransferStatus domainStatus;
@@ -95,7 +95,7 @@ public class TransferRestAdapter implements V1Api {
                     new ListTransfers200Response().items(List.of()).nextCursor(null));
         }
 
-        ListTransfersUseCase.Page page = listTransfersUseCase.listTransfers(userId, dir, domainStatus, after, limit);
+        ListTransfersQuery.Page page = listTransfersQuery.listTransfers(userId, dir, domainStatus, after, limit);
         List<dev.treyer.sagapay.transfer.model.Transfer> items =
                 page.items().stream().map(item -> toRestTransfer(item, userId)).toList();
         return ResponseEntity.ok(new ListTransfers200Response()
@@ -106,7 +106,7 @@ public class TransferRestAdapter implements V1Api {
     @Override
     public ResponseEntity<TransferDetail> getTransfer(UUID id) {
         UUID userId = CallerIdentity.requireUserId();
-        GetTransferUseCase.TransferWithSteps result = getTransferUseCase.getTransfer(id, userId);
+        GetTransferQuery.TransferWithSteps result = getTransferQuery.getTransfer(id, userId);
         Transfer transfer = result.transfer();
 
         TransferDetail detail = new TransferDetail(
@@ -132,14 +132,14 @@ public class TransferRestAdapter implements V1Api {
         UUID senderId = CallerIdentity.requireUserId();
         Transfer transfer = confirmTransferUseCase.confirmTransfer(id, senderId, request.getVerificationToken());
         // The 202 means the transfer will be posted: it is CLEARED already, and the
-        // reprise poller posts it if this task is lost.
-        executor.execute(() -> postClearedTransferUseCase.postCleared(id));
+        // resumption job posts it if this task is lost.
+        executor.execute(() -> postClearedTransferUseCase.postClearedTransfer(id));
         return ResponseEntity.accepted().body(toRestTransfer(transfer, senderId));
     }
 
-    private static ListTransfersUseCase.Direction toDirection(String direction) {
+    private static ListTransfersQuery.Direction toDirection(String direction) {
         try {
-            return ListTransfersUseCase.Direction.valueOf(direction);
+            return ListTransfersQuery.Direction.valueOf(direction);
         } catch (IllegalArgumentException e) {
             throw new MalformedRequestException("direction", direction, e);
         }

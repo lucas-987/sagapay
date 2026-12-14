@@ -3,9 +3,9 @@ package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
@@ -70,14 +70,14 @@ class SendIdempotencyTest {
     private ApplyFraudResultUseCase fraudResults;
 
     @MockitoBean
-    private LedgerPort ledger;
+    private LedgerFundsPort ledgerFunds;
 
     @MockitoSpyBean
-    private OutboxPort outbox;
+    private TransferEventPublishingPort transferEventPublishing;
 
     @BeforeEach
     void ledgerReserves() {
-        when(ledger.reserveFunds(anyString(), any(), any(), any(Money.class)))
+        when(ledgerFunds.reserveFunds(anyString(), any(), any(), any(Money.class)))
                 .thenReturn(new TransferReservationResult.Ok(
                         UUID.randomUUID(), Instant.now().plusSeconds(600)));
     }
@@ -266,8 +266,8 @@ class SendIdempotencyTest {
         // The database fails once, inside the transaction that creates the transfer.
         doThrow(new TransientDataAccessResourceException("database unavailable"))
                 .doCallRealMethod()
-                .when(outbox)
-                .save(argThat(event -> event instanceof OutgoingTransferEvent.TransferInitiated));
+                .when(transferEventPublishing)
+                .enqueue(argThat(event -> event instanceof OutgoingTransferEvent.TransferInitiated));
 
         HttpResponse<String> first = send(sender, key, body);
         assertThat(first.statusCode()).isEqualTo(500);

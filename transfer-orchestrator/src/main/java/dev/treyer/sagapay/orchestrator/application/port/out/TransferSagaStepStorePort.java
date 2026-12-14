@@ -5,7 +5,7 @@ import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import java.util.List;
 import java.util.UUID;
 
-public interface SagaStepPort {
+public interface TransferSagaStepStorePort {
 
     void save(TransferSagaStep step);
 

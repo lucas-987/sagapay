@@ -3,7 +3,7 @@ package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
@@ -61,10 +61,10 @@ class ConfirmationDeadlineDeliveryTest {
     private KafkaListenerEndpointRegistry registry;
 
     @MockitoBean
-    private LedgerPort ledger;
+    private LedgerFundsPort ledgerFunds;
 
     private UUID blockedTransfer(UUID sender, UUID recipient, Instant reservationExpiresAt) throws Exception {
-        when(ledger.reserveFunds(anyString(), any(), any(), any(Money.class)))
+        when(ledgerFunds.reserveFunds(anyString(), any(), any(), any(Money.class)))
                 .thenReturn(new TransferReservationResult.Ok(UUID.randomUUID(), reservationExpiresAt));
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/v1/transfers"))
                 .POST(HttpRequest.BodyPublishers.ofString("""

@@ -3,7 +3,7 @@ package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
@@ -66,7 +66,7 @@ class FailureCauseVisibilityTest {
     private KafkaListenerEndpointRegistry registry;
 
     @MockitoBean
-    private LedgerPort ledger;
+    private LedgerFundsPort ledgerFunds;
 
     private enum Party {
         SENDER,
@@ -88,7 +88,7 @@ class FailureCauseVisibilityTest {
     }
 
     private UUID failedForInsufficientFunds(UUID sender, UUID recipient) throws Exception {
-        when(ledger.reserveFunds(anyString(), any(), any(), any(Money.class)))
+        when(ledgerFunds.reserveFunds(anyString(), any(), any(), any(Money.class)))
                 .thenReturn(new TransferReservationResult.InsufficientFunds());
         UUID transferId = send(sender, recipient);
         awaitStatus(transferId, "FAILED");
@@ -96,7 +96,7 @@ class FailureCauseVisibilityTest {
     }
 
     private UUID posted(UUID sender, UUID recipient) throws Exception {
-        when(ledger.reserveFunds(anyString(), any(), any(), any(Money.class)))
+        when(ledgerFunds.reserveFunds(anyString(), any(), any(), any(Money.class)))
                 .thenReturn(new TransferReservationResult.Ok(
                         UUID.randomUUID(), Instant.now().plusSeconds(600)));
         UUID transferId = send(sender, recipient);
@@ -296,7 +296,7 @@ class FailureCauseVisibilityTest {
         UUID sender = UUID.randomUUID();
         UUID recipient = UUID.randomUUID();
         UUID key = UUID.randomUUID();
-        when(ledger.reserveFunds(anyString(), any(), any(), any(Money.class)))
+        when(ledgerFunds.reserveFunds(anyString(), any(), any(), any(Money.class)))
                 .thenReturn(new TransferReservationResult.InsufficientFunds());
         UUID transferId =
                 UUID.fromString((String) postTransfer(sender, recipient, key).get("id"));

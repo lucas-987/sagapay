@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.scheduler;
 
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,13 +39,13 @@ class SagaDeadlineSweeperTest {
     private JdbcTemplate jdbcTemplate;
 
     @MockitoBean
-    private LedgerPort ledger;
+    private LedgerFundsPort ledgerFunds;
 
     @BeforeEach
     void cleanSlate() {
         jdbcTemplate.update("delete from saga_steps");
         jdbcTemplate.update("delete from transfers");
-        Mockito.reset(ledger);
+        Mockito.reset(ledgerFunds);
     }
 
     private UUID waitingTransfer(String status, long... screenDeadlineOffsetsSeconds) {
@@ -121,8 +121,8 @@ class SagaDeadlineSweeperTest {
         assertThat(failureReasonOf(blocked)).isEqualTo("VERIFICATION_EXPIRED");
         assertThat(releaseOutcomes(screening)).containsExactly("RETRY", "COMPENSATED");
         assertThat(releaseOutcomes(blocked)).containsExactly("RETRY", "COMPENSATED");
-        verify(ledger, times(1)).releaseReservation(screening.toString(), reservationOf(screening));
-        verify(ledger, times(1)).releaseReservation(blocked.toString(), reservationOf(blocked));
+        verify(ledgerFunds, times(1)).releaseReservation(screening.toString(), reservationOf(screening));
+        verify(ledgerFunds, times(1)).releaseReservation(blocked.toString(), reservationOf(blocked));
     }
 
     @Test
@@ -134,7 +134,7 @@ class SagaDeadlineSweeperTest {
 
         assertThat(statusOf(screening)).isEqualTo("SCREENING");
         assertThat(statusOf(blocked)).isEqualTo("BLOCKED");
-        verify(ledger, never()).releaseReservation(any(), any());
+        verify(ledgerFunds, never()).releaseReservation(any(), any());
     }
 
     @Test
@@ -142,16 +142,16 @@ class SagaDeadlineSweeperTest {
         UUID first = waitingTransfer("SCREENING", -2);
         UUID second = waitingTransfer("SCREENING", -1);
         doThrow(new LedgerUnavailableException(new RuntimeException("deadline exceeded")))
-                .when(ledger)
+                .when(ledgerFunds)
                 .releaseReservation(any(), any());
 
         sweeper.sweep();
 
-        verify(ledger, times(1)).releaseReservation(any(), any());
+        verify(ledgerFunds, times(1)).releaseReservation(any(), any());
         assertThat(statusOf(first)).isEqualTo("FAILED");
         assertThat(statusOf(second)).isEqualTo("SCREENING");
 
-        Mockito.reset(ledger); // ledger back
+        Mockito.reset(ledgerFunds); // ledger back
         sweeper.sweep();
 
         assertThat(statusOf(first)).isEqualTo("FAILED");

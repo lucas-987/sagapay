@@ -1,13 +1,13 @@
 package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.SagaMetricsPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
@@ -44,18 +44,18 @@ class SagaServiceConfirmTest {
     private static final SagaSettings SETTINGS = new SagaSettings(5000, 10000, 120000, 5000, 100, 100);
 
     private final TransferLookupPort transferLookup = mock(TransferLookupPort.class);
-    private final SagaStepPort sagaSteps = mock(SagaStepPort.class);
-    private final LedgerPort ledger = mock(LedgerPort.class);
+    private final TransferSagaStepStorePort transferSagaStepStore = mock(TransferSagaStepStorePort.class);
+    private final LedgerFundsPort ledgerFunds = mock(LedgerFundsPort.class);
     private final SagaTransitionWriter writer = mock(SagaTransitionWriter.class);
     private final SagaService service = new SagaService(
             mock(TransferInitiationPort.class),
             transferLookup,
             mock(TransferBacklogPort.class),
-            sagaSteps,
-            mock(OutboxPort.class),
-            ledger,
+            transferSagaStepStore,
+            mock(TransferEventPublishingPort.class),
+            ledgerFunds,
             writer,
-            mock(SagaMetricsPort.class),
+            mock(TransferMetricsPort.class),
             Clock.systemUTC(),
             SETTINGS,
             CODE);
@@ -86,7 +86,7 @@ class SagaServiceConfirmTest {
     }
 
     private void blockedTransferOpenFor(long seconds) {
-        when(sagaSteps.listStepsOfTransfer(TRANSFER_ID))
+        when(transferSagaStepStore.listStepsOfTransfer(TRANSFER_ID))
                 .thenReturn(List.of(new TransferSagaStep.Confirm.Opened(
                         TRANSFER_ID,
                         Instant.now(),
@@ -106,7 +106,7 @@ class SagaServiceConfirmTest {
         assertThatThrownBy(() -> service.confirmTransfer(TRANSFER_ID, SENDER_ID, CODE))
                 .isInstanceOf(ConfirmationExpiredException.class)
                 .hasMessage("the confirmation window of transfer " + TRANSFER_ID + " has closed");
-        verify(ledger, never()).postTransfer(any(), any(), any(), any());
+        verify(ledgerFunds, never()).postTransfer(any(), any(), any(), any());
     }
 
     @Test
@@ -160,7 +160,7 @@ class SagaServiceConfirmTest {
     @Test
     void aBlockedTransferWithoutAnOpenWindowStepIsAnInconsistency() {
         when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
-        when(sagaSteps.listStepsOfTransfer(TRANSFER_ID)).thenReturn(List.of());
+        when(transferSagaStepStore.listStepsOfTransfer(TRANSFER_ID)).thenReturn(List.of());
 
         assertThatThrownBy(() -> service.confirmTransfer(TRANSFER_ID, SENDER_ID, CODE))
                 .isInstanceOf(IllegalStateException.class)
@@ -170,7 +170,7 @@ class SagaServiceConfirmTest {
     @Test
     void theSenderReadingABlockedTransferWithoutAnOpenWindowStepMeetsTheInconsistency() {
         when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
-        when(sagaSteps.listStepsOfTransfer(TRANSFER_ID)).thenReturn(List.of());
+        when(transferSagaStepStore.listStepsOfTransfer(TRANSFER_ID)).thenReturn(List.of());
 
         assertThatThrownBy(() -> service.getTransfer(TRANSFER_ID, SENDER_ID))
                 .isInstanceOf(IllegalStateException.class)
@@ -181,7 +181,7 @@ class SagaServiceConfirmTest {
     void theRecipientOfABlockedTransferWithoutAnOpenWindowStepReadsNoDeadlineAndNoError() {
         Transfer blocked = blockedTransfer();
         when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blocked));
-        when(sagaSteps.listStepsOfTransfer(TRANSFER_ID)).thenReturn(List.of());
+        when(transferSagaStepStore.listStepsOfTransfer(TRANSFER_ID)).thenReturn(List.of());
 
         assertThat(service.getTransfer(TRANSFER_ID, blocked.getRecipientId()).confirmationDeadline())
                 .isNull();
@@ -192,7 +192,7 @@ class SagaServiceConfirmTest {
         Transfer blocked = blockedTransfer();
         when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blocked));
         Instant now = Instant.now();
-        when(sagaSteps.listStepsOfTransfer(TRANSFER_ID))
+        when(transferSagaStepStore.listStepsOfTransfer(TRANSFER_ID))
                 .thenReturn(List.of(
                         new TransferSagaStep.Reserve.Reserved(TRANSFER_ID, Instant.now()),
                         new TransferSagaStep.Screen.Opened(TRANSFER_ID, Instant.now(), now.minusSeconds(600)),
@@ -226,11 +226,11 @@ class SagaServiceConfirmTest {
                         mock(TransferInitiationPort.class),
                         transferLookup,
                         mock(TransferBacklogPort.class),
-                        sagaSteps,
-                        mock(OutboxPort.class),
-                        ledger,
+                        transferSagaStepStore,
+                        mock(TransferEventPublishingPort.class),
+                        ledgerFunds,
                         writer,
-                        mock(SagaMetricsPort.class),
+                        mock(TransferMetricsPort.class),
                         Clock.systemUTC(),
                         SETTINGS,
                         blank))

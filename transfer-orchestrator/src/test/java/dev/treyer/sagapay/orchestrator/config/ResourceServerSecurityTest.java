@@ -3,7 +3,7 @@ package dev.treyer.sagapay.orchestrator.config;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.in.rest.TransferContractResponses;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.security.TestJwtConfiguration;
 import dev.treyer.sagapay.orchestrator.security.TestTokens;
@@ -62,7 +62,7 @@ class ResourceServerSecurityTest {
     private JdbcTemplate jdbc;
 
     @MockitoBean
-    private LedgerPort ledger;
+    private LedgerFundsPort ledgerFunds;
 
     private static final String API_PATH_PREFIX = "/v1/";
 
@@ -109,7 +109,7 @@ class ResourceServerSecurityTest {
     @Tag("M4-S03")
     @DisplayName("A transfer is sent by the owner of the token, whatever the request claims")
     void aTransferIsSentByTheOwnerOfTheTokenWhateverTheRequestClaims() throws Exception {
-        when(ledger.reserveFunds(any(), any(), any(), any(Money.class)))
+        when(ledgerFunds.reserveFunds(any(), any(), any(), any(Money.class)))
                 .thenThrow(new LedgerUnavailableException(new RuntimeException("down")));
 
         HttpResponse<String> response = initiateTransfer(TestTokens.forSubject(OWNER), OTHER_USER.toString());
@@ -120,8 +120,8 @@ class ResourceServerSecurityTest {
         List<String> senders = jdbc.queryForList(
                 "select sender_id::text from transfers where recipient_id = ?", String.class, RECIPIENT);
         assertThat(senders).containsExactly(OWNER.toString());
-        verify(ledger, timeout(5000)).reserveFunds(any(), eq(OWNER), any(), any(Money.class));
-        verify(ledger, never()).reserveFunds(any(), eq(OTHER_USER), any(), any(Money.class));
+        verify(ledgerFunds, timeout(5000)).reserveFunds(any(), eq(OWNER), any(), any(Money.class));
+        verify(ledgerFunds, never()).reserveFunds(any(), eq(OTHER_USER), any(), any(Money.class));
     }
 
     private static final String DECODING_FAILED = "An error occurred while attempting to decode the Jwt: ";
@@ -198,7 +198,7 @@ class ResourceServerSecurityTest {
         assertThat(response.headers().firstValue("WWW-Authenticate"))
                 .hasValueSatisfying(challenge -> assertThat(challenge).matches(challengePattern(bad.errorDescription)));
         assertThat(transferCount()).isEqualTo(before);
-        verify(ledger, never()).reserveFunds(any(), any(), any(), any(Money.class));
+        verify(ledgerFunds, never()).reserveFunds(any(), any(), any(), any(Money.class));
     }
 
     @Test
@@ -210,7 +210,7 @@ class ResourceServerSecurityTest {
         assertIsRefusedWithoutBody(response);
         assertThat(response.headers().firstValue("WWW-Authenticate")).hasValue("Bearer");
         assertThat(transferCount()).isEqualTo(before);
-        verify(ledger, never()).reserveFunds(any(), any(), any(), any(Money.class));
+        verify(ledgerFunds, never()).reserveFunds(any(), any(), any(), any(Money.class));
     }
 
     @ParameterizedTest

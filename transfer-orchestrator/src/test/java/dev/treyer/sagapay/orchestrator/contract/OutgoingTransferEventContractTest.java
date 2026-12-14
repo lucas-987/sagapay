@@ -1,8 +1,8 @@
 package dev.treyer.sagapay.orchestrator.contract;
 
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import org.junit.jupiter.api.DisplayName;
@@ -36,7 +36,7 @@ class OutgoingTransferEventContractTest {
     private static final Instant AT = Instant.parse("2026-12-01T10:00:00Z");
 
     @Autowired
-    private OutboxPort outbox;
+    private TransferEventPublishingPort transferEventPublishing;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -81,7 +81,7 @@ class OutgoingTransferEventContractTest {
     void everyOutgoingEventMatchesItsContract(Function<Transfer, OutgoingTransferEvent> build, String messageName) {
         Transfer transfer = transfer();
 
-        outbox.save(build.apply(transfer));
+        transferEventPublishing.enqueue(build.apply(transfer));
 
         Map<String, Object> row = jdbc.queryForMap(
                 "select event_type, payload::text as payload from outbox where aggregate_id = ?", transfer.getId());

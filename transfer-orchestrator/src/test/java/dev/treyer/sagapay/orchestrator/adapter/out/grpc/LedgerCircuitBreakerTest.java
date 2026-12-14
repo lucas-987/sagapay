@@ -2,7 +2,7 @@ package dev.treyer.sagapay.orchestrator.adapter.out.grpc;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
@@ -63,7 +63,7 @@ class LedgerCircuitBreakerTest {
     }
 
     @Autowired
-    private LedgerPort ledgerPort;
+    private LedgerFundsPort ledgerFunds;
 
     @Autowired
     private CircuitBreakerRegistry circuitBreakerRegistry;
@@ -74,7 +74,7 @@ class LedgerCircuitBreakerTest {
         CircuitBreaker circuitBreaker = circuitBreakerRegistry.circuitBreaker("ledger");
         // More than the breaker's minimum number of calls.
         for (int i = 0; i < 6; i++) {
-            assertThatThrownBy(() -> ledgerPort.postTransfer(
+            assertThatThrownBy(() -> ledgerFunds.postTransfer(
                             UUID.randomUUID().toString(), bobAccountId, bobAccountId, Money.newInstance("1.00", "EUR")))
                     .isInstanceOf(LedgerRejectedException.class);
         }
@@ -86,7 +86,7 @@ class LedgerCircuitBreakerTest {
     @Test
     @Order(2)
     void killingTheLedgerContainerOpensTheCircuitAndFallsBackToLedgerUnavailable() {
-        TransferReservationResult before = ledgerPort.reserveFunds(
+        TransferReservationResult before = ledgerFunds.reserveFunds(
                 UUID.randomUUID().toString(), bobAccountId, bobAccountId, Money.newInstance("1.00", "EUR"));
         assertThat(before).isInstanceOf(TransferReservationResult.Ok.class);
 
@@ -94,16 +94,17 @@ class LedgerCircuitBreakerTest {
 
         CircuitBreaker circuitBreaker = circuitBreakerRegistry.circuitBreaker("ledger");
         for (int i = 0; i < 5 && circuitBreaker.getState() != CircuitBreaker.State.OPEN; i++) {
-            assertThatThrownBy(() -> ledgerPort.reserveFunds(
+            assertThatThrownBy(() -> ledgerFunds.reserveFunds(
                             UUID.randomUUID().toString(), bobAccountId, bobAccountId, Money.newInstance("1.00", "EUR")))
                     .isInstanceOf(LedgerUnavailableException.class);
         }
 
         assertThat(circuitBreaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
-        assertThatThrownBy(() -> ledgerPort.reserveFunds(
+        assertThatThrownBy(() -> ledgerFunds.reserveFunds(
                         UUID.randomUUID().toString(), bobAccountId, bobAccountId, Money.newInstance("1.00", "EUR")))
                 .isInstanceOf(LedgerUnavailableException.class);
-        assertThatThrownBy(() -> ledgerPort.releaseReservation(UUID.randomUUID().toString(), UUID.randomUUID()))
+        assertThatThrownBy(
+                        () -> ledgerFunds.releaseReservation(UUID.randomUUID().toString(), UUID.randomUUID()))
                 .isInstanceOf(LedgerUnavailableException.class);
     }
 }

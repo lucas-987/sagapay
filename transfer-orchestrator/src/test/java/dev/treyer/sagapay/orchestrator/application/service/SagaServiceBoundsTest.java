@@ -3,13 +3,13 @@ package dev.treyer.sagapay.orchestrator.application.service;
 import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersUseCase.Direction;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferPageSizeOutOfBoundsException;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.SagaMetricsPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -32,11 +32,11 @@ class SagaServiceBoundsTest {
             mock(TransferInitiationPort.class),
             transferLookup,
             mock(TransferBacklogPort.class),
-            mock(SagaStepPort.class),
-            mock(OutboxPort.class),
-            mock(LedgerPort.class),
+            mock(TransferSagaStepStorePort.class),
+            mock(TransferEventPublishingPort.class),
+            mock(LedgerFundsPort.class),
             mock(SagaTransitionWriter.class),
-            mock(SagaMetricsPort.class),
+            mock(TransferMetricsPort.class),
             Clock.systemUTC(),
             new SagaSettings(5000, 10000, 120000, 5000, 100, 100),
             "code");

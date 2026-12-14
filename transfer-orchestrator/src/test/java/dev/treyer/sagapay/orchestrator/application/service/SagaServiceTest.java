@@ -6,7 +6,7 @@ import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepositor
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
-import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
@@ -59,10 +59,10 @@ class SagaServiceTest {
     private TransferRepository transferRepository;
 
     @Autowired
-    private SagaStepPort sagaSteps;
+    private TransferSagaStepStorePort transferSagaStepStore;
 
     @Autowired
-    private FakeLedgerPort fakeLedgerPort;
+    private FakeLedgerFundsPort fakeLedgerFundsPort;
 
     @Autowired
     private JsonMapper jsonMapper;
@@ -75,7 +75,7 @@ class SagaServiceTest {
 
     @BeforeEach
     void resetFakeLedger() {
-        fakeLedgerPort.reset();
+        fakeLedgerFundsPort.reset();
     }
 
     private final UUID senderId = UUID.randomUUID();
@@ -139,7 +139,7 @@ class SagaServiceTest {
     @DisplayName("A reserved transfer waits for its screening result before any money moves")
     void reservedTransferWaitsForItsScreeningResult() {
         UUID reservationId = UUID.randomUUID();
-        fakeLedgerPort.willReserve(
+        fakeLedgerFundsPort.willReserve(
                 new TransferReservationResult.Ok(reservationId, Instant.now().plusSeconds(300)));
         Transfer transfer = initiate(UUID.randomUUID());
 
@@ -148,7 +148,7 @@ class SagaServiceTest {
         Instant after = Instant.now();
 
         Transfer reloaded = transferRepository.findById(transfer.getId()).orElseThrow();
-        List<TransferSagaStep> steps = sagaSteps.listStepsOfTransfer(transfer.getId());
+        List<TransferSagaStep> steps = transferSagaStepStore.listStepsOfTransfer(transfer.getId());
         // The column keeps microseconds: one microsecond of rounding either way.
         assertThat(steps)
                 .filteredOn(TransferSagaStep.Screen.Opened.class::isInstance)
@@ -163,18 +163,18 @@ class SagaServiceTest {
         assertThat(reloaded.getReservationId()).isEqualTo(reservationId);
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY");
         assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated", "FundsReserved");
-        assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
     }
 
     @Test
     void theRecipientOfTheTransferIsReservedAndThenPosted() {
         Transfer transfer = initiate(UUID.randomUUID());
         sagaService.advance(transfer.getId());
-        assertThat(fakeLedgerPort.reservedRecipient()).isEqualTo(recipientAccountId);
+        assertThat(fakeLedgerFundsPort.reservedRecipient()).isEqualTo(recipientAccountId);
 
         sagaService.applyFraudResult(cleared(transfer.getId(), UUID.randomUUID()));
 
-        assertThat(fakeLedgerPort.postedRecipient()).isEqualTo(recipientAccountId);
+        assertThat(fakeLedgerFundsPort.postedRecipient()).isEqualTo(recipientAccountId);
     }
 
     @Test
@@ -195,11 +195,11 @@ class SagaServiceTest {
         assertThat(after.getStatus()).isEqualTo(TransferStatus.POSTED);
         assertThat(after.getFraudScore()).isEqualByComparingTo("0.1500");
         assertThat(after.getFraudReasons()).containsExactly("AMOUNT_ROUND", "NEW_RECIPIENT");
-        assertThat(fakeLedgerPort.postTransferCallCount()).isEqualTo(1);
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isEqualTo(1);
         assertThat(eventTypesFor(transfer.getId()))
                 .containsExactly("TransferInitiated", "FundsReserved", "TransferPosted");
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN OK", "POST OK");
-        assertThat(sagaSteps.listStepsOfTransfer(transfer.getId()))
+        assertThat(transferSagaStepStore.listStepsOfTransfer(transfer.getId()))
                 .filteredOn(TransferSagaStep.Screen.Cleared.class::isInstance)
                 .singleElement()
                 .isInstanceOfSatisfying(TransferSagaStep.Screen.Cleared.class, step -> {
@@ -217,7 +217,7 @@ class SagaServiceTest {
         sagaService.applyFraudResult(result);
         sagaService.applyFraudResult(result);
 
-        assertThat(fakeLedgerPort.postTransferCallCount()).isEqualTo(1);
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isEqualTo(1);
         assertThat(eventTypesFor(transfer.getId())).containsOnlyOnce("TransferPosted");
     }
 
@@ -231,7 +231,7 @@ class SagaServiceTest {
         assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getStatus())
                 .isEqualTo(TransferStatus.INITIATED);
         assertThat(stepsFor(transfer.getId())).isEmpty();
-        assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
         assertThat(processedEventCount(eventId)).isEqualTo(1);
     }
 
@@ -249,7 +249,7 @@ class SagaServiceTest {
     @DisplayName("A flagged transfer is blocked with its money held")
     void flaggedTransferIsBlockedWithItsMoneyHeld() {
         UUID reservationId = UUID.randomUUID();
-        fakeLedgerPort.willReserve(
+        fakeLedgerFundsPort.willReserve(
                 new TransferReservationResult.Ok(reservationId, Instant.now().plusSeconds(300)));
         Transfer transfer = initiate(UUID.randomUUID());
         sagaService.advance(transfer.getId());
@@ -265,7 +265,7 @@ class SagaServiceTest {
         assertThat(reloaded.getFraudReasons()).containsExactly("VELOCITY", "NEW_RECIPIENT");
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY");
         TransferSagaStep.Confirm.Opened blockStep = TransferSagaStep.findOpenedConfirmation(
-                        sagaSteps.listStepsOfTransfer(transfer.getId()))
+                        transferSagaStepStore.listStepsOfTransfer(transfer.getId()))
                 .orElseThrow();
         // The column keeps microseconds: one microsecond of rounding either way.
         assertThat(blockStep.deadline())
@@ -274,8 +274,8 @@ class SagaServiceTest {
                         after.plusMillis(120_000).plus(1, ChronoUnit.MICROS));
         assertThat(blockStep.score()).isEqualByComparingTo("0.9000");
         assertThat(blockStep.reasons()).containsExactly("VELOCITY", "NEW_RECIPIENT");
-        assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
-        assertThat(fakeLedgerPort.releaseCalls()).isEmpty();
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.releaseCalls()).isEmpty();
         assertThat(eventTypesFor(transfer.getId()))
                 .containsExactly("TransferInitiated", "FundsReserved", "TransferBlocked");
     }
@@ -326,7 +326,7 @@ class SagaServiceTest {
         assertThat(reloaded.getStatus()).isEqualTo(TransferStatus.BLOCKED);
         assertThat(reloaded.getFraudScore()).isEqualByComparingTo("0.9000");
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY");
-        assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
         assertThat(processedEventCount(laterEventId)).isEqualTo(1);
     }
 
@@ -343,7 +343,7 @@ class SagaServiceTest {
         assertThat(reloaded.getStatus()).isEqualTo(TransferStatus.POSTED);
         assertThat(reloaded.getFraudScore()).isEqualByComparingTo("0.1500");
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN OK", "POST OK");
-        assertThat(fakeLedgerPort.postTransferCallCount()).isEqualTo(1);
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isEqualTo(1);
         assertThat(processedEventCount(laterEventId)).isEqualTo(1);
     }
 
@@ -363,7 +363,7 @@ class SagaServiceTest {
 
     @Test
     void ledgerUnavailableAtPostingLeavesTheClearedTransferForThePoller() {
-        fakeLedgerPort.willFailPost(new LedgerUnavailableException(new RuntimeException("deadline exceeded")));
+        fakeLedgerFundsPort.willFailPost(new LedgerUnavailableException(new RuntimeException("deadline exceeded")));
         Transfer transfer = initiate(UUID.randomUUID());
         sagaService.advance(transfer.getId());
 
@@ -404,16 +404,16 @@ class SagaServiceTest {
 
     @Test
     void insufficientFundsFailsWithoutEverCallingPostTransfer() {
-        fakeLedgerPort.willReserve(new TransferReservationResult.InsufficientFunds());
+        fakeLedgerFundsPort.willReserve(new TransferReservationResult.InsufficientFunds());
 
         Transfer transfer = initiate(UUID.randomUUID());
         sagaService.advance(transfer.getId());
 
         assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getStatus())
                 .isEqualTo(TransferStatus.FAILED);
-        assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
         assertThat(failedEventReasonFor(transfer.getId())).isEqualTo("INSUFFICIENT_FUNDS");
-        assertThat(sagaSteps.listStepsOfTransfer(transfer.getId()))
+        assertThat(transferSagaStepStore.listStepsOfTransfer(transfer.getId()))
                 .singleElement()
                 .isInstanceOfSatisfying(
                         TransferSagaStep.Reserve.Rejected.class,
@@ -464,12 +464,12 @@ class SagaServiceTest {
 
         assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getStatus())
                 .isEqualTo(TransferStatus.INITIATED);
-        assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
     }
 
     @Test
     void reserveRejectedByTheLedgerFailsTheTransferInsteadOfLeavingItInitiated() {
-        fakeLedgerPort.willFailReserve(
+        fakeLedgerFundsPort.willFailReserve(
                 new LedgerRejectedException(new TransferSagaStep.Rejection("NOT_FOUND", "unknown account"), null));
 
         Transfer transfer = initiate(UUID.randomUUID());
@@ -480,17 +480,17 @@ class SagaServiceTest {
         assertThat(after.getFailureReason()).isEqualTo(TransferFailureReason.RESERVE_REJECTED);
         assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated", "TransferFailed");
         assertThat(failedEventReasonFor(transfer.getId())).isEqualTo("RESERVE_REJECTED");
-        assertThat(sagaSteps.listStepsOfTransfer(transfer.getId()))
+        assertThat(transferSagaStepStore.listStepsOfTransfer(transfer.getId()))
                 .singleElement()
                 .isInstanceOfSatisfying(
                         TransferSagaStep.Reserve.Rejected.class,
                         step -> assertThat(step.rejection())
                                 .isEqualTo(new TransferSagaStep.Rejection("NOT_FOUND", "unknown account")));
-        assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
     }
 
     private List<String> stepsFor(UUID transferId) {
-        return sagaSteps.listStepsOfTransfer(transferId).stream()
+        return transferSagaStepStore.listStepsOfTransfer(transferId).stream()
                 .map(step -> step.getName() + " " + step.getOutcome())
                 .toList();
     }
@@ -500,9 +500,9 @@ class SagaServiceTest {
     @DisplayName("A refused posting fails the transfer and releases its reservation")
     void postRejectedByTheLedgerFailsTheTransferAndReleasesTheReservation() {
         UUID reservationId = UUID.randomUUID();
-        fakeLedgerPort.willReserve(
+        fakeLedgerFundsPort.willReserve(
                 new TransferReservationResult.Ok(reservationId, Instant.now().plusSeconds(300)));
-        fakeLedgerPort.willFailPost(new LedgerRejectedException(
+        fakeLedgerFundsPort.willFailPost(new LedgerRejectedException(
                 new TransferSagaStep.Rejection("NOT_FOUND", "no matching reservation"), null));
         Transfer transfer = clearedTransfer();
 
@@ -514,7 +514,7 @@ class SagaServiceTest {
         assertThat(eventTypesFor(transfer.getId()))
                 .containsExactly("TransferInitiated", "FundsReserved", "TransferFailed");
         assertThat(failedEventReasonFor(transfer.getId())).isEqualTo("POST_REJECTED");
-        assertThat(fakeLedgerPort.releaseCalls()).containsExactly(reservationId);
+        assertThat(fakeLedgerFundsPort.releaseCalls()).containsExactly(reservationId);
         assertThat(stepsFor(transfer.getId()))
                 .containsExactly(
                         "RESERVE OK",
@@ -523,7 +523,7 @@ class SagaServiceTest {
                         "POST FAILED",
                         "RELEASE RETRY",
                         "RELEASE COMPENSATED");
-        assertThat(sagaSteps.listStepsOfTransfer(transfer.getId()))
+        assertThat(transferSagaStepStore.listStepsOfTransfer(transfer.getId()))
                 .filteredOn(TransferSagaStep.Post.Rejected.class::isInstance)
                 .singleElement()
                 .isInstanceOfSatisfying(
@@ -534,9 +534,9 @@ class SagaServiceTest {
 
     @Test
     void releaseUnavailableLeavesTheFailedTransferWithAPendingRelease() {
-        fakeLedgerPort.willFailPost(new LedgerRejectedException(
+        fakeLedgerFundsPort.willFailPost(new LedgerRejectedException(
                 new TransferSagaStep.Rejection("NOT_FOUND", "no matching reservation"), null));
-        fakeLedgerPort.willFailRelease(new LedgerUnavailableException(new RuntimeException("deadline exceeded")));
+        fakeLedgerFundsPort.willFailRelease(new LedgerUnavailableException(new RuntimeException("deadline exceeded")));
 
         Transfer transfer = clearedTransfer();
 
@@ -549,9 +549,9 @@ class SagaServiceTest {
 
     @Test
     void releaseRefusedEndsTheStepWithTheLedgersAnswer() {
-        fakeLedgerPort.willFailPost(new LedgerRejectedException(
+        fakeLedgerFundsPort.willFailPost(new LedgerRejectedException(
                 new TransferSagaStep.Rejection("NOT_FOUND", "no matching reservation"), null));
-        fakeLedgerPort.willFailRelease(new LedgerRejectedException(
+        fakeLedgerFundsPort.willFailRelease(new LedgerRejectedException(
                 new TransferSagaStep.Rejection("INVALID_ARGUMENT", "bad reservation id"), null));
 
         Transfer transfer = clearedTransfer();
@@ -562,7 +562,7 @@ class SagaServiceTest {
         assertThat(stepsFor(transfer.getId()))
                 .containsExactly(
                         "RESERVE OK", "SCREEN RETRY", "SCREEN OK", "POST FAILED", "RELEASE RETRY", "RELEASE FAILED");
-        assertThat(sagaSteps.listStepsOfTransfer(transfer.getId()))
+        assertThat(transferSagaStepStore.listStepsOfTransfer(transfer.getId()))
                 .last()
                 .isInstanceOfSatisfying(
                         TransferSagaStep.Release.Rejected.class,
@@ -606,10 +606,10 @@ class SagaServiceTest {
 
     @Test
     void aReservationRefusedAfterAnotherActorMovedTheTransferIsIgnored(CapturedOutput output) {
-        fakeLedgerPort.willFailReserve(
+        fakeLedgerFundsPort.willFailReserve(
                 new LedgerRejectedException(new TransferSagaStep.Rejection("NOT_FOUND", "unknown account"), null));
         Transfer transfer = initiate(UUID.randomUUID());
-        fakeLedgerPort.beforeReservationAnswer(() -> jdbcTemplate.update(
+        fakeLedgerFundsPort.beforeReservationAnswer(() -> jdbcTemplate.update(
                 "update transfers set status = 'FAILED', failure_reason = 'RESERVE_REJECTED' where id = ?",
                 transfer.getId()));
 
@@ -622,17 +622,17 @@ class SagaServiceTest {
 
     @Test
     void aPostRefusedAfterAnotherActorMovedTheTransferIsIgnoredAndReleasesNothing(CapturedOutput output) {
-        fakeLedgerPort.willFailPost(new LedgerRejectedException(
+        fakeLedgerFundsPort.willFailPost(new LedgerRejectedException(
                 new TransferSagaStep.Rejection("NOT_FOUND", "no matching reservation"), null));
         Transfer transfer = clearedTransfer();
-        fakeLedgerPort.beforePostAnswer(() -> jdbcTemplate.update(
+        fakeLedgerFundsPort.beforePostAnswer(() -> jdbcTemplate.update(
                 "update transfers set status = 'FAILED', failure_reason = 'POST_REJECTED' where id = ?",
                 transfer.getId()));
 
         sagaService.postCleared(transfer.getId());
 
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN OK");
-        assertThat(fakeLedgerPort.releaseCalls()).isEmpty();
+        assertThat(fakeLedgerFundsPort.releaseCalls()).isEmpty();
         assertThat(output.getAll()).doesNotContain("transfer failed, post refused by the ledger");
     }
 
@@ -649,7 +649,7 @@ class SagaServiceTest {
 
     @Test
     void ledgerUnavailableLeavesTheTransferInitiatedForTheReprisePoller() {
-        fakeLedgerPort.willFailReserve(new LedgerUnavailableException(new RuntimeException("deadline exceeded")));
+        fakeLedgerFundsPort.willFailReserve(new LedgerUnavailableException(new RuntimeException("deadline exceeded")));
 
         Transfer transfer = initiate(UUID.randomUUID());
 
@@ -661,7 +661,7 @@ class SagaServiceTest {
 
     /** Reserved, then the deadline of its screening wait moved {@code offsetSeconds} from now. */
     private Transfer screeningTransferWithDeadline(UUID reservationId, long offsetSeconds) {
-        fakeLedgerPort.willReserve(
+        fakeLedgerFundsPort.willReserve(
                 new TransferReservationResult.Ok(reservationId, Instant.now().plusSeconds(300)));
         Transfer transfer = initiate(UUID.randomUUID());
         sagaService.advance(transfer.getId());
@@ -703,10 +703,10 @@ class SagaServiceTest {
         assertThat(eventTypesFor(transfer.getId()))
                 .containsExactly("TransferInitiated", "FundsReserved", "TransferFailed");
         assertThat(failedEventReasonFor(transfer.getId())).isEqualTo("SCREENING_TIMEOUT");
-        assertThat(fakeLedgerPort.releaseCalls()).containsExactly(reservationId);
+        assertThat(fakeLedgerFundsPort.releaseCalls()).containsExactly(reservationId);
         assertThat(stepsFor(transfer.getId()))
                 .containsExactly("RESERVE OK", "SCREEN RETRY", "RELEASE RETRY", "RELEASE COMPENSATED");
-        assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
     }
 
     @Test
@@ -725,7 +725,7 @@ class SagaServiceTest {
         assertThat(eventTypesFor(transfer.getId()))
                 .containsExactly("TransferInitiated", "FundsReserved", "TransferBlocked", "TransferFailed");
         assertThat(failedEventReasonFor(transfer.getId())).isEqualTo("VERIFICATION_EXPIRED");
-        assertThat(fakeLedgerPort.releaseCalls()).containsExactly(reservationId);
+        assertThat(fakeLedgerFundsPort.releaseCalls()).containsExactly(reservationId);
         assertThat(stepsFor(transfer.getId()))
                 .containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY", "RELEASE RETRY", "RELEASE COMPENSATED");
     }
@@ -746,7 +746,7 @@ class SagaServiceTest {
         assertThat(stepsFor(blocked.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY");
         assertThat(eventTypesFor(screening.getId())).doesNotContain("TransferFailed");
         assertThat(eventTypesFor(blocked.getId())).doesNotContain("TransferFailed");
-        assertThat(fakeLedgerPort.releaseCalls()).isEmpty();
+        assertThat(fakeLedgerFundsPort.releaseCalls()).isEmpty();
     }
 
     @ParameterizedTest(name = "{0}")
@@ -767,7 +767,7 @@ class SagaServiceTest {
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.SCREENING);
         assertThat(reload(transfer).getFraudScore()).isNull();
         assertThat(processedEventCount(eventId)).isEqualTo(1);
-        assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
 
         sagaService.sweepOverdueTransfers();
 
@@ -796,7 +796,7 @@ class SagaServiceTest {
         assertThat(after.getFailureReason()).isEqualTo(TransferFailureReason.SCREENING_TIMEOUT);
         assertThat(after.getFraudScore()).isNull();
         assertThat(processedEventCount(eventId)).isEqualTo(1);
-        assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
         assertThat(stepsFor(transfer.getId()))
                 .containsExactly("RESERVE OK", "SCREEN RETRY", "RELEASE RETRY", "RELEASE COMPENSATED");
         assertThat(eventTypesFor(transfer.getId())).containsOnlyOnce("TransferFailed");
@@ -806,17 +806,17 @@ class SagaServiceTest {
     void sweepStopsAtTheFirstUnavailableLedgerCallAndTheNextSweepEndsTheRest() {
         Transfer first = screeningTransferWithDeadline(UUID.randomUUID(), -2);
         Transfer second = screeningTransferWithDeadline(UUID.randomUUID(), -1);
-        fakeLedgerPort.willFailRelease(new LedgerUnavailableException(new RuntimeException("deadline exceeded")));
+        fakeLedgerFundsPort.willFailRelease(new LedgerUnavailableException(new RuntimeException("deadline exceeded")));
 
         int ended = sagaService.sweepOverdueTransfers();
 
         assertThat(ended).isEqualTo(1);
-        assertThat(fakeLedgerPort.releaseCalls()).hasSize(1);
+        assertThat(fakeLedgerFundsPort.releaseCalls()).hasSize(1);
         assertThat(reload(first).getStatus()).isEqualTo(TransferStatus.FAILED);
         assertThat(stepsFor(first.getId())).last().isEqualTo("RELEASE RETRY");
         assertThat(reload(second).getStatus()).isEqualTo(TransferStatus.SCREENING);
 
-        fakeLedgerPort.reset(); // ledger back
+        fakeLedgerFundsPort.reset(); // ledger back
         int endedNext = sagaService.sweepOverdueTransfers();
 
         assertThat(endedNext).isEqualTo(1);
@@ -826,7 +826,7 @@ class SagaServiceTest {
 
     @Test
     void releaseRefusedAfterATimeoutEndsTheReleaseStepWithTheLedgersAnswer() {
-        fakeLedgerPort.willFailRelease(
+        fakeLedgerFundsPort.willFailRelease(
                 new LedgerRejectedException(new TransferSagaStep.Rejection("NOT_FOUND", "reservation expired"), null));
         Transfer transfer = screeningTransferWithDeadline(UUID.randomUUID(), -1);
 
@@ -893,7 +893,7 @@ class SagaServiceTest {
             }
             case "SCREENING" -> screeningTransferWithDeadline(UUID.randomUUID(), 3600);
             case "FAILED_INSUFFICIENT_FUNDS" -> {
-                fakeLedgerPort.willReserve(new TransferReservationResult.InsufficientFunds());
+                fakeLedgerFundsPort.willReserve(new TransferReservationResult.InsufficientFunds());
                 Transfer transfer = initiate(UUID.randomUUID());
                 sagaService.advance(transfer.getId());
                 yield transfer;
@@ -912,7 +912,7 @@ class SagaServiceTest {
         Transfer confirmed = sagaService.confirmTransfer(transfer.getId(), transfer.getSenderId(), VERIFICATION_CODE);
 
         assertThat(confirmed.getStatus()).isEqualTo(TransferStatus.CLEARED);
-        assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
         assertThat(stepsFor(transfer.getId()))
                 .containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY", "CONFIRM OK");
 
@@ -921,8 +921,8 @@ class SagaServiceTest {
         Transfer posted = reload(transfer);
         assertThat(posted.getStatus()).isEqualTo(TransferStatus.POSTED);
         assertThat(posted.getReservationId()).isEqualTo(reservationId);
-        assertThat(fakeLedgerPort.postTransferCallCount()).isEqualTo(1);
-        assertThat(fakeLedgerPort.releaseCalls()).isEmpty();
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isEqualTo(1);
+        assertThat(fakeLedgerFundsPort.releaseCalls()).isEmpty();
         assertThat(stepsFor(transfer.getId()))
                 .containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY", "CONFIRM OK", "POST OK");
         assertThat(eventTypesFor(transfer.getId()))
@@ -935,7 +935,7 @@ class SagaServiceTest {
 
         sagaService.confirmTransfer(transfer.getId(), transfer.getSenderId(), VERIFICATION_CODE);
 
-        assertThat(sagaSteps.listStepsOfTransfer(transfer.getId()))
+        assertThat(transferSagaStepStore.listStepsOfTransfer(transfer.getId()))
                 .filteredOn(TransferSagaStep.Confirm.Confirmed.class::isInstance)
                 .singleElement()
                 .isInstanceOf(TransferSagaStep.Confirm.Confirmed.class);
@@ -964,8 +964,8 @@ class SagaServiceTest {
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.BLOCKED);
         assertThat(confirmationDeadline(transfer.getId())).isEqualTo(deadline);
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY");
-        assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
-        assertThat(fakeLedgerPort.releaseCalls()).isEmpty();
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.releaseCalls()).isEmpty();
     }
 
     @Test
@@ -1007,7 +1007,7 @@ class SagaServiceTest {
                 .isInstanceOf(ConfirmationExpiredException.class)
                 .hasMessage("the confirmation window of transfer " + transfer.getId() + " has closed");
 
-        assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
     }
 
     @ParameterizedTest(name = "{0}")
@@ -1017,7 +1017,7 @@ class SagaServiceTest {
     void confirmingATransferNotWaitingForTheSenderIsRefused(String state) {
         Transfer transfer = transferInState(state);
         TransferStatus before = reload(transfer).getStatus();
-        int postsBefore = fakeLedgerPort.postTransferCallCount();
+        int postsBefore = fakeLedgerFundsPort.postTransferCallCount();
 
         assertThatThrownBy(
                         () -> sagaService.confirmTransfer(transfer.getId(), transfer.getSenderId(), VERIFICATION_CODE))
@@ -1025,7 +1025,7 @@ class SagaServiceTest {
                 .hasMessage("transfer " + transfer.getId() + " is not BLOCKED");
 
         assertThat(reload(transfer).getStatus()).isEqualTo(before);
-        assertThat(fakeLedgerPort.postTransferCallCount()).isEqualTo(postsBefore);
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isEqualTo(postsBefore);
     }
 
     @Test
@@ -1150,7 +1150,7 @@ class SagaServiceTest {
                 .isInstanceOf(TransferNotBlockedException.class);
         sagaService.postCleared(transfer.getId());
 
-        assertThat(fakeLedgerPort.postTransferCallCount()).isEqualTo(1);
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isEqualTo(1);
     }
 
     @TestConfiguration
@@ -1158,8 +1158,8 @@ class SagaServiceTest {
         // @Primary over the real gRPC adapter.
         @Bean
         @Primary
-        FakeLedgerPort fakeLedgerPort() {
-            return new FakeLedgerPort();
+        FakeLedgerFundsPort fakeLedgerFundsPort() {
+            return new FakeLedgerFundsPort();
         }
     }
 }

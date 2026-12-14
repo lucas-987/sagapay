@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.scheduler;
 
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -27,7 +27,7 @@ class SagaDeadlineSweeperScheduleTest {
     private JdbcTemplate jdbcTemplate;
 
     @MockitoBean
-    private LedgerPort ledger;
+    private LedgerFundsPort ledgerFunds;
 
     @Test
     void theSchedulerEndsAnOverdueTransferAtTheConfiguredInterval() {

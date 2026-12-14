@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.common.domain.Money;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 
 import java.time.Instant;
@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-class FakeLedgerPort implements LedgerPort {
+class FakeLedgerFundsPort implements LedgerFundsPort {
 
     private TransferReservationResult reservationResult =
             new TransferReservationResult.Ok(UUID.randomUUID(), Instant.now().plusSeconds(300));

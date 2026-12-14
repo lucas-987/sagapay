@@ -173,7 +173,7 @@ class LedgerGrpcClientAdapterTest {
                         UUID.randomUUID().toString(), bobAccountId, tomaszAccountId, Money.newInstance("1.00", "EUR")))
                 .isInstanceOfSatisfying(
                         LedgerRejectedException.class,
-                        e -> assertThat(e.rejection().ledgerStatus()).isEqualTo("NOT_FOUND"));
+                        e -> assertThat(e.getRejection().ledgerStatus()).isEqualTo("NOT_FOUND"));
     }
 
     @Test
@@ -228,7 +228,7 @@ class LedgerGrpcClientAdapterTest {
             assertThatThrownBy(
                             () -> refusing.releaseReservation(UUID.randomUUID().toString(), UUID.randomUUID()))
                     .isInstanceOfSatisfying(LedgerRejectedException.class, e -> {
-                        assertThat(e.rejection()).isEqualTo(new TransferSagaStep.Rejection(code.name(), "refused"));
+                        assertThat(e.getRejection()).isEqualTo(new TransferSagaStep.Rejection(code.name(), "refused"));
                     });
         } finally {
             inProcess.shutdownNow();

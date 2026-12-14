@@ -1,13 +1,13 @@
 package dev.treyer.sagapay.orchestrator.application.service;
 
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
-import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.SagaMetricsPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
@@ -36,17 +36,17 @@ class SagaServiceOverdueSweepTest {
     private final TransferInitiationPort transferInitiation = mock(TransferInitiationPort.class);
     private final TransferLookupPort transferLookup = mock(TransferLookupPort.class);
     private final TransferBacklogPort transferBacklog = mock(TransferBacklogPort.class);
-    private final LedgerPort ledger = mock(LedgerPort.class);
+    private final LedgerFundsPort ledgerFunds = mock(LedgerFundsPort.class);
     private final SagaTransitionWriter writer = mock(SagaTransitionWriter.class);
     private final SagaService service = new SagaService(
             transferInitiation,
             transferLookup,
             transferBacklog,
-            mock(SagaStepPort.class),
-            mock(OutboxPort.class),
-            ledger,
+            mock(TransferSagaStepStorePort.class),
+            mock(TransferEventPublishingPort.class),
+            ledgerFunds,
             writer,
-            mock(SagaMetricsPort.class),
+            mock(TransferMetricsPort.class),
             Clock.systemUTC(),
             new SagaSettings(5000, 10000, 120000, 5000, 100, 100),
             "code");
@@ -86,7 +86,7 @@ class SagaServiceOverdueSweepTest {
         int ended = service.sweepOverdueTransfers();
 
         assertThat(ended).isZero();
-        verify(ledger, never()).releaseReservation(any(), any());
+        verify(ledgerFunds, never()).releaseReservation(any(), any());
     }
 
     @Test
@@ -104,8 +104,8 @@ class SagaServiceOverdueSweepTest {
         int ended = service.sweepOverdueTransfers();
 
         assertThat(ended).isEqualTo(1);
-        verify(ledger).releaseReservation(healthy.getId().toString(), healthy.getReservationId());
-        verify(ledger, never()).releaseReservation(broken.getId().toString(), broken.getReservationId());
+        verify(ledgerFunds).releaseReservation(healthy.getId().toString(), healthy.getReservationId());
+        verify(ledgerFunds, never()).releaseReservation(broken.getId().toString(), broken.getReservationId());
     }
 
     @Test
@@ -137,7 +137,7 @@ class SagaServiceOverdueSweepTest {
                 .thenReturn(true);
         doThrow(new LedgerUnavailableException(new RuntimeException("down")))
                 .doNothing()
-                .when(ledger)
+                .when(ledgerFunds)
                 .releaseReservation(screening.getId().toString(), screening.getReservationId());
 
         int firstSweep = service.sweepOverdueTransfers();
@@ -151,7 +151,7 @@ class SagaServiceOverdueSweepTest {
         verify(writer)
                 .tryApplyTimedOut(
                         blocked.getId(), blocked, TransferStatus.BLOCKED, TransferFailureReason.VERIFICATION_EXPIRED);
-        verify(ledger).releaseReservation(blocked.getId().toString(), blocked.getReservationId());
+        verify(ledgerFunds).releaseReservation(blocked.getId().toString(), blocked.getReservationId());
     }
 
     @Test
@@ -166,13 +166,13 @@ class SagaServiceOverdueSweepTest {
                         healthy.getId(), healthy, TransferStatus.SCREENING, TransferFailureReason.SCREENING_TIMEOUT))
                 .thenReturn(true);
         doThrow(new IllegalStateException("unexpected"))
-                .when(ledger)
+                .when(ledgerFunds)
                 .releaseReservation(broken.getId().toString(), broken.getReservationId());
 
         int ended = service.sweepOverdueTransfers();
 
         assertThat(ended).isEqualTo(2);
-        verify(ledger).releaseReservation(healthy.getId().toString(), healthy.getReservationId());
+        verify(ledgerFunds).releaseReservation(healthy.getId().toString(), healthy.getReservationId());
         verify(writer).recordReleased(healthy.getId());
         verify(writer, never()).recordReleased(broken.getId());
     }

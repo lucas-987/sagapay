@@ -12,16 +12,16 @@ import dev.treyer.sagapay.orchestrator.application.port.in.SweepOverdueTransfers
 import dev.treyer.sagapay.orchestrator.application.port.in.SweepReprisePendingTransfersUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferPageSizeOutOfBoundsException;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
-import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
-import dev.treyer.sagapay.orchestrator.application.port.out.SagaMetricsPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
@@ -78,11 +78,11 @@ public class SagaService
     private final TransferInitiationPort transferInitiation;
     private final TransferLookupPort transferLookup;
     private final TransferBacklogPort transferBacklog;
-    private final SagaStepPort sagaSteps;
-    private final OutboxPort outbox;
-    private final LedgerPort ledger;
+    private final TransferSagaStepStorePort transferSagaStepStore;
+    private final TransferEventPublishingPort transferEventPublishing;
+    private final LedgerFundsPort ledgerFunds;
     private final SagaTransitionWriter writer;
-    private final SagaMetricsPort sagaMetrics;
+    private final TransferMetricsPort transferMetrics;
     private final Clock clock;
     private final long repriseGracePeriodMs;
     private final int overdueBatchSize;
@@ -93,11 +93,11 @@ public class SagaService
             TransferInitiationPort transferInitiation,
             TransferLookupPort transferLookup,
             TransferBacklogPort transferBacklog,
-            SagaStepPort sagaSteps,
-            OutboxPort outbox,
-            LedgerPort ledger,
+            TransferSagaStepStorePort transferSagaStepStore,
+            TransferEventPublishingPort transferEventPublishing,
+            LedgerFundsPort ledgerFunds,
             SagaTransitionWriter writer,
-            SagaMetricsPort sagaMetrics,
+            TransferMetricsPort transferMetrics,
             Clock clock,
             SagaSettings settings,
             @Value("${sagapay.fraud.verification-code}") String verificationCode) {
@@ -107,11 +107,11 @@ public class SagaService
         this.transferInitiation = transferInitiation;
         this.transferLookup = transferLookup;
         this.transferBacklog = transferBacklog;
-        this.sagaSteps = sagaSteps;
-        this.outbox = outbox;
-        this.ledger = ledger;
+        this.transferSagaStepStore = transferSagaStepStore;
+        this.transferEventPublishing = transferEventPublishing;
+        this.ledgerFunds = ledgerFunds;
         this.writer = writer;
-        this.sagaMetrics = sagaMetrics;
+        this.transferMetrics = transferMetrics;
         this.clock = clock;
         this.repriseGracePeriodMs = settings.repriseGracePeriodMs();
         this.overdueBatchSize = settings.overdueBatchSize();
@@ -156,7 +156,7 @@ public class SagaService
         }
 
         if (initiated) {
-            outbox.save(new OutgoingTransferEvent.TransferInitiated(transfer, clock.instant()));
+            transferEventPublishing.enqueue(new OutgoingTransferEvent.TransferInitiated(transfer, clock.instant()));
             log.info("transfer initiated", kv("transfer.id", transfer.getId()));
         }
         return new Result(transfer, initiated);
@@ -181,7 +181,7 @@ public class SagaService
 
         TransferReservationResult result;
         try {
-            result = ledger.reserveFunds(
+            result = ledgerFunds.reserveFunds(
                     transferId.toString(),
                     transfer.getSenderAccountId(),
                     transfer.getRecipientAccountId(),
@@ -192,11 +192,11 @@ public class SagaService
                     transfer,
                     TransferStatus.INITIATED,
                     TransferFailureReason.RESERVE_REJECTED,
-                    e.rejection())) {
+                    e.getRejection())) {
                 log.warn(
                         "transfer failed, reservation refused by the ledger",
                         kv("transfer.id", transferId),
-                        kv("ledger.status", e.rejection().ledgerStatus()),
+                        kv("ledger.status", e.getRejection().ledgerStatus()),
                         e);
             }
             return;
@@ -244,7 +244,7 @@ public class SagaService
             case BLOCKED -> log.info("transfer blocked on fraud flag", kv("transfer.id", transferId));
             case BLOCKED_SHORTENED -> {
                 log.warn("confirmation window shortened to fit the reservation", kv("transfer.id", transferId));
-                sagaMetrics.confirmationWindowShortened();
+                transferMetrics.markConfirmationWindowShortened();
             }
             case EXPIRED -> {
                 log.warn(
@@ -284,7 +284,7 @@ public class SagaService
         }
 
         try {
-            ledger.postTransfer(
+            ledgerFunds.postTransfer(
                     transferId.toString(),
                     transfer.getSenderAccountId(),
                     transfer.getRecipientAccountId(),
@@ -293,11 +293,15 @@ public class SagaService
             // Typically an expired reservation: the ledger will never post it, and
             // a refused postTransfer moved no money, so FAILED is the outcome.
             if (writer.tryApplyPostingRejected(
-                    transferId, transfer, TransferStatus.CLEARED, TransferFailureReason.POST_REJECTED, e.rejection())) {
+                    transferId,
+                    transfer,
+                    TransferStatus.CLEARED,
+                    TransferFailureReason.POST_REJECTED,
+                    e.getRejection())) {
                 log.warn(
                         "transfer failed, post refused by the ledger",
                         kv("transfer.id", transferId),
-                        kv("ledger.status", e.rejection().ledgerStatus()),
+                        kv("ledger.status", e.getRejection().ledgerStatus()),
                         e);
                 releaseReservation(transfer);
             }
@@ -391,14 +395,14 @@ public class SagaService
     private void releaseReservation(Transfer transfer) {
         UUID transferId = transfer.getId();
         try {
-            ledger.releaseReservation(transferId.toString(), transfer.getReservationId());
+            ledgerFunds.releaseReservation(transferId.toString(), transfer.getReservationId());
         } catch (LedgerRejectedException e) {
-            writer.recordReleaseRefused(transferId, e.rejection());
+            writer.recordReleaseRefused(transferId, e.getRejection());
             // Not retried: the money stays held until the reservation expires.
             log.error(
                     "reservation release refused by the ledger",
                     kv("transfer.id", transferId),
-                    kv("ledger.status", e.rejection().ledgerStatus()),
+                    kv("ledger.status", e.getRejection().ledgerStatus()),
                     e);
             return;
         }
@@ -432,7 +436,7 @@ public class SagaService
                 .find(transferId)
                 .filter(found -> userId.equals(found.getSenderId()) || userId.equals(found.getRecipientId()))
                 .orElseThrow(() -> new TransferNotFoundException(transferId));
-        List<TransferSagaStep> steps = sagaSteps.listStepsOfTransfer(transferId);
+        List<TransferSagaStep> steps = transferSagaStepStore.listStepsOfTransfer(transferId);
         return new TransferWithSteps(
                 transfer,
                 SenderOnlyDetails.isVisibleTo(transfer.getSenderId(), userId) ? steps : List.of(),
@@ -488,7 +492,7 @@ public class SagaService
         if (transfer.getStatus() != TransferStatus.BLOCKED) {
             return false;
         }
-        return openConfirmation(transfer, sagaSteps.listStepsOfTransfer(transfer.getId()))
+        return openConfirmation(transfer, transferSagaStepStore.listStepsOfTransfer(transfer.getId()))
                 .isPastDeadline(clock.instant());
     }
 

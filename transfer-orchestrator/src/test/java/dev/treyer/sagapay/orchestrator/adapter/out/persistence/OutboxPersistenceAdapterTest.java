@@ -38,7 +38,7 @@ class OutboxPersistenceAdapterTest {
     @Test
     @DisplayName("An event is saved as the outbox row built from it")
     void anEventIsSavedAsTheRowBuiltFromIt() {
-        adapter.save(new OutgoingTransferEvent.FundsReserved(TRANSFER, AT));
+        adapter.enqueue(new OutgoingTransferEvent.FundsReserved(TRANSFER, AT));
 
         ArgumentCaptor<OutboxRow> saved = ArgumentCaptor.forClass(OutboxRow.class);
         verify(repository).save(saved.capture());

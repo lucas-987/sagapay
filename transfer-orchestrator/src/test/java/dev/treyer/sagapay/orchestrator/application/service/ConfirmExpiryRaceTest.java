@@ -3,7 +3,7 @@ package dev.treyer.sagapay.orchestrator.application.service;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
@@ -66,7 +66,7 @@ class ConfirmExpiryRaceTest {
     private TransferRepository transferRepository;
 
     @Autowired
-    private RecordingLedgerPort ledger;
+    private RecordingLedgerFundsPort ledger;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -327,7 +327,7 @@ class ConfirmExpiryRaceTest {
     }
 
     /** Thread-safe, unlike the shared fake: both racing threads call it. */
-    static class RecordingLedgerPort implements LedgerPort {
+    static class RecordingLedgerFundsPort implements LedgerFundsPort {
 
         private final Queue<String> calls = new ConcurrentLinkedQueue<>();
         private volatile UUID nextReservationId;
@@ -362,8 +362,8 @@ class ConfirmExpiryRaceTest {
     static class RecordingLedgerConfig {
         @Bean
         @Primary
-        RecordingLedgerPort recordingLedgerPort() {
-            return new RecordingLedgerPort();
+        RecordingLedgerFundsPort recordingLedgerPort() {
+            return new RecordingLedgerFundsPort();
         }
     }
 }

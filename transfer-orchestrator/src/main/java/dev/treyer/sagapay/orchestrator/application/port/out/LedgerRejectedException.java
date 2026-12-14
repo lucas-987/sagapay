@@ -16,7 +16,7 @@ public class LedgerRejectedException extends RuntimeException {
     }
 
     /** What the ledger answered, as the saga step that records the refusal keeps it. */
-    public TransferSagaStep.Rejection rejection() {
+    public TransferSagaStep.Rejection getRejection() {
         return rejection;
     }
 }

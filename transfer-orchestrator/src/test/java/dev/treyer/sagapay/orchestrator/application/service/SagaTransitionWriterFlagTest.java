@@ -1,10 +1,10 @@
 package dev.treyer.sagapay.orchestrator.application.service;
 
-import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
-import dev.treyer.sagapay.orchestrator.application.port.out.ProcessedEventPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.ScreeningResultClaimPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferTransitionPort;
 import dev.treyer.sagapay.orchestrator.application.service.SagaTransitionWriter.FlagOutcome;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
@@ -45,15 +45,15 @@ class SagaTransitionWriterFlagTest {
 
     private final TransferLookupPort transferLookup = mock(TransferLookupPort.class);
     private final TransferTransitionPort transferTransitions = mock(TransferTransitionPort.class);
-    private final SagaStepPort sagaSteps = mock(SagaStepPort.class);
-    private final OutboxPort outbox = mock(OutboxPort.class);
-    private final ProcessedEventPort processedEvents = mock(ProcessedEventPort.class);
+    private final TransferSagaStepStorePort transferSagaStepStore = mock(TransferSagaStepStorePort.class);
+    private final TransferEventPublishingPort transferEventPublishing = mock(TransferEventPublishingPort.class);
+    private final ScreeningResultClaimPort screeningResultClaim = mock(ScreeningResultClaimPort.class);
     private final SagaTransitionWriter writer = new SagaTransitionWriter(
             transferLookup,
             transferTransitions,
-            sagaSteps,
-            outbox,
-            processedEvents,
+            transferSagaStepStore,
+            transferEventPublishing,
+            screeningResultClaim,
             Clock.fixed(NOW, ZoneOffset.UTC),
             new SagaSettings(5000, 10000, WINDOW_MS, MARGIN_MS, 100, 100));
 
@@ -63,7 +63,7 @@ class SagaTransitionWriterFlagTest {
 
     @BeforeEach
     void setUp() {
-        when(processedEvents.tryMarkProcessed(flagged.eventId(), "orchestrator-fraud"))
+        when(screeningResultClaim.tryMarkProcessed(flagged.eventId(), "orchestrator-fraud"))
                 .thenReturn(true);
         when(transferTransitions.tryApplyFlagged(transferId, SCORE, REASONS, NOW))
                 .thenReturn(true);
@@ -89,7 +89,7 @@ class SagaTransitionWriterFlagTest {
 
     private List<TransferSagaStep> savedSteps(int count) {
         ArgumentCaptor<TransferSagaStep> saved = ArgumentCaptor.forClass(TransferSagaStep.class);
-        verify(sagaSteps, times(count)).save(saved.capture());
+        verify(transferSagaStepStore, times(count)).save(saved.capture());
         return saved.getAllValues();
     }
 
@@ -141,9 +141,9 @@ class SagaTransitionWriterFlagTest {
         return new SagaTransitionWriter(
                 transferLookup,
                 transferTransitions,
-                sagaSteps,
-                outbox,
-                processedEvents,
+                transferSagaStepStore,
+                transferEventPublishing,
+                screeningResultClaim,
                 Clock.fixed(now, ZoneOffset.UTC),
                 new SagaSettings(5000, 10000, WINDOW_MS, MARGIN_MS, 100, 100));
     }
@@ -151,7 +151,7 @@ class SagaTransitionWriterFlagTest {
     private Instant savedBlockedDeadline() {
         ArgumentCaptor<OutgoingTransferEvent.TransferBlocked> saved =
                 ArgumentCaptor.forClass(OutgoingTransferEvent.TransferBlocked.class);
-        verify(outbox).save(saved.capture());
+        verify(transferEventPublishing).enqueue(saved.capture());
         return saved.getValue().confirmationDeadline();
     }
 
@@ -205,8 +205,8 @@ class SagaTransitionWriterFlagTest {
 
         verify(transferTransitions, never()).tryApplyFlagged(any(), any(), any(), any());
         verify(transferTransitions).markReleasePending(transferId);
-        verify(outbox)
-                .save(new OutgoingTransferEvent.TransferFailed(
+        verify(transferEventPublishing)
+                .enqueue(new OutgoingTransferEvent.TransferFailed(
                         transferLookup.find(transferId).orElseThrow(),
                         NOW,
                         TransferFailureReason.VERIFICATION_EXPIRED));
@@ -225,7 +225,7 @@ class SagaTransitionWriterFlagTest {
         assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
 
         verify(transferTransitions, never()).tryApplyFlagged(any(), any(), any(), any());
-        verify(sagaSteps, never()).save(any());
+        verify(transferSagaStepStore, never()).save(any());
     }
 
     @Test
@@ -234,7 +234,7 @@ class SagaTransitionWriterFlagTest {
 
         assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
 
-        verify(sagaSteps, never()).save(any());
+        verify(transferSagaStepStore, never()).save(any());
     }
 
     @Test
@@ -245,7 +245,7 @@ class SagaTransitionWriterFlagTest {
 
         assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
 
-        verify(sagaSteps, never()).save(any());
+        verify(transferSagaStepStore, never()).save(any());
     }
 
     @Test
@@ -256,7 +256,7 @@ class SagaTransitionWriterFlagTest {
 
         assertThat(writer.tryApplyFlagged(flagged)).isEqualTo(FlagOutcome.SKIPPED);
 
-        verify(sagaSteps, never()).save(any());
-        verify(outbox, never()).save(any());
+        verify(transferSagaStepStore, never()).save(any());
+        verify(transferEventPublishing, never()).enqueue(any());
     }
 }

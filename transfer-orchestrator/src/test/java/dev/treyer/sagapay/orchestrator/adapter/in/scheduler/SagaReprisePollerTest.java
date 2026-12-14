@@ -3,7 +3,7 @@ package dev.treyer.sagapay.orchestrator.adapter.in.scheduler;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
@@ -50,14 +50,14 @@ class SagaReprisePollerTest {
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
-    private FakeLedgerPort fakeLedgerPort;
+    private FakeLedgerFundsPort fakeLedgerFundsPort;
 
     /** With no grace period, every sweep sees every leftover row. */
     @BeforeEach
     void cleanSlate() {
         jdbcTemplate.update("delete from saga_steps");
         jdbcTemplate.update("delete from transfers");
-        fakeLedgerPort.reset();
+        fakeLedgerFundsPort.reset();
     }
 
     private UUID forceTransferInto(TransferStatus status) {
@@ -133,8 +133,8 @@ class SagaReprisePollerTest {
 
         assertThat(reload(cleared).getStatus()).isEqualTo(TransferStatus.POSTED);
         assertThat(reload(screening).getStatus()).isEqualTo(TransferStatus.SCREENING);
-        assertThat(fakeLedgerPort.postedTransferIds()).containsExactly(cleared.toString());
-        assertThat(fakeLedgerPort.reserveFundsCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.postedTransferIds()).containsExactly(cleared.toString());
+        assertThat(fakeLedgerFundsPort.reserveFundsCallCount()).isZero();
     }
 
     /** The eager call runs on a background task after the 202, so a crash can
@@ -146,15 +146,15 @@ class SagaReprisePollerTest {
         reprisePoller.sweep();
 
         assertThat(reload(transferId).getStatus()).isEqualTo(TransferStatus.SCREENING);
-        assertThat(fakeLedgerPort.reserveFundsCallCount()).isEqualTo(1);
-        assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.reserveFundsCallCount()).isEqualTo(1);
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
     }
 
     /** For instance an expired reservation: retrying can never succeed. */
     @Test
     void pollerFailsAClearedTransferTheLedgerRefusesToPost() {
         UUID transferId = forceTransferInto(TransferStatus.CLEARED);
-        fakeLedgerPort.willFailPost(new LedgerRejectedException(
+        fakeLedgerFundsPort.willFailPost(new LedgerRejectedException(
                 new TransferSagaStep.Rejection("NOT_FOUND", "no matching reservation"), null));
 
         reprisePoller.sweep();
@@ -163,7 +163,7 @@ class SagaReprisePollerTest {
         assertThat(reload(transferId).getFailureReason()).isEqualTo(TransferFailureReason.POST_REJECTED);
 
         reprisePoller.sweep();
-        assertThat(fakeLedgerPort.postTransferCallCount()).isEqualTo(1);
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isEqualTo(1);
     }
 
     @Test
@@ -171,17 +171,17 @@ class SagaReprisePollerTest {
         UUID first = forceTransferInto(TransferStatus.INITIATED);
         UUID second = forceTransferInto(TransferStatus.INITIATED);
         UUID cleared = forceTransferInto(TransferStatus.CLEARED);
-        fakeLedgerPort.willFailReserve(new LedgerUnavailableException(new RuntimeException("deadline exceeded")));
+        fakeLedgerFundsPort.willFailReserve(new LedgerUnavailableException(new RuntimeException("deadline exceeded")));
 
         reprisePoller.sweep();
 
-        assertThat(fakeLedgerPort.reserveFundsCallCount()).isEqualTo(1);
-        assertThat(fakeLedgerPort.postTransferCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.reserveFundsCallCount()).isEqualTo(1);
+        assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
         assertThat(reload(first).getStatus()).isEqualTo(TransferStatus.INITIATED);
         assertThat(reload(second).getStatus()).isEqualTo(TransferStatus.INITIATED);
         assertThat(reload(cleared).getStatus()).isEqualTo(TransferStatus.CLEARED);
 
-        fakeLedgerPort.reset(); // ledger back
+        fakeLedgerFundsPort.reset(); // ledger back
 
         reprisePoller.sweep();
 
@@ -196,23 +196,23 @@ class SagaReprisePollerTest {
 
         reprisePoller.sweep();
 
-        assertThat(fakeLedgerPort.releaseCallCount()).isEqualTo(1);
+        assertThat(fakeLedgerFundsPort.releaseCallCount()).isEqualTo(1);
         assertThat(releaseOutcomes(transferId)).containsExactly("RETRY", "COMPENSATED");
 
         reprisePoller.sweep();
-        assertThat(fakeLedgerPort.releaseCallCount()).isEqualTo(1);
+        assertThat(fakeLedgerFundsPort.releaseCallCount()).isEqualTo(1);
     }
 
     @Test
     void pollerKeepsRetryingTheReleaseWhileTheLedgerIsUnavailable() {
         UUID transferId = forceFailedTransferWithRelease("RETRY");
-        fakeLedgerPort.willFailRelease(new LedgerUnavailableException(new RuntimeException("deadline exceeded")));
+        fakeLedgerFundsPort.willFailRelease(new LedgerUnavailableException(new RuntimeException("deadline exceeded")));
 
         reprisePoller.sweep();
 
         assertThat(releaseOutcomes(transferId)).containsExactly("RETRY");
 
-        fakeLedgerPort.reset(); // ledger back
+        fakeLedgerFundsPort.reset(); // ledger back
         reprisePoller.sweep();
 
         assertThat(releaseOutcomes(transferId)).containsExactly("RETRY", "COMPENSATED");
@@ -221,13 +221,13 @@ class SagaReprisePollerTest {
     @Test
     void pollerDoesNotRetryAReleaseTheLedgerRefused() {
         UUID transferId = forceFailedTransferWithRelease("RETRY");
-        fakeLedgerPort.willFailRelease(
+        fakeLedgerFundsPort.willFailRelease(
                 new LedgerRejectedException(new TransferSagaStep.Rejection("INVALID_ARGUMENT", "bad id"), null));
 
         reprisePoller.sweep();
         reprisePoller.sweep();
 
-        assertThat(fakeLedgerPort.releaseCallCount()).isEqualTo(1);
+        assertThat(fakeLedgerFundsPort.releaseCallCount()).isEqualTo(1);
         assertThat(releaseOutcomes(transferId)).containsExactly("RETRY", "FAILED");
     }
 
@@ -238,30 +238,30 @@ class SagaReprisePollerTest {
 
         reprisePoller.sweep();
 
-        assertThat(fakeLedgerPort.releaseCallCount()).isZero();
+        assertThat(fakeLedgerFundsPort.releaseCallCount()).isZero();
     }
 
     @Test
     void pollerStopsReleasingAtTheFirstUnavailableLedgerCall() {
         forceFailedTransferWithRelease("RETRY");
         forceFailedTransferWithRelease("RETRY");
-        fakeLedgerPort.willFailRelease(new LedgerUnavailableException(new RuntimeException("deadline exceeded")));
+        fakeLedgerFundsPort.willFailRelease(new LedgerUnavailableException(new RuntimeException("deadline exceeded")));
 
         reprisePoller.sweep();
 
-        assertThat(fakeLedgerPort.releaseCallCount()).isEqualTo(1);
+        assertThat(fakeLedgerFundsPort.releaseCallCount()).isEqualTo(1);
     }
 
     @TestConfiguration
     static class FakeLedgerPortConfig {
         @Bean
         @Primary
-        FakeLedgerPort fakeLedgerPort() {
-            return new FakeLedgerPort();
+        FakeLedgerFundsPort fakeLedgerFundsPort() {
+            return new FakeLedgerFundsPort();
         }
     }
 
-    static class FakeLedgerPort implements LedgerPort {
+    static class FakeLedgerFundsPort implements LedgerFundsPort {
         private RuntimeException reserveFailure;
         private RuntimeException postFailure;
         private int reserveFundsCallCount = 0;

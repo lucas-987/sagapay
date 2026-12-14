@@ -7,7 +7,7 @@ import dev.treyer.sagapay.ledger.v1.PostTransferRequest;
 import dev.treyer.sagapay.ledger.v1.ReleaseReservationRequest;
 import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
 import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.config.LedgerProperties;
@@ -39,7 +39,7 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
  * problem: the ledger is not wrong about the request, the orchestrator has no accepted token yet.
  */
 @Component
-public class LedgerGrpcClientAdapter implements LedgerPort {
+public class LedgerGrpcClientAdapter implements LedgerFundsPort {
 
     /** Codes the ledger uses when the request itself is at fault. */
     private static final Set<Status.Code> REJECTION_CODES =

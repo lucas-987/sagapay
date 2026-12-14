@@ -5,7 +5,7 @@ import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 
 import java.util.UUID;
 
-public interface LedgerPort {
+public interface LedgerFundsPort {
 
     TransferReservationResult reserveFunds(String transferId, UUID fromAccountId, UUID toAccountId, Money amount);
 

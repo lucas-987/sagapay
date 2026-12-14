@@ -6,15 +6,15 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
-import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.SagaMetricsPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.application.service.SagaTransitionWriter.FlagOutcome;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
@@ -52,18 +52,18 @@ class SagaServiceSweepAndFlagTest {
 
     private final TransferLookupPort transferLookup = mock(TransferLookupPort.class);
     private final TransferBacklogPort transferBacklog = mock(TransferBacklogPort.class);
-    private final LedgerPort ledger = mock(LedgerPort.class);
+    private final LedgerFundsPort ledgerFunds = mock(LedgerFundsPort.class);
     private final SagaTransitionWriter writer = mock(SagaTransitionWriter.class);
-    private final SagaMetricsPort sagaMetrics = mock(SagaMetricsPort.class);
+    private final TransferMetricsPort transferMetrics = mock(TransferMetricsPort.class);
     private final SagaService service = new SagaService(
             mock(TransferInitiationPort.class),
             transferLookup,
             transferBacklog,
-            mock(SagaStepPort.class),
-            mock(OutboxPort.class),
-            ledger,
+            mock(TransferSagaStepStorePort.class),
+            mock(TransferEventPublishingPort.class),
+            ledgerFunds,
             writer,
-            sagaMetrics,
+            transferMetrics,
             Clock.systemUTC(),
             new SagaSettings(5000, 10000, 120000, 5000, 100, REPRISE_BATCH_SIZE),
             "code");
@@ -127,7 +127,7 @@ class SagaServiceSweepAndFlagTest {
         Transfer secondTransfer = cleared(second);
         stuckCleared(firstTransfer, secondTransfer);
         doThrow(new LedgerUnavailableException(new RuntimeException("down")))
-                .when(ledger)
+                .when(ledgerFunds)
                 .postTransfer(eq(second.toString()), any(), any(), any(Money.class));
 
         assertThat(service.sweepStuckTransfers()).isEqualTo(1);
@@ -160,7 +160,7 @@ class SagaServiceSweepAndFlagTest {
 
         service.applyFraudResult(result);
 
-        verify(sagaMetrics).confirmationWindowShortened();
+        verify(transferMetrics).markConfirmationWindowShortened();
     }
 
     @Test
@@ -170,7 +170,7 @@ class SagaServiceSweepAndFlagTest {
 
         service.applyFraudResult(result);
 
-        verify(sagaMetrics, never()).confirmationWindowShortened();
+        verify(transferMetrics, never()).markConfirmationWindowShortened();
     }
 
     @Test
@@ -186,7 +186,7 @@ class SagaServiceSweepAndFlagTest {
 
         service.applyFraudResult(result);
 
-        verify(ledger).releaseReservation(id.toString(), reservationId);
+        verify(ledgerFunds).releaseReservation(id.toString(), reservationId);
         verify(writer).recordReleased(id);
     }
 
@@ -199,7 +199,7 @@ class SagaServiceSweepAndFlagTest {
         ScreeningResult result = flagged(id);
         when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
         doThrow(new LedgerUnavailableException(new RuntimeException("down")))
-                .when(ledger)
+                .when(ledgerFunds)
                 .releaseReservation(any(), any());
 
         assertThatCode(() -> service.applyFraudResult(result)).doesNotThrowAnyException();
@@ -224,7 +224,7 @@ class SagaServiceSweepAndFlagTest {
         ScreeningResult result = flagged(id);
         when(writer.tryApplyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
         doThrow(new LedgerRejectedException(new TransferSagaStep.Rejection("NOT_FOUND", "no reservation"), null))
-                .when(ledger)
+                .when(ledgerFunds)
                 .releaseReservation(any(), any());
 
         service.applyFraudResult(result);
@@ -248,7 +248,7 @@ class SagaServiceSweepAndFlagTest {
         UUID id = UUID.randomUUID();
         cleared(id);
         doThrow(new LedgerRejectedException(new TransferSagaStep.Rejection("NOT_FOUND", "expired"), null))
-                .when(ledger)
+                .when(ledgerFunds)
                 .postTransfer(any(), any(), any(), any(Money.class));
         when(writer.tryApplyPostingRejected(eq(id), any(), any(), any(), any())).thenReturn(true);
 

@@ -14,7 +14,7 @@ import dev.treyer.sagapay.orchestrator.adapter.in.scheduler.SagaReprisePoller;
 import dev.treyer.sagapay.orchestrator.adapter.out.grpc.LedgerTokenProvider;
 import dev.treyer.sagapay.orchestrator.adapter.out.grpc.LedgerTokenUnavailableException;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
-import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
@@ -85,7 +85,7 @@ class LedgerCredentialFailureSagaTest {
     private TransferRepository transferRepository;
 
     @Autowired
-    private SagaStepPort sagaSteps;
+    private TransferSagaStepStorePort transferSagaStepStore;
 
     @Autowired
     private SagaTransitionWriter writer;
@@ -136,7 +136,7 @@ class LedgerCredentialFailureSagaTest {
     }
 
     private List<String> steps(Transfer transfer) {
-        return sagaSteps.listStepsOfTransfer(transfer.getId()).stream()
+        return transferSagaStepStore.listStepsOfTransfer(transfer.getId()).stream()
                 .map(step -> step.getName() + " " + step.getOutcome())
                 .toList();
     }

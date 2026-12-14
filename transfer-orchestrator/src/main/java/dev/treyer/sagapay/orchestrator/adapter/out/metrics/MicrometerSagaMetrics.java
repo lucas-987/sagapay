@@ -1,12 +1,12 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.metrics;
 
-import dev.treyer.sagapay.orchestrator.application.port.out.SagaMetricsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.stereotype.Component;
 
 @Component
-class MicrometerSagaMetrics implements SagaMetricsPort {
+class MicrometerSagaMetrics implements TransferMetricsPort {
 
     private final Counter confirmationWindowShortened;
 
@@ -15,7 +15,7 @@ class MicrometerSagaMetrics implements SagaMetricsPort {
     }
 
     @Override
-    public void confirmationWindowShortened() {
+    public void markConfirmationWindowShortened() {
         confirmationWindowShortened.increment();
     }
 }

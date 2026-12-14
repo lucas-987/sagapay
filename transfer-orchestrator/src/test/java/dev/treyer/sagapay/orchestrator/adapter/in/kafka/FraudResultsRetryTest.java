@@ -3,7 +3,7 @@ package dev.treyer.sagapay.orchestrator.adapter.in.kafka;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.service.SagaService;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
@@ -185,7 +185,7 @@ class FraudResultsRetryTest {
                 .isEqualTo("SCREENING");
     }
 
-    static class RecordingLedger implements LedgerPort {
+    static class RecordingLedger implements LedgerFundsPort {
         private final List<String> postedTransferIds = new CopyOnWriteArrayList<>();
 
         @Override

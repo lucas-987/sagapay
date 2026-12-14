@@ -1,9 +1,9 @@
 package dev.treyer.sagapay.orchestrator.application.service;
 
-import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.ProcessedEventPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.SagaStepPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.ScreeningResultClaimPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferTransitionPort;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
@@ -37,7 +37,7 @@ class SagaTransitionWriterConfigTest {
     @Test
     void theScreeningDeadlineFollowsTheConfiguredTimeout() {
         TransferTransitionPort transferTransitions = mock(TransferTransitionPort.class);
-        SagaStepPort sagaSteps = mock(SagaStepPort.class);
+        TransferSagaStepStorePort transferSagaStepStore = mock(TransferSagaStepStorePort.class);
         UUID transferId = UUID.randomUUID();
         UUID reservationId = UUID.randomUUID();
         when(transferTransitions.tryAdvanceInitiatedToScreening(transferId, reservationId, EXPIRES_AT))
@@ -57,9 +57,9 @@ class SagaTransitionWriterConfigTest {
         new ApplicationContextRunner()
                 .withBean(TransferLookupPort.class, () -> mock(TransferLookupPort.class))
                 .withBean(TransferTransitionPort.class, () -> transferTransitions)
-                .withBean(SagaStepPort.class, () -> sagaSteps)
-                .withBean(OutboxPort.class, () -> mock(OutboxPort.class))
-                .withBean(ProcessedEventPort.class, () -> mock(ProcessedEventPort.class))
+                .withBean(TransferSagaStepStorePort.class, () -> transferSagaStepStore)
+                .withBean(TransferEventPublishingPort.class, () -> mock(TransferEventPublishingPort.class))
+                .withBean(ScreeningResultClaimPort.class, () -> mock(ScreeningResultClaimPort.class))
                 .withBean(Clock.class, Clock::systemUTC)
                 .withBean(SagaSettings.class, () -> new SagaSettings(5000, 2500, 120000, 5000, 100, 100))
                 .withBean(SagaTransitionWriter.class)
@@ -70,7 +70,7 @@ class SagaTransitionWriterConfigTest {
                     Instant after = Instant.now();
 
                     ArgumentCaptor<TransferSagaStep> saved = ArgumentCaptor.forClass(TransferSagaStep.class);
-                    verify(sagaSteps, times(2)).save(saved.capture());
+                    verify(transferSagaStepStore, times(2)).save(saved.capture());
                     TransferSagaStep screen = saved.getAllValues().get(1);
                     assertThat(screen).isInstanceOf(TransferSagaStep.Screen.Opened.class);
                     assertThat(((TransferSagaStep.Screen.Opened) screen).deadline())
@@ -82,13 +82,14 @@ class SagaTransitionWriterConfigTest {
     void theConfirmationDeadlineFollowsTheConfiguredWindow() {
         TransferLookupPort transferLookup = mock(TransferLookupPort.class);
         TransferTransitionPort transferTransitions = mock(TransferTransitionPort.class);
-        SagaStepPort sagaSteps = mock(SagaStepPort.class);
-        ProcessedEventPort processedEvents = mock(ProcessedEventPort.class);
+        TransferSagaStepStorePort transferSagaStepStore = mock(TransferSagaStepStorePort.class);
+        ScreeningResultClaimPort screeningResultClaim = mock(ScreeningResultClaimPort.class);
         UUID transferId = UUID.randomUUID();
         UUID eventId = UUID.randomUUID();
         BigDecimal score = new BigDecimal("0.9000");
         List<String> reasons = List.of("VELOCITY");
-        when(processedEvents.tryMarkProcessed(eventId, "orchestrator-fraud")).thenReturn(true);
+        when(screeningResultClaim.tryMarkProcessed(eventId, "orchestrator-fraud"))
+                .thenReturn(true);
         Transfer screening = mock(Transfer.class);
         when(screening.getId()).thenReturn(transferId);
         when(screening.getSenderId()).thenReturn(UUID.randomUUID());
@@ -104,9 +105,9 @@ class SagaTransitionWriterConfigTest {
         new ApplicationContextRunner()
                 .withBean(TransferLookupPort.class, () -> transferLookup)
                 .withBean(TransferTransitionPort.class, () -> transferTransitions)
-                .withBean(SagaStepPort.class, () -> sagaSteps)
-                .withBean(OutboxPort.class, () -> mock(OutboxPort.class))
-                .withBean(ProcessedEventPort.class, () -> processedEvents)
+                .withBean(TransferSagaStepStorePort.class, () -> transferSagaStepStore)
+                .withBean(TransferEventPublishingPort.class, () -> mock(TransferEventPublishingPort.class))
+                .withBean(ScreeningResultClaimPort.class, () -> screeningResultClaim)
                 .withBean(Clock.class, Clock::systemUTC)
                 .withBean(SagaSettings.class, () -> new SagaSettings(5000, 10000, 2500, 5000, 100, 100))
                 .withBean(SagaTransitionWriter.class)
@@ -118,7 +119,7 @@ class SagaTransitionWriterConfigTest {
                     Instant after = Instant.now();
 
                     ArgumentCaptor<TransferSagaStep> saved = ArgumentCaptor.forClass(TransferSagaStep.class);
-                    verify(sagaSteps).save(saved.capture());
+                    verify(transferSagaStepStore).save(saved.capture());
                     assertThat(saved.getValue()).isInstanceOf(TransferSagaStep.Confirm.Opened.class);
                     assertThat(((TransferSagaStep.Confirm.Opened) saved.getValue()).deadline())
                             .isBetween(before.plusMillis(2500), after.plusMillis(2500));

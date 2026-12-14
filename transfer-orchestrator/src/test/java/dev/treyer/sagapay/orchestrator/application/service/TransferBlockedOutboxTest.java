@@ -3,9 +3,9 @@ package dev.treyer.sagapay.orchestrator.application.service;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.service.SagaTransitionWriter.FlagOutcome;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
@@ -52,13 +52,13 @@ class TransferBlockedOutboxTest {
     private TransferRepository transferRepository;
 
     @Autowired
-    private ReservingLedgerPort ledger;
+    private ReservingLedgerFundsPort ledger;
 
     @Autowired
     private JdbcTemplate jdbc;
 
     @MockitoSpyBean
-    private OutboxPort outbox;
+    private TransferEventPublishingPort transferEventPublishing;
 
     private final JsonMapper jsonMapper = new JsonMapper();
     private final UUID sender = UUID.randomUUID();
@@ -190,15 +190,15 @@ class TransferBlockedOutboxTest {
         UUID id = screening(Instant.now().plusSeconds(600));
         ScreeningResult result = flagged(id);
         doThrow(new IllegalStateException("outbox down"))
-                .when(outbox)
-                .save(argThat(event -> event instanceof OutgoingTransferEvent.TransferBlocked));
+                .when(transferEventPublishing)
+                .enqueue(argThat(event -> event instanceof OutgoingTransferEvent.TransferBlocked));
 
         try {
             assertThatThrownBy(() -> writer.tryApplyFlagged(result))
                     .isExactlyInstanceOf(IllegalStateException.class)
                     .hasMessage("outbox down");
         } finally {
-            reset(outbox);
+            reset(transferEventPublishing);
         }
 
         assertThat(statusOf(id)).isEqualTo(TransferStatus.SCREENING);
@@ -208,7 +208,7 @@ class TransferBlockedOutboxTest {
                 .isZero();
     }
 
-    static class ReservingLedgerPort implements LedgerPort {
+    static class ReservingLedgerFundsPort implements LedgerFundsPort {
 
         private volatile Instant expiresAt = Instant.now().plusSeconds(600);
 
@@ -233,8 +233,8 @@ class TransferBlockedOutboxTest {
     static class ReservingLedgerConfig {
         @Bean
         @Primary
-        ReservingLedgerPort reservingLedgerPort() {
-            return new ReservingLedgerPort();
+        ReservingLedgerFundsPort reservingLedgerPort() {
+            return new ReservingLedgerFundsPort();
         }
     }
 }

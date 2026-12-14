@@ -1,12 +1,12 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.persistence;
 
-import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
-class OutboxPersistenceAdapter implements OutboxPort {
+class OutboxPersistenceAdapter implements TransferEventPublishingPort {
 
     private final OutboxRepository repository;
     private final JsonMapper jsonMapper;
@@ -17,7 +17,7 @@ class OutboxPersistenceAdapter implements OutboxPort {
     }
 
     @Override
-    public void save(OutgoingTransferEvent event) {
+    public void enqueue(OutgoingTransferEvent event) {
         repository.save(OutboxRow.fromOutgoingTransferEvent(event, jsonMapper));
     }
 }

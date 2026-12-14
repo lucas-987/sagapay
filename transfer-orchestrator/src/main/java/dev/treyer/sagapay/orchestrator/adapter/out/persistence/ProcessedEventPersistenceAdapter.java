@@ -1,13 +1,13 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.persistence;
 
-import dev.treyer.sagapay.orchestrator.application.port.out.ProcessedEventPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.ScreeningResultClaimPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
 
 @Component
-class ProcessedEventPersistenceAdapter implements ProcessedEventPort {
+class ProcessedEventPersistenceAdapter implements ScreeningResultClaimPort {
 
     private final JdbcClient jdbc;
 

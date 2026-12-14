@@ -35,8 +35,9 @@ public final class NamingRules {
         FollowTheVocabulary(String basePackage, Vocabulary vocabulary) {
             super("be named after the domain's vocabulary");
             this.basePackage = basePackage;
-            this.typeNames = new TypeNames(vocabulary);
-            this.methodNames = new MethodNames(vocabulary);
+            ServiceClients clients = new ServiceClients(basePackage);
+            this.typeNames = new TypeNames(vocabulary, clients);
+            this.methodNames = new MethodNames(vocabulary, clients);
             this.fieldNames = new FieldNames(basePackage);
         }
 

@@ -22,8 +22,11 @@ final class MethodNames {
 
     private final Vocabulary vocabulary;
 
-    MethodNames(Vocabulary vocabulary) {
+    private final ServiceClients clients;
+
+    MethodNames(Vocabulary vocabulary, ServiceClients clients) {
         this.vocabulary = vocabulary;
+        this.clients = clients;
     }
 
     List<String> breaches(JavaMethod method, Layer layer) {
@@ -49,7 +52,11 @@ final class MethodNames {
         } else if (createsItsOwnType(method) && !hasFactoryName(method)) {
             breaches.add("creates its own type without a factory name");
         } else if (layer.isCore() && !method.getModifiers().contains(JavaModifier.PRIVATE)) {
-            verbBreach(method, words, layer).ifPresent(breaches::add);
+            if (isCalledOnAnotherService(method, layer)) {
+                rpcBreach(method).ifPresent(breaches::add);
+            } else {
+                verbBreach(method, words, layer).ifPresent(breaches::add);
+            }
         }
         return breaches;
     }
@@ -226,6 +233,17 @@ final class MethodNames {
                 .map(JavaType::toErasure)
                 .anyMatch(type -> type.getSimpleName().equals(source));
         return named ? Optional.empty() : Optional.of("does not name its source");
+    }
+
+    private boolean isCalledOnAnotherService(JavaMethod method, Layer layer) {
+        return isOutboundPortOperation(method, layer)
+                && !clients.servicesImplementing(method.getOwner()).isEmpty();
+    }
+
+    private Optional<String> rpcBreach(JavaMethod method) {
+        return clients.rpcNamesCalledFor(method.getOwner()).contains(method.getName())
+                ? Optional.empty()
+                : Optional.of("is not named like an RPC of its service");
     }
 
     private Optional<String> verbBreach(JavaMethod method, List<String> words, Layer layer) {

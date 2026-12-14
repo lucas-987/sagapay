@@ -2,6 +2,7 @@ package dev.treyer.sagapay.buildrules.naming;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 /** Where a class stands in the hexagon, from its package below the base package of its module. */
 record Layer(List<String> segments) {
@@ -51,6 +52,11 @@ record Layer(List<String> segments) {
 
     boolean isOutbox() {
         return segments.equals(List.of("adapter", "out", "outbox"));
+    }
+
+    /** The service an outbound adapter calls, when it does so as the client of its gRPC contract. */
+    Optional<String> calledService() {
+        return isOutboundAdapter() && technology().equals("grpc") ? Optional.of(segments.get(2)) : Optional.empty();
     }
 
     boolean isOutboundAdapter() {

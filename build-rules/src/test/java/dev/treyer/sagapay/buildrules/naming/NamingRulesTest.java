@@ -48,6 +48,8 @@ class NamingRulesTest {
     private static final String NOT_A_PORT_NAME =
             ": is not named <Subject><Role>Port, nor <Verb><Subject>Port with a single operation";
 
+    private static final String NOT_AN_RPC_NAME = ": is not named like an RPC of its service";
+
     static Stream<Arguments> fixtures() {
         return Stream.of(
                 passes("domain.Account"),
@@ -315,6 +317,24 @@ class NamingRulesTest {
                 passes("domain.AccountOutcome"),
                 breaks("application.port.out.FundsStorePort", "application.port.out.FundsStorePort.owner()" + NO_VERB),
                 passes("application.port.out.OutgoingMoneyEvent"),
+                passes("application.port.out.AccountingClientPort"),
+                breaks(
+                        "application.port.out.AccountingHoldPort",
+                        "application.port.out.AccountingHoldPort.holdFunds(String)" + NOT_AN_RPC_NAME,
+                        "application.port.out.AccountingHoldPort.lockFunds(String)" + NOT_AN_RPC_NAME,
+                        "application.port.out.AccountingHoldPort.freezeFunds(String)" + NOT_AN_RPC_NAME),
+                breaks(
+                        "application.port.out.AccountingStorePort",
+                        "application.port.out.AccountingStorePort" + NOT_A_PORT_NAME,
+                        "application.port.out.AccountingStorePort.releaseReservation(String)" + NO_VERB),
+                passes("application.port.out.AccountingRejectedException"),
+                breaks(
+                        "application.port.out.AccountingException",
+                        "application.port.out.AccountingException" + NOT_AN_EXCEPTION_NAME),
+                breaks(
+                        "application.port.out.AccountingClosedException",
+                        "application.port.out.AccountingClosedException" + NOT_AN_EXCEPTION_NAME),
+                breaks("domain.AccountingFailedException", "domain.AccountingFailedException" + NOT_AN_EXCEPTION_NAME),
                 passes("domain.FlaggedAccountDecision"),
                 breaks("domain.FlaggedDecision", "domain.FlaggedDecision" + NO_TERM),
                 passes("domain.AccountMovement"),

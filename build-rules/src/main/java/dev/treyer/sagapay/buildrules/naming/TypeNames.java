@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /** The patterns a type's name follows, by package and by what the type is. */
@@ -28,8 +29,11 @@ final class TypeNames {
 
     private final Vocabulary vocabulary;
 
-    TypeNames(Vocabulary vocabulary) {
+    private final ServiceClients clients;
+
+    TypeNames(Vocabulary vocabulary, ServiceClients clients) {
         this.vocabulary = vocabulary;
+        this.clients = clients;
     }
 
     /** A nested type is read with its enclosing one, so the patterns judge top-level types only. */
@@ -39,7 +43,7 @@ final class TypeNames {
             return breaches;
         }
         if (layer.isCore() && type.isAssignableTo(Throwable.class)) {
-            exceptionBreach(type.getSimpleName()).ifPresent(breaches::add);
+            exceptionBreach(type, layer).ifPresent(breaches::add);
         } else if (layer.isDomain() && !startsWithATerm(type.getSimpleName())) {
             breaches.add("starts with no business term");
         } else if (layer.isInboundPort() && type.isInterface()) {
@@ -59,8 +63,10 @@ final class TypeNames {
         return breaches;
     }
 
-    private Optional<String> exceptionBreach(String name) {
-        boolean follows = termStarting(name)
+    private Optional<String> exceptionBreach(JavaClass exception, Layer layer) {
+        String name = exception.getSimpleName();
+        Set<String> services = layer.isOutboundPort() ? clients.servicesThrowing(exception) : Set.of();
+        boolean follows = termStarting(name, termsAnd(services))
                 .filter(term -> name.endsWith(EXCEPTION) && name.length() > term.length() + EXCEPTION.length())
                 .isPresent();
         return follows ? Optional.empty() : Optional.of("is not named <Term><Condition>Exception");
@@ -71,12 +77,21 @@ final class TypeNames {
         return termStarting(name).isPresent()
                 || vocabulary.eventParticiples().stream()
                         .anyMatch(participle -> name.startsWith(participle)
-                                && termStarting(name.substring(participle.length())).isPresent());
+                                && termStarting(name.substring(participle.length()))
+                                        .isPresent());
+    }
+
+    private List<String> termsAnd(Set<String> services) {
+        return Stream.concat(vocabulary.terms().stream(), services.stream()).toList();
+    }
+
+    private Optional<String> termStarting(String name) {
+        return termStarting(name, vocabulary.terms());
     }
 
     /** The longest term, or its plural, that the name starts with as whole words. */
-    private Optional<String> termStarting(String name) {
-        return vocabulary.terms().stream()
+    private static Optional<String> termStarting(String name, List<String> terms) {
+        return terms.stream()
                 .flatMap(term -> Stream.of(term, pluralOf(term)))
                 .filter(term ->
                         name.equals(term) || name.startsWith(term) && Character.isUpperCase(name.charAt(term.length())))
@@ -113,7 +128,8 @@ final class TypeNames {
         String name = port.getSimpleName();
         if (name.endsWith(PORT)) {
             String stem = name.substring(0, name.length() - PORT.length());
-            if (namesASubjectAndItsRole(stem) || offersOneOperation(port) && namesAnOperation(stem)) {
+            List<String> terms = termsAnd(clients.servicesImplementing(port));
+            if (namesASubjectAndItsRole(stem, terms) || offersOneOperation(port) && namesAnOperation(stem)) {
                 return Optional.empty();
             }
         }
@@ -121,14 +137,14 @@ final class TypeNames {
     }
 
     /** A business term belongs to the subject, so only a word past the leading terms is a role. */
-    private boolean namesASubjectAndItsRole(String stem) {
-        String role = withoutLeadingTerms(stem);
+    private static boolean namesASubjectAndItsRole(String stem, List<String> terms) {
+        String role = withoutLeadingTerms(stem, terms);
         return !role.isEmpty() && !role.equals(stem);
     }
 
-    private String withoutLeadingTerms(String name) {
-        return termStarting(name)
-                .map(term -> withoutLeadingTerms(name.substring(term.length())))
+    private static String withoutLeadingTerms(String name, List<String> terms) {
+        return termStarting(name, terms)
+                .map(term -> withoutLeadingTerms(name.substring(term.length()), terms))
                 .orElse(name);
     }
 
@@ -240,7 +256,7 @@ final class TypeNames {
         return breaches;
     }
 
-    private static String capitalize(String word) {
+    static String capitalize(String word) {
         return Character.toUpperCase(word.charAt(0)) + word.substring(1);
     }
 

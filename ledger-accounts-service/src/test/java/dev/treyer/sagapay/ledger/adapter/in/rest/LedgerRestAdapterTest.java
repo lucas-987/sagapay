@@ -8,7 +8,7 @@ import dev.treyer.sagapay.ledger.application.port.in.HandleUnknownException;
 import dev.treyer.sagapay.ledger.application.port.in.ListPostingsQuery;
 import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesQuery;
 import dev.treyer.sagapay.ledger.application.port.in.LookupAccountQuery;
-import dev.treyer.sagapay.ledger.application.port.in.PostingLimitOutOfBoundsException;
+import dev.treyer.sagapay.ledger.application.port.in.PostingPageSizeOutOfBoundsException;
 import dev.treyer.sagapay.ledger.domain.AccountLookup;
 import dev.treyer.sagapay.ledger.domain.Posting;
 import dev.treyer.sagapay.ledger.domain.PostingCursor;
@@ -331,7 +331,7 @@ class LedgerRestAdapterTest {
     void listPostingsAnswersTheUseCaseRefusalOfTheLimitAsMalformed() throws Exception {
         UUID accountId = signedInAsNewAccount();
         when(listPostingsQuery.listPostings(eq(accountId), isNull(), isNull(), eq(100)))
-                .thenThrow(new PostingLimitOutOfBoundsException(100, 50));
+                .thenThrow(new PostingPageSizeOutOfBoundsException(100, 50));
 
         mockMvc.perform(get("/v1/wallet/postings").param("limit", "100"))
                 .andExpect(status().isBadRequest())

@@ -12,7 +12,7 @@ public interface ListPostingsQuery {
     int LIST_POSTINGS_MAX_LIMIT = 500;
 
     /**
-     * @throws PostingLimitOutOfBoundsException when {@code limit} is not between 1 and
+     * @throws PostingPageSizeOutOfBoundsException when {@code limit} is not between 1 and
      *     {@link #LIST_POSTINGS_MAX_LIMIT}
      */
     PostingPage listPostings(UUID accountId, Instant from, PostingCursor after, int limit);

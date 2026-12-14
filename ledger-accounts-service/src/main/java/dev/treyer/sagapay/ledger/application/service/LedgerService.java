@@ -11,7 +11,7 @@ import dev.treyer.sagapay.ledger.application.port.in.ListPostingsQuery;
 import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesQuery;
 import dev.treyer.sagapay.ledger.application.port.in.LookupAccountQuery;
 import dev.treyer.sagapay.ledger.application.port.in.PostTransferUseCase;
-import dev.treyer.sagapay.ledger.application.port.in.PostingLimitOutOfBoundsException;
+import dev.treyer.sagapay.ledger.application.port.in.PostingPageSizeOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.ReleaseReservationUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ReserveFundsUseCase;
 import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
@@ -232,7 +232,7 @@ public class LedgerService
     @Transactional(readOnly = true)
     public PostingPage listPostings(UUID accountId, Instant from, PostingCursor after, int limit) {
         if (limit < 1 || limit > LIST_POSTINGS_MAX_LIMIT) {
-            throw new PostingLimitOutOfBoundsException(limit, LIST_POSTINGS_MAX_LIMIT);
+            throw new PostingPageSizeOutOfBoundsException(limit, LIST_POSTINGS_MAX_LIMIT);
         }
         Account account = requireAccount(accountId);
         List<Posting> rows = postingStore.listPage(accountId, from, after, limit + 1);

@@ -3,7 +3,7 @@ package dev.treyer.sagapay.ledger.application.service;
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.ListPostingsQuery;
 import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesQuery;
-import dev.treyer.sagapay.ledger.application.port.in.PostingLimitOutOfBoundsException;
+import dev.treyer.sagapay.ledger.application.port.in.PostingPageSizeOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
 import dev.treyer.sagapay.ledger.application.port.out.PostingStorePort;
 import dev.treyer.sagapay.ledger.application.port.out.ReservationStorePort;
@@ -72,7 +72,7 @@ class LedgerServiceBoundsTest {
     @ValueSource(ints = {-1, 0, ListPostingsQuery.LIST_POSTINGS_MAX_LIMIT + 1})
     void listPostingsRefusesALimitOutOfBounds(int limit) {
         assertThatThrownBy(() -> service.listPostings(UUID.randomUUID(), null, null, limit))
-                .isInstanceOf(PostingLimitOutOfBoundsException.class)
+                .isInstanceOf(PostingPageSizeOutOfBoundsException.class)
                 .hasMessage("limit must be between 1 and 500, was " + limit);
         verifyNoInteractions(accounts, postings);
     }

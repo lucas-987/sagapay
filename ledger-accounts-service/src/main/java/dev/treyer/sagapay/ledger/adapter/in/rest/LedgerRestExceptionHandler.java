@@ -3,7 +3,7 @@ package dev.treyer.sagapay.ledger.adapter.in.rest;
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
 import dev.treyer.sagapay.ledger.application.port.in.HandleUnknownException;
-import dev.treyer.sagapay.ledger.application.port.in.PostingLimitOutOfBoundsException;
+import dev.treyer.sagapay.ledger.application.port.in.PostingPageSizeOutOfBoundsException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -55,8 +55,8 @@ public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
         return ApiProblemDetail.newInstance(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_ACCOUNT_IDS, e.getMessage());
     }
 
-    @ExceptionHandler(PostingLimitOutOfBoundsException.class)
-    public ProblemDetail problemFromPostingLimitOutOfBoundsException(PostingLimitOutOfBoundsException e) {
+    @ExceptionHandler(PostingPageSizeOutOfBoundsException.class)
+    public ProblemDetail problemFromPostingPageSizeOutOfBoundsException(PostingPageSizeOutOfBoundsException e) {
         return ApiProblemDetail.newInstance(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 

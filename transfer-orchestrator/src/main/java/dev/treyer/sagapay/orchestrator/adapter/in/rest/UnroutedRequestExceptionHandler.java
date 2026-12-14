@@ -27,8 +27,8 @@ public class UnroutedRequestExceptionHandler {
     private static final String METHOD_NOT_ALLOWED_DETAIL = "this path does not answer this method";
 
     @ExceptionHandler(NoResourceFoundException.class)
-    public ResponseEntity<ProblemDetail> handleUnknownPath(NoResourceFoundException e, HttpServletRequest request)
-            throws NoResourceFoundException {
+    public ResponseEntity<ProblemDetail> problemFromNoResourceFoundException(
+            NoResourceFoundException e, HttpServletRequest request) throws NoResourceFoundException {
         if (!isOfTheApi(request)) {
             throw e;
         }
@@ -36,7 +36,7 @@ public class UnroutedRequestExceptionHandler {
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    public ResponseEntity<ProblemDetail> handleMethodNotAllowed(
+    public ResponseEntity<ProblemDetail> problemFromHttpRequestMethodNotSupportedException(
             HttpRequestMethodNotSupportedException e, HttpServletRequest request)
             throws HttpRequestMethodNotSupportedException {
         if (!isOfTheApi(request)) {
@@ -55,6 +55,6 @@ public class UnroutedRequestExceptionHandler {
 
     private static ResponseEntity<ProblemDetail> answer(
             HttpStatus status, AppErrorCode code, String detail, HttpHeaders headers) {
-        return ResponseEntity.status(status).headers(headers).body(ApiProblemDetail.of(status, code, detail));
+        return ResponseEntity.status(status).headers(headers).body(ApiProblemDetail.newInstance(status, code, detail));
     }
 }

@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.UUID;
 
 /** The part of a fraud result CloudEvent that the orchestrator reads; every other field is ignored. */
-record FraudResultMessage(UUID id, Data data) {
+record FraudResultMessage(UUID id, Payload data) {
 
-    record Data(UUID transferId, ScreeningDecision decision, BigDecimal score, List<String> reasons) {}
+    record Payload(UUID transferId, ScreeningDecision decision, BigDecimal score, List<String> reasons) {}
 }

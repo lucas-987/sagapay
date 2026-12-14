@@ -62,8 +62,8 @@ public class TransferRestAdapter implements V1Api {
     public ResponseEntity<dev.treyer.sagapay.transfer.model.Transfer> initiateTransfer(
             UUID idempotencyKey, InitiateTransferRequest request) {
         UUID senderId = CallerIdentity.requireUserId();
-        UUID recipientId = toRecipientId(request.getToUserId());
-        Money amount = toMoney(request.getAmount());
+        UUID recipientId = recipientIdFromString(request.getToUserId());
+        Money amount = moneyFromMoney(request.getAmount());
 
         InitiateTransferUseCase.Result result = initiateTransferUseCase.initiateTransfer(
                 senderId, senderId, recipientId, recipientId, amount, idempotencyKey, request.getNote());
@@ -74,14 +74,14 @@ public class TransferRestAdapter implements V1Api {
             executor.execute(() -> advanceTransferUseCase.advanceTransfer(transferId));
         }
 
-        return ResponseEntity.accepted().body(toRestTransfer(result.transfer(), senderId));
+        return ResponseEntity.accepted().body(restTransferFromTransfer(result.transfer(), senderId));
     }
 
     @Override
     public ResponseEntity<ListTransfers200Response> listTransfers(
             String direction, dev.treyer.sagapay.transfer.model.TransferStatus status, String cursor, Integer limit) {
         UUID userId = CallerIdentity.requireUserId();
-        ListTransfersQuery.Direction dir = toDirection(direction);
+        ListTransfersQuery.Direction dir = directionFromString(direction);
         TransferCursor after = cursor == null ? null : TransferCursorCodec.decode(cursor);
 
         dev.treyer.sagapay.orchestrator.domain.TransferStatus domainStatus;
@@ -96,8 +96,9 @@ public class TransferRestAdapter implements V1Api {
         }
 
         ListTransfersQuery.Page page = listTransfersQuery.listTransfers(userId, dir, domainStatus, after, limit);
-        List<dev.treyer.sagapay.transfer.model.Transfer> items =
-                page.items().stream().map(item -> toRestTransfer(item, userId)).toList();
+        List<dev.treyer.sagapay.transfer.model.Transfer> items = page.items().stream()
+                .map(item -> restTransferFromTransfer(item, userId))
+                .toList();
         return ResponseEntity.ok(new ListTransfers200Response()
                 .items(items)
                 .nextCursor(page.next() == null ? null : TransferCursorCodec.encode(page.next())));
@@ -112,16 +113,16 @@ public class TransferRestAdapter implements V1Api {
         TransferDetail detail = new TransferDetail(
                         transfer.getId(),
                         transfer.getSenderId().toString(),
-                        toRestMoney(transfer),
-                        toRestStatus(transfer),
+                        restMoneyFromTransfer(transfer),
+                        restStatusFromTransfer(transfer),
                         transfer.getCreatedAt().atOffset(ZoneOffset.UTC))
                 .recipientId(transfer.getRecipientId().toString())
                 .note(transfer.getNote())
-                .failureReason(toRestFailureReason(transfer, userId))
+                .failureReason(restFailureReasonFromTransfer(transfer, userId))
                 .updatedAt(transfer.getUpdatedAt().atOffset(ZoneOffset.UTC))
-                .confirmationDeadline(toRestInstant(result.confirmationDeadline()))
+                .confirmationDeadline(restInstantFromInstant(result.confirmationDeadline()))
                 .steps(result.steps().stream()
-                        .map(this::restSagaStepFromSagaStep)
+                        .map(this::restSagaStepFromTransferSagaStep)
                         .toList());
         return ResponseEntity.ok(detail);
     }
@@ -134,10 +135,10 @@ public class TransferRestAdapter implements V1Api {
         // The 202 means the transfer will be posted: it is CLEARED already, and the
         // resumption job posts it if this task is lost.
         executor.execute(() -> postClearedTransferUseCase.postClearedTransfer(id));
-        return ResponseEntity.accepted().body(toRestTransfer(transfer, senderId));
+        return ResponseEntity.accepted().body(restTransferFromTransfer(transfer, senderId));
     }
 
-    private static ListTransfersQuery.Direction toDirection(String direction) {
+    private static ListTransfersQuery.Direction directionFromString(String direction) {
         try {
             return ListTransfersQuery.Direction.valueOf(direction);
         } catch (IllegalArgumentException e) {
@@ -145,7 +146,7 @@ public class TransferRestAdapter implements V1Api {
         }
     }
 
-    private static UUID toRecipientId(String toUserId) {
+    private static UUID recipientIdFromString(String toUserId) {
         try {
             return UUID.fromString(toUserId);
         } catch (IllegalArgumentException e) {
@@ -153,7 +154,7 @@ public class TransferRestAdapter implements V1Api {
         }
     }
 
-    private static Money toMoney(dev.treyer.sagapay.transfer.model.Money money) {
+    private static Money moneyFromMoney(dev.treyer.sagapay.transfer.model.Money money) {
         try {
             return Money.newInstance(money.getAmount(), money.getCurrency());
         } catch (IllegalArgumentException e) {
@@ -161,38 +162,38 @@ public class TransferRestAdapter implements V1Api {
         }
     }
 
-    private static dev.treyer.sagapay.transfer.model.Money toRestMoney(Transfer transfer) {
+    private static dev.treyer.sagapay.transfer.model.Money restMoneyFromTransfer(Transfer transfer) {
         return new dev.treyer.sagapay.transfer.model.Money(
                 transfer.getCurrency(), transfer.getAmount().toPlainString());
     }
 
-    private static OffsetDateTime toRestInstant(Instant instant) {
+    private static OffsetDateTime restInstantFromInstant(Instant instant) {
         return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
     }
 
-    private static String toRestFailureReason(Transfer transfer, UUID userId) {
+    private static String restFailureReasonFromTransfer(Transfer transfer, UUID userId) {
         return transfer.findFailureReasonFor(userId).map(Enum::name).orElse(null);
     }
 
-    private static dev.treyer.sagapay.transfer.model.TransferStatus toRestStatus(Transfer transfer) {
+    private static dev.treyer.sagapay.transfer.model.TransferStatus restStatusFromTransfer(Transfer transfer) {
         return dev.treyer.sagapay.transfer.model.TransferStatus.valueOf(
                 transfer.getStatus().name());
     }
 
-    private dev.treyer.sagapay.transfer.model.Transfer toRestTransfer(Transfer transfer, UUID userId) {
+    private dev.treyer.sagapay.transfer.model.Transfer restTransferFromTransfer(Transfer transfer, UUID userId) {
         return new dev.treyer.sagapay.transfer.model.Transfer(
                         transfer.getId(),
                         transfer.getSenderId().toString(),
-                        toRestMoney(transfer),
-                        toRestStatus(transfer),
+                        restMoneyFromTransfer(transfer),
+                        restStatusFromTransfer(transfer),
                         transfer.getCreatedAt().atOffset(ZoneOffset.UTC))
                 .recipientId(transfer.getRecipientId().toString())
                 .note(transfer.getNote())
-                .failureReason(toRestFailureReason(transfer, userId))
+                .failureReason(restFailureReasonFromTransfer(transfer, userId))
                 .updatedAt(transfer.getUpdatedAt().atOffset(ZoneOffset.UTC));
     }
 
-    private dev.treyer.sagapay.transfer.model.SagaStep restSagaStepFromSagaStep(TransferSagaStep step) {
+    private dev.treyer.sagapay.transfer.model.SagaStep restSagaStepFromTransferSagaStep(TransferSagaStep step) {
         return new dev.treyer.sagapay.transfer.model.SagaStep()
                 .at(step.at().atOffset(ZoneOffset.UTC))
                 .step(dev.treyer.sagapay.transfer.model.SagaStepName.valueOf(

@@ -57,7 +57,7 @@ public class ActivityStreamListener {
             skip(record, record.value() == null ? "record has no value" : "record is not an event", null);
             return;
         }
-        TransferEventMessage.Data data = message.data();
+        TransferEventMessage.Payload data = message.data();
         if (message.id() == null
                 || message.type() == null
                 || data == null
@@ -73,7 +73,7 @@ public class ActivityStreamListener {
         if (outcome == null) {
             return;
         }
-        if (lacksTheFieldOfItsOutcome(outcome, data)) {
+        if (isMissingOutcomeField(outcome, data)) {
             skip(record, "record lacks a field the stream needs", null);
             return;
         }
@@ -100,7 +100,7 @@ public class ActivityStreamListener {
     }
 
     /** The field {@code events.asyncapi.yaml} requires on top of the shared payload, for its outcome. */
-    private static boolean lacksTheFieldOfItsOutcome(TransferEvent.Outcome outcome, TransferEventMessage.Data data) {
+    private static boolean isMissingOutcomeField(TransferEvent.Outcome outcome, TransferEventMessage.Payload data) {
         return switch (outcome) {
             case POSTED -> false;
             case BLOCKED -> data.confirmationDeadline() == null;

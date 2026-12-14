@@ -56,7 +56,7 @@ class OutboxTableTest {
         UUID aggregateId = UUID.randomUUID();
         UUID id = insert(aggregateId, "sender-1", "TransferInitiated", Instant.now());
 
-        List<PublishableEvent> found = outbox.findPublishable(10);
+        List<PublishableEvent> found = outbox.listPublishable(10);
 
         assertThat(found).hasSize(1);
         PublishableEvent event = found.getFirst();
@@ -69,7 +69,7 @@ class OutboxTableTest {
     }
 
     @Test
-    void findPublishableReturnsTheOldestUnpublishedRowsUpToTheLimit() {
+    void listPublishableReturnsTheOldestUnpublishedRowsUpToTheLimit() {
         Instant now = Instant.now();
         UUID published = insert(UUID.randomUUID(), "a", "TransferInitiated", now.minusSeconds(30));
         UUID older = insert(UUID.randomUUID(), "b", "TransferInitiated", now.minusSeconds(20));
@@ -77,7 +77,7 @@ class OutboxTableTest {
         insert(UUID.randomUUID(), "d", "TransferInitiated", now);
         outbox.markPublished(published);
 
-        List<PublishableEvent> found = outbox.findPublishable(2);
+        List<PublishableEvent> found = outbox.listPublishable(2);
 
         assertThat(found).extracting(PublishableEvent::id).containsExactly(older, newer);
     }
@@ -92,7 +92,7 @@ class OutboxTableTest {
         outbox.quarantine("stuck", stuck, "too large");
         outbox.quarantine("stuck", stuck, "too large");
 
-        assertThat(outbox.findPublishable(100)).extracting(PublishableEvent::id).containsExactly(healthy);
+        assertThat(outbox.listPublishable(100)).extracting(PublishableEvent::id).containsExactly(healthy);
         assertThat(outbox.countQuarantinedKeys()).isEqualTo(1);
         assertThat(outbox.oldestPublishableAgeSeconds()).isBetween(100.0, 1000.0);
         assertThat(jdbc.queryForObject(

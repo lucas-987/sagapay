@@ -69,14 +69,14 @@ public class Transfer {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "fraud_decision")
-    private ScreeningDecision fraudDecision;
+    private ScreeningDecision screeningDecision;
 
     @Column(name = "fraud_score", precision = 5, scale = 4)
-    private BigDecimal fraudScore;
+    private BigDecimal screeningScore;
 
     @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(name = "fraud_reasons", columnDefinition = "text[]")
-    private List<String> fraudReasons;
+    private List<String> screeningReasons;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -177,16 +177,16 @@ public class Transfer {
         return status == TransferStatus.FAILED && failureReason == TransferFailureReason.VERIFICATION_EXPIRED;
     }
 
-    public ScreeningDecision getFraudDecision() {
-        return fraudDecision;
+    public ScreeningDecision getScreeningDecision() {
+        return screeningDecision;
     }
 
-    public BigDecimal getFraudScore() {
-        return fraudScore;
+    public BigDecimal getScreeningScore() {
+        return screeningScore;
     }
 
-    public List<String> getFraudReasons() {
-        return fraudReasons;
+    public List<String> getScreeningReasons() {
+        return screeningReasons;
     }
 
     public Instant getCreatedAt() {

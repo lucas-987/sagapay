@@ -35,7 +35,7 @@ public class TransferRestExceptionHandler extends ResponseEntityExceptionHandler
 
     /** The same answer as the security chain gives a call without a valid token: no body. */
     @ExceptionHandler(UnidentifiedCallerException.class)
-    public ResponseEntity<Void> handleUnidentifiedCaller(UnidentifiedCallerException e) {
+    public ResponseEntity<Void> problemFromUnidentifiedCallerException(UnidentifiedCallerException e) {
         log.warn("request refused, caller not identified", kv("reason", e.getMessage()));
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
@@ -43,62 +43,62 @@ public class TransferRestExceptionHandler extends ResponseEntityExceptionHandler
     }
 
     @ExceptionHandler(TransferNotFoundException.class)
-    public ProblemDetail handleTransferNotFound(TransferNotFoundException e) {
-        return ApiProblemDetail.of(HttpStatus.NOT_FOUND, AppErrorCode.TRANSFER_NOT_FOUND, e.getMessage());
+    public ProblemDetail problemFromTransferNotFoundException(TransferNotFoundException e) {
+        return ApiProblemDetail.newInstance(HttpStatus.NOT_FOUND, AppErrorCode.TRANSFER_NOT_FOUND, e.getMessage());
     }
 
     @ExceptionHandler(TransferNotBlockedException.class)
-    public ProblemDetail handleTransferNotBlocked(TransferNotBlockedException e) {
-        return ApiProblemDetail.of(HttpStatus.CONFLICT, AppErrorCode.TRANSFER_NOT_BLOCKED, e.getMessage());
+    public ProblemDetail problemFromTransferNotBlockedException(TransferNotBlockedException e) {
+        return ApiProblemDetail.newInstance(HttpStatus.CONFLICT, AppErrorCode.TRANSFER_NOT_BLOCKED, e.getMessage());
     }
 
     @ExceptionHandler(ConfirmationExpiredException.class)
-    public ProblemDetail handleVerificationExpired(ConfirmationExpiredException e) {
-        return ApiProblemDetail.of(HttpStatus.GONE, AppErrorCode.VERIFICATION_EXPIRED, e.getMessage());
+    public ProblemDetail problemFromConfirmationExpiredException(ConfirmationExpiredException e) {
+        return ApiProblemDetail.newInstance(HttpStatus.GONE, AppErrorCode.VERIFICATION_EXPIRED, e.getMessage());
     }
 
     @ExceptionHandler(ConfirmationCodeInvalidException.class)
-    public ProblemDetail handleInvalidVerificationCode(ConfirmationCodeInvalidException e) {
-        return ApiProblemDetail.of(
+    public ProblemDetail problemFromConfirmationCodeInvalidException(ConfirmationCodeInvalidException e) {
+        return ApiProblemDetail.newInstance(
                 HttpStatus.UNPROCESSABLE_ENTITY, AppErrorCode.INVALID_VERIFICATION_CODE, e.getMessage());
     }
 
     @ExceptionHandler(TransferIdempotencyKeyReusedException.class)
-    public ProblemDetail handleIdempotencyKeyReused(TransferIdempotencyKeyReusedException e) {
-        return ApiProblemDetail.of(
+    public ProblemDetail problemFromTransferIdempotencyKeyReusedException(TransferIdempotencyKeyReusedException e) {
+        return ApiProblemDetail.newInstance(
                 HttpStatus.UNPROCESSABLE_ENTITY, AppErrorCode.IDEMPOTENCY_KEY_REUSED, e.getMessage());
     }
 
     @ExceptionHandler(MalformedRequestException.class)
-    public ProblemDetail handleMalformedRequest(MalformedRequestException e) {
-        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
+    public ProblemDetail problemFromMalformedRequestException(MalformedRequestException e) {
+        return ApiProblemDetail.newInstance(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
     @ExceptionHandler(TransferPageSizeOutOfBoundsException.class)
-    public ProblemDetail handleLimitOutOfBounds(TransferPageSizeOutOfBoundsException e) {
-        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
+    public ProblemDetail problemFromTransferPageSizeOutOfBoundsException(TransferPageSizeOutOfBoundsException e) {
+        return ApiProblemDetail.newInstance(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
     /** The bounds the contract declares on a parameter, applied by the generated interface. */
     @ExceptionHandler(ConstraintViolationException.class)
-    public ProblemDetail handleConstraintViolation(ConstraintViolationException e) {
-        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
+    public ProblemDetail problemFromConstraintViolationException(ConstraintViolationException e) {
+        return ApiProblemDetail.newInstance(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
     @ExceptionHandler(InvalidCursorException.class)
-    public ProblemDetail handleInvalidCursor(InvalidCursorException e) {
-        return ApiProblemDetail.of(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_CURSOR, e.getMessage());
+    public ProblemDetail problemFromInvalidCursorException(InvalidCursorException e) {
+        return ApiProblemDetail.newInstance(HttpStatus.BAD_REQUEST, AppErrorCode.INVALID_CURSOR, e.getMessage());
     }
 
     /** The message stays in the log: it may name internals the caller has no use for. */
     @ExceptionHandler(Exception.class)
-    public ProblemDetail handleUnexpected(Exception e, HttpServletRequest request) {
+    public ProblemDetail problemFromException(Exception e, HttpServletRequest request) {
         log.error(
                 "request failed unexpectedly",
                 kv("http.request.method", request.getMethod()),
                 kv("url.path", request.getRequestURI()),
                 e);
-        return ApiProblemDetail.of(
+        return ApiProblemDetail.newInstance(
                 HttpStatus.INTERNAL_SERVER_ERROR, AppErrorCode.INTERNAL_ERROR, UNEXPECTED_ERROR_DETAIL);
     }
 
@@ -112,7 +112,7 @@ public class TransferRestExceptionHandler extends ResponseEntityExceptionHandler
         if (statusCode.value() == HttpStatus.BAD_REQUEST.value()) {
             return super.handleExceptionInternal(ex, body, headers, statusCode, request);
         }
-        ProblemDetail problem = handleUnexpected(ex, ((ServletWebRequest) request).getRequest());
+        ProblemDetail problem = problemFromException(ex, ((ServletWebRequest) request).getRequest());
         return super.handleExceptionInternal(ex, problem, headers, HttpStatus.INTERNAL_SERVER_ERROR, request);
     }
 
@@ -122,7 +122,7 @@ public class TransferRestExceptionHandler extends ResponseEntityExceptionHandler
             @Nullable Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
         Object apiBody = body instanceof ApiProblemDetail
                 ? body
-                : ApiProblemDetail.from((ProblemDetail) body, AppErrorCode.MALFORMED_REQUEST);
+                : ApiProblemDetail.fromProblemDetail((ProblemDetail) body, AppErrorCode.MALFORMED_REQUEST);
         return super.createResponseEntity(apiBody, headers, statusCode, request);
     }
 }

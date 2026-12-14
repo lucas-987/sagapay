@@ -2,7 +2,7 @@ package dev.treyer.sagapay.orchestrator.adapter.in.scheduler;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
+import dev.treyer.sagapay.orchestrator.adapter.out.persistence.postgres.TransferJpaRepository;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
@@ -44,7 +44,7 @@ class TransferResumptionJobTest {
     private TransferResumptionJob resumptionJob;
 
     @Autowired
-    private TransferRepository transferRepository;
+    private TransferJpaRepository transferRepository;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;

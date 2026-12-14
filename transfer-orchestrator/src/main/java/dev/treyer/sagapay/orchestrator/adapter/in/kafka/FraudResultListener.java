@@ -33,7 +33,7 @@ public class FraudResultListener {
         if (message == null || message.id() == null) {
             throw new MalformedFraudResultException("fraud result has no id");
         }
-        FraudResultMessage.Data data = message.data();
+        FraudResultMessage.Payload data = message.data();
         if (data == null) {
             throw new MalformedFraudResultException("fraud result has no data");
         }

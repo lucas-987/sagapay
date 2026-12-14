@@ -11,9 +11,9 @@ import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
 import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.in.scheduler.TransferResumptionJob;
-import dev.treyer.sagapay.orchestrator.adapter.out.grpc.LedgerTokenProvider;
-import dev.treyer.sagapay.orchestrator.adapter.out.grpc.LedgerTokenUnavailableException;
-import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
+import dev.treyer.sagapay.orchestrator.adapter.out.ledger.grpc.LedgerTokenProvider;
+import dev.treyer.sagapay.orchestrator.adapter.out.ledger.grpc.LedgerTokenUnavailableException;
+import dev.treyer.sagapay.orchestrator.adapter.out.persistence.postgres.TransferJpaRepository;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
@@ -82,7 +82,7 @@ class LedgerCredentialFailureSagaTest {
     private TransferResumptionJob resumptionJob;
 
     @Autowired
-    private TransferRepository transferRepository;
+    private TransferJpaRepository transferRepository;
 
     @Autowired
     private TransferSagaStepStorePort transferSagaStepStore;

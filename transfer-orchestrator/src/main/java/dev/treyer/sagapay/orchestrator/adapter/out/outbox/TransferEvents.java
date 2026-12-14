@@ -12,7 +12,7 @@ final class TransferEvents {
 
     private TransferEvents() {}
 
-    static CloudEvent<JsonNode> of(PublishableEvent event, JsonMapper jsonMapper) {
+    static CloudEvent<JsonNode> cloudEventFromPublishableEvent(PublishableEvent event, JsonMapper jsonMapper) {
         return CloudEvent.newInstance(
                 event.id(),
                 SOURCE,

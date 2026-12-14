@@ -24,7 +24,7 @@ class TransferEventJsonTest {
         String sender = "a3e9b6d4-1c2f-4e7a-b5d8-90c1f2e3a4b5";
         String payload = "{\"transferId\":\"%s\",\"senderId\":\"%s\"}".formatted(transfer, sender);
 
-        String json = jsonMapper.writeValueAsString(TransferEvents.of(
+        String json = jsonMapper.writeValueAsString(TransferEvents.cloudEventFromPublishableEvent(
                 new PublishableEvent(rowId, UUID.fromString(transfer), sender, "FundsReserved", payload), jsonMapper));
 
         ObjectNode event = (ObjectNode) jsonMapper.readTree(json);

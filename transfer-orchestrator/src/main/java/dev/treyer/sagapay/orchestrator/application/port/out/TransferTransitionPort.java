@@ -17,12 +17,12 @@ public interface TransferTransitionPort {
 
     /** The three screening outcomes return false as well once the screening deadline is past at
      * {@code now}. */
-    boolean tryApplyCleared(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now);
+    boolean tryApplyCleared(UUID id, BigDecimal screeningScore, List<String> screeningReasons, Instant now);
 
-    boolean tryApplyFlagged(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now);
+    boolean tryApplyFlagged(UUID id, BigDecimal screeningScore, List<String> screeningReasons, Instant now);
 
     /** A flagged transfer whose reservation leaves the sender no time to confirm. */
-    boolean tryExpireFlagged(UUID id, BigDecimal fraudScore, List<String> fraudReasons, Instant now);
+    boolean tryExpireFlagged(UUID id, BigDecimal screeningScore, List<String> screeningReasons, Instant now);
 
     /** Only while the confirmation deadline is not past at {@code now}. */
     boolean tryConfirm(UUID id, Instant now);

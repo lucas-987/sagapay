@@ -2,7 +2,7 @@ package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
+import dev.treyer.sagapay.orchestrator.adapter.out.persistence.postgres.TransferJpaRepository;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
@@ -63,7 +63,7 @@ class ConfirmExpiryRaceTest {
     private TransferSagaTransitionWriter writer;
 
     @Autowired
-    private TransferRepository transferRepository;
+    private TransferJpaRepository transferRepository;
 
     @Autowired
     private RecordingLedgerFundsPort ledger;
@@ -362,7 +362,7 @@ class ConfirmExpiryRaceTest {
     static class RecordingLedgerConfig {
         @Bean
         @Primary
-        RecordingLedgerFundsPort recordingLedgerPort() {
+        RecordingLedgerFundsPort recordingLedgerFundsPort() {
             return new RecordingLedgerFundsPort();
         }
     }

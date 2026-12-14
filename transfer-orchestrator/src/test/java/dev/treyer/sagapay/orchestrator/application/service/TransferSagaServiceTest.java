@@ -2,7 +2,7 @@ package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
+import dev.treyer.sagapay.orchestrator.adapter.out.persistence.postgres.TransferJpaRepository;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
@@ -56,7 +56,7 @@ class TransferSagaServiceTest {
     private TransferSagaService transferSagaService;
 
     @Autowired
-    private TransferRepository transferRepository;
+    private TransferJpaRepository transferRepository;
 
     @Autowired
     private TransferSagaStepStorePort transferSagaStepStore;
@@ -193,8 +193,8 @@ class TransferSagaServiceTest {
 
         Transfer after = transferRepository.findById(transfer.getId()).orElseThrow();
         assertThat(after.getStatus()).isEqualTo(TransferStatus.POSTED);
-        assertThat(after.getFraudScore()).isEqualByComparingTo("0.1500");
-        assertThat(after.getFraudReasons()).containsExactly("AMOUNT_ROUND", "NEW_RECIPIENT");
+        assertThat(after.getScreeningScore()).isEqualByComparingTo("0.1500");
+        assertThat(after.getScreeningReasons()).containsExactly("AMOUNT_ROUND", "NEW_RECIPIENT");
         assertThat(fakeLedgerFundsPort.postTransferCallCount()).isEqualTo(1);
         assertThat(eventTypesFor(transfer.getId()))
                 .containsExactly("TransferInitiated", "FundsReserved", "TransferPosted");
@@ -261,8 +261,8 @@ class TransferSagaServiceTest {
         Transfer reloaded = transferRepository.findById(transfer.getId()).orElseThrow();
         assertThat(reloaded.getStatus()).isEqualTo(TransferStatus.BLOCKED);
         assertThat(reloaded.getReservationId()).isEqualTo(reservationId);
-        assertThat(reloaded.getFraudScore()).isEqualByComparingTo("0.9000");
-        assertThat(reloaded.getFraudReasons()).containsExactly("VELOCITY", "NEW_RECIPIENT");
+        assertThat(reloaded.getScreeningScore()).isEqualByComparingTo("0.9000");
+        assertThat(reloaded.getScreeningReasons()).containsExactly("VELOCITY", "NEW_RECIPIENT");
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY");
         TransferSagaStep.Confirm.Opened blockStep = TransferSagaStep.findOpenedConfirmation(
                         transferSagaStepStore.listStepsOfTransfer(transfer.getId()))
@@ -285,7 +285,7 @@ class TransferSagaServiceTest {
         Transfer transfer = initiate(UUID.randomUUID());
         transferSagaService.advanceTransfer(transfer.getId());
 
-        assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getFraudDecision())
+        assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getScreeningDecision())
                 .isNull();
     }
 
@@ -295,7 +295,7 @@ class TransferSagaServiceTest {
         transferSagaService.advanceTransfer(transfer.getId());
         transferSagaService.applyScreeningResult(cleared(transfer.getId(), UUID.randomUUID()));
 
-        assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getFraudDecision())
+        assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getScreeningDecision())
                 .isEqualTo(ScreeningDecision.CLEARED);
     }
 
@@ -324,7 +324,7 @@ class TransferSagaServiceTest {
 
         Transfer reloaded = transferRepository.findById(transfer.getId()).orElseThrow();
         assertThat(reloaded.getStatus()).isEqualTo(TransferStatus.BLOCKED);
-        assertThat(reloaded.getFraudScore()).isEqualByComparingTo("0.9000");
+        assertThat(reloaded.getScreeningScore()).isEqualByComparingTo("0.9000");
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY");
         assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
         assertThat(processedEventCount(laterEventId)).isEqualTo(1);
@@ -341,7 +341,7 @@ class TransferSagaServiceTest {
 
         Transfer reloaded = transferRepository.findById(transfer.getId()).orElseThrow();
         assertThat(reloaded.getStatus()).isEqualTo(TransferStatus.POSTED);
-        assertThat(reloaded.getFraudScore()).isEqualByComparingTo("0.1500");
+        assertThat(reloaded.getScreeningScore()).isEqualByComparingTo("0.1500");
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN OK", "POST OK");
         assertThat(fakeLedgerFundsPort.postTransferCallCount()).isEqualTo(1);
         assertThat(processedEventCount(laterEventId)).isEqualTo(1);
@@ -356,7 +356,7 @@ class TransferSagaServiceTest {
 
         Transfer reloaded = transferRepository.findById(transfer.getId()).orElseThrow();
         assertThat(reloaded.getStatus()).isEqualTo(TransferStatus.INITIATED);
-        assertThat(reloaded.getFraudScore()).isNull();
+        assertThat(reloaded.getScreeningScore()).isNull();
         assertThat(stepsFor(transfer.getId())).isEmpty();
         assertThat(processedEventCount(eventId)).isEqualTo(1);
     }
@@ -765,7 +765,7 @@ class TransferSagaServiceTest {
         transferSagaService.applyScreeningResult(late);
 
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.SCREENING);
-        assertThat(reload(transfer).getFraudScore()).isNull();
+        assertThat(reload(transfer).getScreeningScore()).isNull();
         assertThat(processedEventCount(eventId)).isEqualTo(1);
         assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
 
@@ -794,7 +794,7 @@ class TransferSagaServiceTest {
         Transfer after = reload(transfer);
         assertThat(after.getStatus()).isEqualTo(TransferStatus.FAILED);
         assertThat(after.getFailureReason()).isEqualTo(TransferFailureReason.SCREENING_TIMEOUT);
-        assertThat(after.getFraudScore()).isNull();
+        assertThat(after.getScreeningScore()).isNull();
         assertThat(processedEventCount(eventId)).isEqualTo(1);
         assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
         assertThat(stepsFor(transfer.getId()))
@@ -947,7 +947,7 @@ class TransferSagaServiceTest {
         Transfer transfer = blockedTransferWithDeadline(UUID.randomUUID(), 3600);
         transferSagaService.confirmTransfer(transfer.getId(), transfer.getSenderId(), VERIFICATION_CODE);
 
-        assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getFraudDecision())
+        assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getScreeningDecision())
                 .isEqualTo(ScreeningDecision.FLAGGED);
     }
 

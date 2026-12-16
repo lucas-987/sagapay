@@ -9,8 +9,6 @@ import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
-import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
-import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -79,9 +77,7 @@ class TransferSagaServiceOverdueExpiryTest {
                 null,
                 Instant.now());
         when(transferBacklog.listOverdueScreenings(any(), anyInt())).thenReturn(List.of(overdue));
-        when(writer.tryApplyTimedOut(
-                        overdue.getId(), overdue, TransferStatus.SCREENING, TransferFailureReason.SCREENING_TIMEOUT))
-                .thenReturn(false);
+        when(writer.tryApplyScreeningTimedOut(overdue.getId(), overdue)).thenReturn(false);
 
         int ended = service.expireOverdueTransfers();
 
@@ -94,12 +90,9 @@ class TransferSagaServiceOverdueExpiryTest {
         Transfer broken = transfer();
         Transfer healthy = transfer();
         when(transferBacklog.listOverdueScreenings(any(), anyInt())).thenReturn(List.of(broken, healthy));
-        when(writer.tryApplyTimedOut(
-                        broken.getId(), broken, TransferStatus.SCREENING, TransferFailureReason.SCREENING_TIMEOUT))
+        when(writer.tryApplyScreeningTimedOut(broken.getId(), broken))
                 .thenThrow(new IllegalStateException("outbox payload cannot be written"));
-        when(writer.tryApplyTimedOut(
-                        healthy.getId(), healthy, TransferStatus.SCREENING, TransferFailureReason.SCREENING_TIMEOUT))
-                .thenReturn(true);
+        when(writer.tryApplyScreeningTimedOut(healthy.getId(), healthy)).thenReturn(true);
 
         int ended = service.expireOverdueTransfers();
 
@@ -126,15 +119,8 @@ class TransferSagaServiceOverdueExpiryTest {
                 .thenReturn(List.of(screening))
                 .thenReturn(List.of());
         when(transferBacklog.listOverdueConfirmations(any(), anyInt())).thenReturn(List.of(blocked));
-        when(writer.tryApplyTimedOut(
-                        screening.getId(),
-                        screening,
-                        TransferStatus.SCREENING,
-                        TransferFailureReason.SCREENING_TIMEOUT))
-                .thenReturn(true);
-        when(writer.tryApplyTimedOut(
-                        blocked.getId(), blocked, TransferStatus.BLOCKED, TransferFailureReason.VERIFICATION_EXPIRED))
-                .thenReturn(true);
+        when(writer.tryApplyScreeningTimedOut(screening.getId(), screening)).thenReturn(true);
+        when(writer.tryApplyConfirmationExpired(blocked.getId(), blocked)).thenReturn(true);
         doThrow(new LedgerUnavailableException(new RuntimeException("down")))
                 .doNothing()
                 .when(ledgerFunds)
@@ -143,14 +129,12 @@ class TransferSagaServiceOverdueExpiryTest {
         int firstRun = service.expireOverdueTransfers();
 
         assertThat(firstRun).isEqualTo(1);
-        verify(writer, never()).tryApplyTimedOut(any(), eq(blocked), any(), any());
+        verify(writer, never()).tryApplyConfirmationExpired(any(), eq(blocked));
 
         int secondRun = service.expireOverdueTransfers();
 
         assertThat(secondRun).isEqualTo(1);
-        verify(writer)
-                .tryApplyTimedOut(
-                        blocked.getId(), blocked, TransferStatus.BLOCKED, TransferFailureReason.VERIFICATION_EXPIRED);
+        verify(writer).tryApplyConfirmationExpired(blocked.getId(), blocked);
         verify(ledgerFunds).releaseReservation(blocked.getId().toString(), blocked.getReservationId());
     }
 
@@ -159,12 +143,8 @@ class TransferSagaServiceOverdueExpiryTest {
         Transfer broken = transfer();
         Transfer healthy = transfer();
         when(transferBacklog.listOverdueScreenings(any(), anyInt())).thenReturn(List.of(broken, healthy));
-        when(writer.tryApplyTimedOut(
-                        broken.getId(), broken, TransferStatus.SCREENING, TransferFailureReason.SCREENING_TIMEOUT))
-                .thenReturn(true);
-        when(writer.tryApplyTimedOut(
-                        healthy.getId(), healthy, TransferStatus.SCREENING, TransferFailureReason.SCREENING_TIMEOUT))
-                .thenReturn(true);
+        when(writer.tryApplyScreeningTimedOut(broken.getId(), broken)).thenReturn(true);
+        when(writer.tryApplyScreeningTimedOut(healthy.getId(), healthy)).thenReturn(true);
         doThrow(new IllegalStateException("unexpected"))
                 .when(ledgerFunds)
                 .releaseReservation(broken.getId().toString(), broken.getReservationId());

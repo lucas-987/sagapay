@@ -49,6 +49,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import static net.logstash.logback.argument.StructuredArguments.kv;
@@ -72,7 +73,7 @@ public class TransferSagaService
     private static final Logger log = LoggerFactory.getLogger(TransferSagaService.class);
 
     private record Deadline(
-            TransferStatus waitingStatus, TransferFailureReason failureReason, Supplier<List<Transfer>> overdue) {}
+            Supplier<List<Transfer>> overdue, Predicate<Transfer> tryFail, TransferFailureReason failureReason) {}
 
     private record Resumption(Supplier<List<Transfer>> stuck, Consumer<Transfer> resume) {}
 
@@ -188,12 +189,7 @@ public class TransferSagaService
                     transfer.getRecipientAccountId(),
                     Money.newInstance(transfer.getAmount(), transfer.getCurrency()));
         } catch (LedgerRejectedException e) {
-            if (transitionWriter.tryApplyReservationRejected(
-                    transferId,
-                    transfer,
-                    TransferStatus.INITIATED,
-                    TransferFailureReason.RESERVE_REJECTED,
-                    e.getRejection())) {
+            if (transitionWriter.tryApplyReservationRejected(transferId, transfer, e.getRejection())) {
                 log.warn(
                         "transfer failed, reservation refused by the ledger",
                         kv("transfer.id", transferId),
@@ -293,12 +289,7 @@ public class TransferSagaService
         } catch (LedgerRejectedException e) {
             // Typically an expired reservation: the ledger will never post it, and
             // a refused postTransfer moved no money, so FAILED is the outcome.
-            if (transitionWriter.tryApplyPostingRejected(
-                    transferId,
-                    transfer,
-                    TransferStatus.CLEARED,
-                    TransferFailureReason.POST_REJECTED,
-                    e.getRejection())) {
+            if (transitionWriter.tryApplyPostingRejected(transferId, transfer, e.getRejection())) {
                 log.warn(
                         "transfer failed, post refused by the ledger",
                         kv("transfer.id", transferId),
@@ -353,20 +344,19 @@ public class TransferSagaService
         Instant now = clock.instant();
         List<Deadline> deadlines = List.of(
                 new Deadline(
-                        TransferStatus.SCREENING,
-                        TransferFailureReason.SCREENING_TIMEOUT,
-                        () -> transferBacklog.listOverdueScreenings(now, overdueBatchSize)),
+                        () -> transferBacklog.listOverdueScreenings(now, overdueBatchSize),
+                        transfer -> transitionWriter.tryApplyScreeningTimedOut(transfer.getId(), transfer),
+                        TransferFailureReason.SCREENING_TIMEOUT),
                 new Deadline(
-                        TransferStatus.BLOCKED,
-                        TransferFailureReason.VERIFICATION_EXPIRED,
-                        () -> transferBacklog.listOverdueConfirmations(now, overdueBatchSize)));
+                        () -> transferBacklog.listOverdueConfirmations(now, overdueBatchSize),
+                        transfer -> transitionWriter.tryApplyConfirmationExpired(transfer.getId(), transfer),
+                        TransferFailureReason.VERIFICATION_EXPIRED));
         int ended = 0;
         try {
             for (Deadline deadline : deadlines) {
                 for (Transfer transfer : deadline.overdue().get()) {
                     try {
-                        if (!transitionWriter.tryApplyTimedOut(
-                                transfer.getId(), transfer, deadline.waitingStatus(), deadline.failureReason())) {
+                        if (!deadline.tryFail().test(transfer)) {
                             continue;
                         }
                         ended++;

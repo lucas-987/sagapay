@@ -253,7 +253,7 @@ class TransferSagaServiceExpiryAndFlagTest {
         doThrow(new LedgerRejectedException(new TransferSagaStep.Rejection("NOT_FOUND", "expired"), null))
                 .when(ledgerFunds)
                 .postTransfer(any(), any(), any(), any(Money.class));
-        when(writer.tryApplyPostingRejected(eq(id), any(), any(), any(), any())).thenReturn(true);
+        when(writer.tryApplyPostingRejected(eq(id), any(), any())).thenReturn(true);
 
         service.postClearedTransfer(id);
 

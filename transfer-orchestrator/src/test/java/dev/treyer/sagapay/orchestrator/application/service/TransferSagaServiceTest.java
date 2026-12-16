@@ -576,11 +576,7 @@ class TransferSagaServiceTest {
         transferSagaService.postClearedTransfer(transfer.getId()); // POSTED
 
         boolean applied = writer.tryApplyPostingRejected(
-                transfer.getId(),
-                transfer,
-                TransferStatus.CLEARED,
-                TransferFailureReason.POST_REJECTED,
-                new TransferSagaStep.Rejection("NOT_FOUND", "gone"));
+                transfer.getId(), transfer, new TransferSagaStep.Rejection("NOT_FOUND", "gone"));
 
         assertThat(applied).isFalse();
         assertThat(eventTypesFor(transfer.getId())).doesNotContain("TransferFailed");
@@ -593,11 +589,7 @@ class TransferSagaServiceTest {
         transferSagaService.postClearedTransfer(transfer.getId()); // POSTED
 
         boolean applied = writer.tryApplyReservationRejected(
-                transfer.getId(),
-                transfer,
-                TransferStatus.INITIATED,
-                TransferFailureReason.RESERVE_REJECTED,
-                new TransferSagaStep.Rejection("NOT_FOUND", "gone"));
+                transfer.getId(), transfer, new TransferSagaStep.Rejection("NOT_FOUND", "gone"));
 
         assertThat(applied).isFalse();
         assertThat(eventTypesFor(transfer.getId())).doesNotContain("TransferFailed");
@@ -842,8 +834,7 @@ class TransferSagaServiceTest {
         Transfer transfer = screeningTransferWithDeadline(UUID.randomUUID(), 3600);
         transferSagaService.applyScreeningResult(cleared(transfer.getId(), UUID.randomUUID())); // POSTED
 
-        boolean applied = writer.tryApplyTimedOut(
-                transfer.getId(), transfer, TransferStatus.SCREENING, TransferFailureReason.SCREENING_TIMEOUT);
+        boolean applied = writer.tryApplyScreeningTimedOut(transfer.getId(), transfer);
 
         assertThat(applied).isFalse();
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.POSTED);
@@ -881,8 +872,7 @@ class TransferSagaServiceTest {
         return switch (state) {
             case "FAILED_EXPIRED" -> {
                 Transfer transfer = blockedTransferWithDeadline(UUID.randomUUID(), 3600);
-                writer.tryApplyTimedOut(
-                        transfer.getId(), transfer, TransferStatus.BLOCKED, TransferFailureReason.VERIFICATION_EXPIRED);
+                writer.tryApplyConfirmationExpired(transfer.getId(), transfer);
                 yield transfer;
             }
             case "BLOCKED_PAST_DEADLINE" -> blockedPastItsDeadline();

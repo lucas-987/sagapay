@@ -171,26 +171,22 @@ class TransferSagaTransitionWriter {
     @Transactional
     boolean tryApplyInsufficientFunds(UUID transferId, Transfer transfer) {
         TransferFailureReason failureReason = TransferFailureReason.INSUFFICIENT_FUNDS;
-        if (!transferTransitions.tryAdvanceToFailed(transferId, TransferStatus.INITIATED, failureReason)) {
+        if (!transferTransitions.tryAdvanceInitiatedToFailed(transferId, failureReason)) {
             return false;
         }
         transferSagaStepStore.save(new TransferSagaStep.Reserve.Rejected(transferId, clock.instant(), null));
-        transferEventPublishing.enqueue(
-                new OutgoingTransferEvent.TransferFailed(transfer, clock.instant(), failureReason));
+        enqueueFailed(transfer, failureReason);
         return true;
     }
 
     /** The ledger's answer is kept with the step. */
     @Transactional
-    boolean tryApplyReservationRejected(
-            UUID transferId,
-            Transfer transfer,
-            TransferStatus fromStatus,
-            TransferFailureReason failureReason,
-            TransferSagaStep.Rejection rejection) {
-        if (!tryAdvanceToFailedAndEnqueueEvent(transferId, transfer, fromStatus, failureReason)) {
+    boolean tryApplyReservationRejected(UUID transferId, Transfer transfer, TransferSagaStep.Rejection rejection) {
+        TransferFailureReason failureReason = TransferFailureReason.RESERVE_REJECTED;
+        if (!transferTransitions.tryAdvanceInitiatedToFailed(transferId, failureReason)) {
             return false;
         }
+        enqueueFailed(transfer, failureReason);
         transferSagaStepStore.save(new TransferSagaStep.Reserve.Rejected(transferId, clock.instant(), rejection));
         return true;
     }
@@ -198,28 +194,37 @@ class TransferSagaTransitionWriter {
     /** Same as {@link #tryApplyReservationRejected} for the posting, plus the pending release of the
      * reservation the transfer holds, so a crash after this transaction cannot lose it. */
     @Transactional
-    boolean tryApplyPostingRejected(
-            UUID transferId,
-            Transfer transfer,
-            TransferStatus fromStatus,
-            TransferFailureReason failureReason,
-            TransferSagaStep.Rejection rejection) {
-        if (!tryAdvanceToFailedAndEnqueueEvent(transferId, transfer, fromStatus, failureReason)) {
+    boolean tryApplyPostingRejected(UUID transferId, Transfer transfer, TransferSagaStep.Rejection rejection) {
+        TransferFailureReason failureReason = TransferFailureReason.POST_REJECTED;
+        if (!transferTransitions.tryAdvanceClearedToFailed(transferId, failureReason)) {
             return false;
         }
+        enqueueFailed(transfer, failureReason);
         transferSagaStepStore.save(new TransferSagaStep.Post.Rejected(transferId, clock.instant(), rejection));
         markReleasePending(transferId);
         return true;
     }
 
-    /** The transfer holds a reservation whatever the waiting status it leaves.
-     * @return false when a concurrent caller already moved the transfer on. */
+    /** @return false when a concurrent caller already moved the transfer on. */
     @Transactional
-    boolean tryApplyTimedOut(
-            UUID transferId, Transfer transfer, TransferStatus fromStatus, TransferFailureReason failureReason) {
-        if (!tryAdvanceToFailedAndEnqueueEvent(transferId, transfer, fromStatus, failureReason)) {
+    boolean tryApplyScreeningTimedOut(UUID transferId, Transfer transfer) {
+        TransferFailureReason failureReason = TransferFailureReason.SCREENING_TIMEOUT;
+        if (!transferTransitions.tryAdvanceScreeningToFailed(transferId, failureReason)) {
             return false;
         }
+        enqueueFailed(transfer, failureReason);
+        markReleasePending(transferId);
+        return true;
+    }
+
+    /** @return false when a concurrent caller already moved the transfer on. */
+    @Transactional
+    boolean tryApplyConfirmationExpired(UUID transferId, Transfer transfer) {
+        TransferFailureReason failureReason = TransferFailureReason.VERIFICATION_EXPIRED;
+        if (!transferTransitions.tryAdvanceBlockedToFailed(transferId, failureReason)) {
+            return false;
+        }
+        enqueueFailed(transfer, failureReason);
         markReleasePending(transferId);
         return true;
     }
@@ -241,15 +246,8 @@ class TransferSagaTransitionWriter {
         transferTransitions.markReleasePending(transferId);
     }
 
-    /** The compare-and-set to {@code FAILED} and its {@code TransferFailed} event.
-     * @return false when a concurrent caller already moved the transfer on. */
-    private boolean tryAdvanceToFailedAndEnqueueEvent(
-            UUID transferId, Transfer transfer, TransferStatus fromStatus, TransferFailureReason failureReason) {
-        if (!transferTransitions.tryAdvanceToFailed(transferId, fromStatus, failureReason)) {
-            return false;
-        }
+    private void enqueueFailed(Transfer transfer, TransferFailureReason failureReason) {
         transferEventPublishing.enqueue(
                 new OutgoingTransferEvent.TransferFailed(transfer, clock.instant(), failureReason));
-        return true;
     }
 }

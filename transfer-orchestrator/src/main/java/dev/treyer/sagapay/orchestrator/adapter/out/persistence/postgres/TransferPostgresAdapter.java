@@ -138,8 +138,23 @@ class TransferPostgresAdapter
     }
 
     @Override
-    public boolean tryAdvanceToFailed(UUID id, TransferStatus fromStatus, TransferFailureReason failureReason) {
-        return isApplied(repository.transitionToFailed(id, fromStatus, TransferStatus.FAILED, failureReason));
+    public boolean tryAdvanceInitiatedToFailed(UUID id, TransferFailureReason failureReason) {
+        return tryAdvanceToFailed(id, TransferStatus.INITIATED, failureReason);
+    }
+
+    @Override
+    public boolean tryAdvanceScreeningToFailed(UUID id, TransferFailureReason failureReason) {
+        return tryAdvanceToFailed(id, TransferStatus.SCREENING, failureReason);
+    }
+
+    @Override
+    public boolean tryAdvanceBlockedToFailed(UUID id, TransferFailureReason failureReason) {
+        return tryAdvanceToFailed(id, TransferStatus.BLOCKED, failureReason);
+    }
+
+    @Override
+    public boolean tryAdvanceClearedToFailed(UUID id, TransferFailureReason failureReason) {
+        return tryAdvanceToFailed(id, TransferStatus.CLEARED, failureReason);
     }
 
     @Override
@@ -150,6 +165,10 @@ class TransferPostgresAdapter
     @Override
     public void markReleaseSettled(UUID id) {
         repository.setReleasePending(id, false);
+    }
+
+    private boolean tryAdvanceToFailed(UUID id, TransferStatus fromStatus, TransferFailureReason failureReason) {
+        return isApplied(repository.transitionToFailed(id, fromStatus, TransferStatus.FAILED, failureReason));
     }
 
     // A transition names its transfer by id, so it changes that row or none.

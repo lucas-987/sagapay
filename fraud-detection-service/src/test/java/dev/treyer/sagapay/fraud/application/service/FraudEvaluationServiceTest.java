@@ -11,7 +11,7 @@ import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent;
 import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent.TransferCleared;
 import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent.TransferFlagged;
 import dev.treyer.sagapay.fraud.application.port.out.SenderHistoryStorePort;
-import dev.treyer.sagapay.fraud.application.port.out.TransferEventClaimPort;
+import dev.treyer.sagapay.fraud.application.port.out.TransferEventIdempotencyPort;
 import dev.treyer.sagapay.fraud.domain.FraudCase;
 import dev.treyer.sagapay.fraud.domain.FraudRule;
 import dev.treyer.sagapay.fraud.domain.FraudRuleSettings;
@@ -77,8 +77,8 @@ class FraudEvaluationServiceTest {
             }
         }
     };
-    private final TransferEventClaimPort claimPort = (eventId, consumer) -> {
-        calls.add("claim " + eventId + " " + consumer);
+    private final TransferEventIdempotencyPort idempotencyPort = (eventId, consumer) -> {
+        calls.add("idempotency.tryMarkProcessed " + eventId + " " + consumer);
         return !alreadyRecorded;
     };
     private final FraudCaseStorePort casePort = fraudCase -> {
@@ -104,7 +104,7 @@ class FraudEvaluationServiceTest {
                     new BigDecimal("100"),
                     new BigDecimal("0.70"),
                     "rules-v1")),
-            new DecisionWriter(claimPort, casePort, publishingPort, Clock.fixed(NOW, ZoneOffset.UTC)));
+            new FraudDecisionWriter(idempotencyPort, casePort, publishingPort, Clock.fixed(NOW, ZoneOffset.UTC)));
 
     private static TransferWithReservedFunds reserved(UUID recipient, String amount) {
         return new TransferWithReservedFunds(EVENT_ID, TRANSFER, SENDER, recipient, Money.newInstance(amount, "EUR"));
@@ -117,7 +117,7 @@ class FraudEvaluationServiceTest {
         assertThat(calls)
                 .containsExactly(
                         "history.getSenderActivity " + SENDER,
-                        "claim " + EVENT_ID + " fraud-screening",
+                        "idempotency.tryMarkProcessed " + EVENT_ID + " fraud-screening",
                         "result.enqueue TransferCleared",
                         "history.recordTransfer " + SENDER + " " + TRANSFER);
     }
@@ -129,7 +129,7 @@ class FraudEvaluationServiceTest {
         assertThat(calls)
                 .containsExactly(
                         "history.getSenderActivity " + SENDER,
-                        "claim " + EVENT_ID + " fraud-screening",
+                        "idempotency.tryMarkProcessed " + EVENT_ID + " fraud-screening",
                         "case.initiate",
                         "result.enqueue TransferFlagged",
                         "history.recordTransfer " + SENDER + " " + TRANSFER);
@@ -142,7 +142,9 @@ class FraudEvaluationServiceTest {
         service.evaluateTransfer(reserved(NEW_RECIPIENT, "500.00"));
 
         assertThat(calls)
-                .containsExactly("history.getSenderActivity " + SENDER, "claim " + EVENT_ID + " fraud-screening");
+                .containsExactly(
+                        "history.getSenderActivity " + SENDER,
+                        "idempotency.tryMarkProcessed " + EVENT_ID + " fraud-screening");
     }
 
     @Test
@@ -155,7 +157,7 @@ class FraudEvaluationServiceTest {
         assertThat(calls)
                 .containsExactly(
                         "history.getSenderActivity " + SENDER,
-                        "claim " + EVENT_ID + " fraud-screening",
+                        "idempotency.tryMarkProcessed " + EVENT_ID + " fraud-screening",
                         "case.initiate",
                         "result.enqueue TransferFlagged");
     }

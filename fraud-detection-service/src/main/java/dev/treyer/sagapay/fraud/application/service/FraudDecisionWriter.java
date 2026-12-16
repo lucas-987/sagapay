@@ -3,7 +3,7 @@ package dev.treyer.sagapay.fraud.application.service;
 import dev.treyer.sagapay.fraud.application.port.out.FraudCaseStorePort;
 import dev.treyer.sagapay.fraud.application.port.out.FraudResultPublishingPort;
 import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent;
-import dev.treyer.sagapay.fraud.application.port.out.TransferEventClaimPort;
+import dev.treyer.sagapay.fraud.application.port.out.TransferEventIdempotencyPort;
 import dev.treyer.sagapay.fraud.domain.FraudAssessment;
 import dev.treyer.sagapay.fraud.domain.FraudCase;
 import dev.treyer.sagapay.fraud.domain.FraudDecision;
@@ -19,21 +19,21 @@ import java.time.Clock;
  * calls within the same class.
  */
 @Component
-class DecisionWriter {
+class FraudDecisionWriter {
 
     static final String CONSUMER = "fraud-screening";
 
-    private final TransferEventClaimPort transferEventClaim;
+    private final TransferEventIdempotencyPort transferEventIdempotency;
     private final FraudCaseStorePort fraudCaseStore;
     private final FraudResultPublishingPort fraudResultPublishing;
     private final Clock clock;
 
-    DecisionWriter(
-            TransferEventClaimPort transferEventClaim,
+    FraudDecisionWriter(
+            TransferEventIdempotencyPort transferEventIdempotency,
             FraudCaseStorePort fraudCaseStore,
             FraudResultPublishingPort fraudResultPublishing,
             Clock clock) {
-        this.transferEventClaim = transferEventClaim;
+        this.transferEventIdempotency = transferEventIdempotency;
         this.fraudCaseStore = fraudCaseStore;
         this.fraudResultPublishing = fraudResultPublishing;
         this.clock = clock;
@@ -41,8 +41,8 @@ class DecisionWriter {
 
     /** @return false when the event was already handled, in which case nothing is written. */
     @Transactional
-    boolean tryRecord(TransferWithReservedFunds transfer, SenderActivity activity, FraudAssessment assessment) {
-        if (!transferEventClaim.tryMarkProcessed(transfer.eventId(), CONSUMER)) {
+    boolean tryRecordDecision(TransferWithReservedFunds transfer, SenderActivity activity, FraudAssessment assessment) {
+        if (!transferEventIdempotency.tryMarkProcessed(transfer.eventId(), CONSUMER)) {
             return false;
         }
         if (assessment.decision() == FraudDecision.FLAGGED) {

@@ -19,7 +19,7 @@ class FraudResultPostgresAdapter implements FraudResultPublishingPort {
 
     @Override
     public void enqueue(OutgoingFraudResultEvent result) {
-        OutboxRow row = OutboxRow.fromOutgoingFraudResultEvent(result, jsonMapper);
+        FraudResultOutboxRow row = FraudResultOutboxRow.fromOutgoingFraudResultEvent(result, jsonMapper);
         jdbc.sql("""
                         insert into outbox (id, aggregate_type, aggregate_id, event_type, payload)
                         values (:id, :aggregateType, :aggregateId, :eventType, cast(:payload as jsonb))

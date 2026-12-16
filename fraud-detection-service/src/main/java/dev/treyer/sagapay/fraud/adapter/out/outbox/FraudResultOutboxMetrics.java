@@ -7,13 +7,13 @@ import org.springframework.stereotype.Component;
 /** Read from the database at each scrape: only the instance holding the publisher lock could keep
  * them up to date in memory, and a stalled outbox is exactly when no instance publishes. */
 @Component
-class OutboxMetrics {
+class FraudResultOutboxMetrics {
 
-    OutboxMetrics(MeterRegistry registry, OutboxTable outbox) {
-        Gauge.builder("outbox.oldest.unpublished.age", outbox, OutboxTable::oldestPublishableAgeSeconds)
+    FraudResultOutboxMetrics(MeterRegistry registry, FraudResultOutboxTable outbox) {
+        Gauge.builder("outbox.oldest.unpublished.age", outbox, FraudResultOutboxTable::oldestPublishableAgeSeconds)
                 .baseUnit("seconds")
                 .register(registry);
-        Gauge.builder("outbox.quarantined.keys", outbox, OutboxTable::countQuarantinedKeys)
+        Gauge.builder("outbox.quarantined.keys", outbox, FraudResultOutboxTable::countQuarantinedKeys)
                 .register(registry);
     }
 }

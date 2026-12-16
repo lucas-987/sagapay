@@ -43,7 +43,7 @@ class FraudPostgresAdaptersTest {
 
     @Test
     void anEventSeenForTheFirstTimeIsRecorded() {
-        boolean first = new TransferEventClaimPostgresAdapter(jdbc()).tryMarkProcessed(EVENT, "fraud-screening");
+        boolean first = new TransferEventIdempotencyPostgresAdapter(jdbc()).tryMarkProcessed(EVENT, "fraud-screening");
 
         assertThat(first).isTrue();
         assertThat(jdbcTemplate.queryForList("select event_id, consumer from processed_events"))
@@ -52,7 +52,7 @@ class FraudPostgresAdaptersTest {
 
     @Test
     void anEventSeenAgainIsReportedAsDuplicateAndRecordedOnce() {
-        TransferEventClaimPostgresAdapter adapter = new TransferEventClaimPostgresAdapter(jdbc());
+        TransferEventIdempotencyPostgresAdapter adapter = new TransferEventIdempotencyPostgresAdapter(jdbc());
         adapter.tryMarkProcessed(EVENT, "fraud-screening");
 
         boolean second = adapter.tryMarkProcessed(EVENT, "fraud-screening");

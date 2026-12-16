@@ -24,12 +24,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-class OutboxRelayJobTraceparentTest {
+class FraudResultOutboxRelayJobTraceparentTest {
 
     private static final String TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
     private static final String SPAN_ID = "00f067aa0ba902b7";
 
-    private final OutboxTable outbox = mock(OutboxTable.class);
+    private final FraudResultOutboxTable outbox = mock(FraudResultOutboxTable.class);
 
     @SuppressWarnings("unchecked")
     private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
@@ -38,7 +38,7 @@ class OutboxRelayJobTraceparentTest {
     private final Span span = mock(Span.class);
     private final TraceContext context = mock(TraceContext.class);
 
-    private final OutboxRelayJob relay = new OutboxRelayJob(
+    private final FraudResultOutboxRelayJob relay = new FraudResultOutboxRelayJob(
             outbox,
             kafka,
             JsonMapper.builder().build(),

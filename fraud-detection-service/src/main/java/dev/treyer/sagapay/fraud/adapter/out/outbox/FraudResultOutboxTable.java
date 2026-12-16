@@ -11,14 +11,14 @@ import java.util.UUID;
  * tables.
  */
 @Component
-class OutboxTable {
+class FraudResultOutboxTable {
 
     // Each service has its own database, so this only has to differ from its other advisory locks.
     private static final long PUBLISHER_LOCK = 1;
 
     private final JdbcClient jdbc;
 
-    OutboxTable(JdbcClient jdbc) {
+    FraudResultOutboxTable(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }
 

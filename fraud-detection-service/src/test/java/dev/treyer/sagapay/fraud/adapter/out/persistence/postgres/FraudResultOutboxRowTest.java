@@ -17,7 +17,7 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class OutboxRowTest {
+class FraudResultOutboxRowTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final UUID TRANSFER = UUID.fromString("44444444-4444-4444-4444-444444444444");
@@ -54,15 +54,15 @@ class OutboxRowTest {
     @MethodSource("events")
     @DisplayName("A fraud result is written as one outbox row of the transfer, under its event name, with its payload")
     void aResultIsWrittenAsOneRow(OutgoingFraudResultEvent event, String eventType, String payload) {
-        OutboxRow row = OutboxRow.fromOutgoingFraudResultEvent(event, JSON);
+        FraudResultOutboxRow row = FraudResultOutboxRow.fromOutgoingFraudResultEvent(event, JSON);
 
         assertThat(row.getId()).isNotNull();
         assertThat(row)
                 .extracting(
-                        OutboxRow::getAggregateType,
-                        OutboxRow::getAggregateId,
-                        OutboxRow::getEventType,
-                        OutboxRow::getPayload)
+                        FraudResultOutboxRow::getAggregateType,
+                        FraudResultOutboxRow::getAggregateId,
+                        FraudResultOutboxRow::getEventType,
+                        FraudResultOutboxRow::getPayload)
                 .containsExactly("Transfer", TRANSFER, eventType, payload);
     }
 
@@ -72,8 +72,8 @@ class OutboxRowTest {
         OutgoingFraudResultEvent event = new OutgoingFraudResultEvent.TransferCleared(
                 TRANSFER, SENDER, BigDecimal.ZERO, List.of(), "rules-v1", AT);
 
-        OutboxRow first = OutboxRow.fromOutgoingFraudResultEvent(event, JSON);
-        OutboxRow second = OutboxRow.fromOutgoingFraudResultEvent(event, JSON);
+        FraudResultOutboxRow first = FraudResultOutboxRow.fromOutgoingFraudResultEvent(event, JSON);
+        FraudResultOutboxRow second = FraudResultOutboxRow.fromOutgoingFraudResultEvent(event, JSON);
 
         assertThat(first.getId()).isNotNull().isNotEqualTo(second.getId());
     }

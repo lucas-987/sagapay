@@ -16,7 +16,7 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 @AnalyzeClasses(packages = "dev.treyer.sagapay.fraud", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
 
-    private static final String OUTBOX_ROW_TYPE = ".*\\.(OutboxRow|PublishableEvent)(\\$.*)?";
+    private static final String OUTBOX_ROW_TYPE = ".*\\.(FraudResultOutboxRow|PublishableEvent)(\\$.*)?";
 
     @ArchTest
     static final ArchRule namesFollowTheDomain = NamingRules.namesFollowTheDomain(

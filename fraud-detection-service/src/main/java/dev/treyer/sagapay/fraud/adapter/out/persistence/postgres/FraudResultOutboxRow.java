@@ -10,7 +10,7 @@ import java.util.UUID;
  * A row of {@code outbox}, built only from the event it records: the payload column holds that
  * event's payload record and nothing else.
  */
-final class OutboxRow {
+final class FraudResultOutboxRow {
 
     private static final String TRANSFER_AGGREGATE = "Transfer";
 
@@ -20,7 +20,7 @@ final class OutboxRow {
     private final String eventType;
     private final String payload;
 
-    private OutboxRow(UUID id, String aggregateType, UUID aggregateId, String eventType, String payload) {
+    private FraudResultOutboxRow(UUID id, String aggregateType, UUID aggregateId, String eventType, String payload) {
         this.id = Objects.requireNonNull(id, "id");
         this.aggregateType = Objects.requireNonNull(aggregateType, "aggregateType");
         this.aggregateId = Objects.requireNonNull(aggregateId, "aggregateId");
@@ -29,9 +29,9 @@ final class OutboxRow {
     }
 
     /** The id is the CloudEvent {@code id} of the publication, so a row republished after a crash keeps it. */
-    static OutboxRow fromOutgoingFraudResultEvent(OutgoingFraudResultEvent event, JsonMapper jsonMapper) {
+    static FraudResultOutboxRow fromOutgoingFraudResultEvent(OutgoingFraudResultEvent event, JsonMapper jsonMapper) {
         FraudResultPayload payload = FraudResultPayload.fromOutgoingFraudResultEvent(event);
-        return new OutboxRow(
+        return new FraudResultOutboxRow(
                 UUID.randomUUID(),
                 TRANSFER_AGGREGATE,
                 event.transferId(),

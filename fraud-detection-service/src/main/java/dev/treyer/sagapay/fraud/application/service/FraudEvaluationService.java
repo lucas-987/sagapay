@@ -31,12 +31,13 @@ class FraudEvaluationService implements EvaluateTransferUseCase, RecordPostedTra
 
     private final SenderHistoryStorePort senderHistoryStore;
     private final FraudScorer scorer;
-    private final DecisionWriter decisions;
+    private final FraudDecisionWriter decisionWriter;
 
-    FraudEvaluationService(SenderHistoryStorePort senderHistoryStore, FraudScorer scorer, DecisionWriter decisions) {
+    FraudEvaluationService(
+            SenderHistoryStorePort senderHistoryStore, FraudScorer scorer, FraudDecisionWriter decisionWriter) {
         this.senderHistoryStore = senderHistoryStore;
         this.scorer = scorer;
-        this.decisions = decisions;
+        this.decisionWriter = decisionWriter;
     }
 
     @Override
@@ -44,7 +45,7 @@ class FraudEvaluationService implements EvaluateTransferUseCase, RecordPostedTra
         SenderActivity activity = senderHistoryStore.getSenderActivity(transfer.senderId());
         FraudAssessment assessment =
                 scorer.evaluate(new TransferToEvaluate(transfer.recipientId(), transfer.amount()), activity);
-        if (!decisions.tryRecord(transfer, activity, assessment)) {
+        if (!decisionWriter.tryRecordDecision(transfer, activity, assessment)) {
             log.info("duplicate transfer event skipped", kv("transfer.id", transfer.transferId()));
             return;
         }
@@ -53,7 +54,7 @@ class FraudEvaluationService implements EvaluateTransferUseCase, RecordPostedTra
                 kv("transfer.id", transfer.transferId()),
                 kv("fraud.decision", assessment.decision()),
                 kv("fraud.score", assessment.score()));
-        recordInSenderHistoryBestEffort(transfer);
+        recordInSenderHistoryOrLogFailure(transfer);
     }
 
     @Override
@@ -61,7 +62,7 @@ class FraudEvaluationService implements EvaluateTransferUseCase, RecordPostedTra
         senderHistoryStore.recordRecipient(senderId, recipientId);
     }
 
-    private void recordInSenderHistoryBestEffort(TransferWithReservedFunds transfer) {
+    private void recordInSenderHistoryOrLogFailure(TransferWithReservedFunds transfer) {
         try {
             senderHistoryStore.recordTransfer(transfer.senderId(), transfer.transferId());
         } catch (RuntimeException e) {

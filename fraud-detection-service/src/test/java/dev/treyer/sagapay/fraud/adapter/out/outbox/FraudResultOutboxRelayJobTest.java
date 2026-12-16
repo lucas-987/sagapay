@@ -49,10 +49,10 @@ import static org.mockito.Mockito.verify;
 // never competes with the explicit drain() calls below.
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(properties = "outbox.poll-interval-ms=3600000")
-class OutboxRelayJobTest {
+class FraudResultOutboxRelayJobTest {
 
     @Autowired
-    private OutboxRelayJob relay;
+    private FraudResultOutboxRelayJob relay;
 
     @Autowired
     private JdbcTemplate jdbc;

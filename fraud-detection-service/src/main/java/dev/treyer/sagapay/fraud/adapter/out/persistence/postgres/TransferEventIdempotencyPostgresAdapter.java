@@ -1,17 +1,17 @@
 package dev.treyer.sagapay.fraud.adapter.out.persistence.postgres;
 
-import dev.treyer.sagapay.fraud.application.port.out.TransferEventClaimPort;
+import dev.treyer.sagapay.fraud.application.port.out.TransferEventIdempotencyPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
 
 @Component
-class TransferEventClaimPostgresAdapter implements TransferEventClaimPort {
+class TransferEventIdempotencyPostgresAdapter implements TransferEventIdempotencyPort {
 
     private final JdbcClient jdbc;
 
-    TransferEventClaimPostgresAdapter(JdbcClient jdbc) {
+    TransferEventIdempotencyPostgresAdapter(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }
 

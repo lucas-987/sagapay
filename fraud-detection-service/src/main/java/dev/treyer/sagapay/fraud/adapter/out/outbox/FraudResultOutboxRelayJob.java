@@ -30,21 +30,21 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
  * after it keep their order; a permanent one sets its key aside, and the other keys go on.
  */
 @Component
-class OutboxRelayJob {
+class FraudResultOutboxRelayJob {
 
-    private static final Logger log = LoggerFactory.getLogger(OutboxRelayJob.class);
+    private static final Logger log = LoggerFactory.getLogger(FraudResultOutboxRelayJob.class);
 
     private static final String TRACEPARENT_VERSION = "00";
 
-    private final OutboxTable outbox;
+    private final FraudResultOutboxTable outbox;
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final JsonMapper jsonMapper;
     private final Tracer tracer;
     private final int batchSize;
     private final String topic;
 
-    OutboxRelayJob(
-            OutboxTable outbox,
+    FraudResultOutboxRelayJob(
+            FraudResultOutboxTable outbox,
             KafkaTemplate<String, String> kafkaTemplate,
             JsonMapper jsonMapper,
             Tracer tracer,

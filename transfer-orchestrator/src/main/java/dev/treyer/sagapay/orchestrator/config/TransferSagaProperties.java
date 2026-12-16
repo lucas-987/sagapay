@@ -13,18 +13,17 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties(prefix = "saga")
 public record TransferSagaProperties(
-        @NotNull @Valid Reprise reprise,
-        @NotNull @Valid Deadline deadline,
+        @NotNull @Valid Resumption resumption,
+        @NotNull @Valid Expiry expiry,
         @NotNull @Valid Screening screening,
         @NotNull @Valid Confirmation confirmation) {
 
-    public record Reprise(
+    public record Resumption(
             @PositiveOrZero long gracePeriodMs,
-            @Positive long sweepIntervalMs,
+            @Positive long intervalMs,
             @Min(1) int batchSize) {}
 
-    public record Deadline(
-            @Positive long sweepIntervalMs, @Min(1) int batchSize) {}
+    public record Expiry(@Positive long intervalMs, @Min(1) int batchSize) {}
 
     public record Screening(@Positive long timeoutMs) {}
 
@@ -33,11 +32,11 @@ public record TransferSagaProperties(
 
     public TransferSagaSettings toSettings() {
         return new TransferSagaSettings(
-                reprise.gracePeriodMs(),
+                resumption.gracePeriodMs(),
                 screening.timeoutMs(),
                 confirmation.windowMs(),
                 confirmation.reservationMarginMs(),
-                deadline.batchSize(),
-                reprise.batchSize());
+                expiry.batchSize(),
+                resumption.batchSize());
     }
 }

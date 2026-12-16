@@ -52,7 +52,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
             "ledger.grpc.deadline-ms=5000",
             "saga.screening.timeout-ms=8000",
             "saga.confirmation.window-ms=8000",
-            "saga.deadline.sweep-interval-ms=500"
+            "saga.expiry.interval-ms=500"
         })
 class FraudSagaE2ETest {
 

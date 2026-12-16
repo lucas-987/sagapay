@@ -45,7 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** The background jobs are pushed out of the way so that only the two racing threads act. */
 @Import({TestcontainersConfiguration.class, ConfirmExpiryRaceTest.RecordingLedgerConfig.class})
-@SpringBootTest(properties = {"saga.deadline.sweep-interval-ms=3600000", "saga.reprise.sweep-interval-ms=3600000"})
+@SpringBootTest(properties = {"saga.expiry.interval-ms=3600000", "saga.resumption.interval-ms=3600000"})
 class ConfirmExpiryRaceTest {
 
     private static final String CODE = "test-verification-code";

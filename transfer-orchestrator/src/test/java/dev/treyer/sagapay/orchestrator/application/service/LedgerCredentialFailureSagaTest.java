@@ -60,9 +60,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import({TestcontainersConfiguration.class, LedgerCredentialFailureSagaTest.CredentialConfig.class})
 @SpringBootTest(
         properties = {
-            "saga.deadline.sweep-interval-ms=3600000",
-            "saga.reprise.sweep-interval-ms=3600000",
-            "saga.reprise.grace-period-ms=0"
+            "saga.expiry.interval-ms=3600000",
+            "saga.resumption.interval-ms=3600000",
+            "saga.resumption.grace-period-ms=0"
         })
 class LedgerCredentialFailureSagaTest {
 

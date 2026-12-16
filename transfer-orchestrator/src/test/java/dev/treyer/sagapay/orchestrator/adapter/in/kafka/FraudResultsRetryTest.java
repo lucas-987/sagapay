@@ -46,7 +46,7 @@ import static org.awaitility.Awaitility.await;
  * The back-off is the production one: three retries, one second apart.
  */
 @Import({TestcontainersConfiguration.class, FraudResultsRetryTest.TestBeans.class})
-@TestPropertySource(properties = "saga.reprise.sweep-interval-ms=3600000")
+@TestPropertySource(properties = "saga.resumption.interval-ms=3600000")
 @SpringBootTest
 class FraudResultsRetryTest {
 

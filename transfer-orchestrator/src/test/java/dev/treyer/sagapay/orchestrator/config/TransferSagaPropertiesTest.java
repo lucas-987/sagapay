@@ -41,11 +41,11 @@ class TransferSagaPropertiesTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "saga.reprise.grace-period-ms=-1",
-                "saga.reprise.sweep-interval-ms=0",
-                "saga.reprise.batch-size=0",
-                "saga.deadline.sweep-interval-ms=0",
-                "saga.deadline.batch-size=0",
+                "saga.resumption.grace-period-ms=-1",
+                "saga.resumption.interval-ms=0",
+                "saga.resumption.batch-size=0",
+                "saga.expiry.interval-ms=0",
+                "saga.expiry.batch-size=0",
                 "saga.screening.timeout-ms=0",
                 "saga.confirmation.window-ms=0",
                 "saga.confirmation.reservation-margin-ms=-1",
@@ -61,7 +61,7 @@ class TransferSagaPropertiesTest {
 
     @Test
     void aZeroGracePeriodIsAllowed() {
-        runner.withPropertyValues("saga.reprise.grace-period-ms=0")
+        runner.withPropertyValues("saga.resumption.grace-period-ms=0")
                 .run(context -> assertThat(context).hasNotFailed());
     }
 }

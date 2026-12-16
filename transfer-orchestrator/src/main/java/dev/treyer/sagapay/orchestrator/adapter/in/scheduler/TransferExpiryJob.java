@@ -20,8 +20,8 @@ public class TransferExpiryJob {
     /** {@code fixedDelay}, so a slow run cannot overlap with the next one; the first
      * run waits one interval, so the application is ready before it ends anything. */
     @Scheduled(
-            initialDelayString = "${saga.deadline.sweep-interval-ms:1000}",
-            fixedDelayString = "${saga.deadline.sweep-interval-ms:1000}")
+            initialDelayString = "${saga.expiry.interval-ms:1000}",
+            fixedDelayString = "${saga.expiry.interval-ms:1000}")
     public void expireOverdueTransfers() {
         expireOverdueTransfersUseCase.expireOverdueTransfers();
     }

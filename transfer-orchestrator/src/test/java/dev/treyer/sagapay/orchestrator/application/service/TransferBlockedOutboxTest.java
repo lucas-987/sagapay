@@ -37,7 +37,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
 
 @Import({TestcontainersConfiguration.class, TransferBlockedOutboxTest.ReservingLedgerConfig.class})
-@SpringBootTest(properties = {"saga.deadline.sweep-interval-ms=3600000", "saga.reprise.sweep-interval-ms=3600000"})
+@SpringBootTest(properties = {"saga.expiry.interval-ms=3600000", "saga.resumption.interval-ms=3600000"})
 class TransferBlockedOutboxTest {
 
     private static final String BLOCKED_EVENT = "TransferBlocked";

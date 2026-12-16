@@ -26,7 +26,7 @@ public class TransferResumptionJob {
     }
 
     /** {@code fixedDelay}, so a slow run cannot overlap with the next one. */
-    @Scheduled(fixedDelayString = "${saga.reprise.sweep-interval-ms:60000}")
+    @Scheduled(fixedDelayString = "${saga.resumption.interval-ms:60000}")
     public void resumeStuckTransfers() {
         int resumed = resumeStuckTransfersUseCase.resumeStuckTransfers();
         if (resumed > 0) {

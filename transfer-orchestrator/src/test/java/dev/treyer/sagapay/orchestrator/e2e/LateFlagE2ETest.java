@@ -48,7 +48,7 @@ import static org.awaitility.Awaitility.await;
             "saga.screening.timeout-ms=8000",
             "saga.confirmation.window-ms=8000",
             "saga.confirmation.reservation-margin-ms=3600000",
-            "saga.deadline.sweep-interval-ms=500"
+            "saga.expiry.interval-ms=500"
         })
 class LateFlagE2ETest {
 

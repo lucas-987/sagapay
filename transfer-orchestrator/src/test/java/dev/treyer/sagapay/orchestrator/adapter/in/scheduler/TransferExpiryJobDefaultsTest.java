@@ -9,10 +9,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TransferExpiryJobDefaultsTest {
 
     @Test
-    void theSweepIntervalDefaultsToOneSecond() {
+    void theExpiryIntervalDefaultsToOneSecond() {
         new ApplicationContextRunner()
                 .withInitializer(new ConfigDataApplicationContextInitializer())
-                .run(context -> assertThat(context.getEnvironment().getProperty("saga.deadline.sweep-interval-ms"))
+                .run(context -> assertThat(context.getEnvironment().getProperty("saga.expiry.interval-ms"))
                         .isEqualTo("1000"));
     }
 }

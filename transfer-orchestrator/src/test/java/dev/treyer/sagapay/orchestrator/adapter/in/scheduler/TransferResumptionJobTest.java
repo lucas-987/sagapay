@@ -36,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * move them on. */
 @Import({TestcontainersConfiguration.class, TransferResumptionJobTest.FakeLedgerFundsPortConfig.class})
 // Only the explicit calls may run the job.
-@TestPropertySource(properties = {"saga.reprise.grace-period-ms=0", "saga.reprise.sweep-interval-ms=3600000"})
+@TestPropertySource(properties = {"saga.resumption.grace-period-ms=0", "saga.resumption.interval-ms=3600000"})
 @SpringBootTest
 class TransferResumptionJobTest {
 

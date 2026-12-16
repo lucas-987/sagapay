@@ -28,7 +28,7 @@ import static org.mockito.Mockito.verify;
  * move them on. */
 @Import(TestcontainersConfiguration.class)
 // Only the explicit calls may run the job.
-@TestPropertySource(properties = "saga.deadline.sweep-interval-ms=3600000")
+@TestPropertySource(properties = "saga.expiry.interval-ms=3600000")
 @SpringBootTest
 class TransferExpiryJobTest {
 

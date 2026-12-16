@@ -131,7 +131,7 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 | `SAGA_CONFIRMATION_WINDOW_MS` | how long a blocked transfer waits for its confirmation, less if its reservation expires first | `120000` |
 | `SAGA_SCREENING_TIMEOUT_MS` | how long the orchestrator waits for the fraud verdict | `10000` |
 | `SAGA_CONFIRMATION_RESERVATION_MARGIN_MS` | time kept between a confirmation deadline and the expiry of the reservation | `5000` |
-| `SAGA_REPRISE_BATCH_SIZE` | transfers a recovery pass takes per kind of work | `100` |
+| `SAGA_RESUMPTION_BATCH_SIZE` | transfers a run of the resumption job takes per kind of work | `100` |
 | `LEDGER_RESERVATION_TTL_MS` | how long a reservation holds its money, at least 60000 | `300000` |
 | `FRAUD_RULES_VELOCITY_WINDOW_SECONDS` | length of the window the velocity rule counts over | `3600` |
 | `GATEWAY_HOST_PORT` | host port the gateway is published on; the examples below assume the default | `8080` |

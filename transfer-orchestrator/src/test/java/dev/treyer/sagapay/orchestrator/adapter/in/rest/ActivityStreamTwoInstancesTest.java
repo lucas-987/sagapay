@@ -60,8 +60,8 @@ class ActivityStreamTwoInstancesTest {
                         "--spring.flyway.user=" + postgres.getUsername(),
                         "--spring.flyway.password=" + postgres.getPassword(),
                         "--spring.flyway.placeholders.orchestratorAppPassword=unused",
-                        "--saga.reprise.sweep-interval-ms=3600000",
-                        "--saga.deadline.sweep-interval-ms=3600000");
+                        "--saga.resumption.interval-ms=3600000",
+                        "--saga.expiry.interval-ms=3600000");
     }
 
     private static int portOf(ConfigurableApplicationContext instance) {

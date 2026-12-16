@@ -19,7 +19,7 @@ import static org.awaitility.Awaitility.await;
 
 /** No explicit call: the scheduler itself, at the configured interval, ends the transfer. */
 @Import(TestcontainersConfiguration.class)
-@TestPropertySource(properties = "saga.deadline.sweep-interval-ms=100")
+@TestPropertySource(properties = "saga.expiry.interval-ms=100")
 @SpringBootTest
 class TransferExpiryJobScheduleTest {
 

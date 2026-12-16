@@ -39,7 +39,7 @@ import static org.awaitility.Awaitility.await;
 /** The topics have one partition, so records are consumed in the order they are sent. */
 @Import({TestcontainersConfiguration.class, FraudResultsConsumerTest.TestBeans.class})
 // Only the listener may move the transfers.
-@TestPropertySource(properties = "saga.reprise.sweep-interval-ms=3600000")
+@TestPropertySource(properties = "saga.resumption.interval-ms=3600000")
 @SpringBootTest
 class FraudResultsConsumerTest {
 

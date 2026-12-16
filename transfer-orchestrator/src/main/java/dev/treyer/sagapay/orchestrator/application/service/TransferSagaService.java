@@ -86,9 +86,9 @@ public class TransferSagaService
     private final TransferSagaTransitionWriter transitionWriter;
     private final TransferMetricsPort transferMetrics;
     private final Clock clock;
-    private final long repriseGracePeriodMs;
+    private final long resumptionGracePeriodMs;
     private final int overdueBatchSize;
-    private final int repriseBatchSize;
+    private final int resumptionBatchSize;
     private final byte[] verificationCode;
 
     public TransferSagaService(
@@ -115,9 +115,9 @@ public class TransferSagaService
         this.transitionWriter = transitionWriter;
         this.transferMetrics = transferMetrics;
         this.clock = clock;
-        this.repriseGracePeriodMs = settings.repriseGracePeriodMs();
+        this.resumptionGracePeriodMs = settings.resumptionGracePeriodMs();
         this.overdueBatchSize = settings.overdueBatchSize();
-        this.repriseBatchSize = settings.repriseBatchSize();
+        this.resumptionBatchSize = settings.resumptionBatchSize();
         this.verificationCode = verificationCode.getBytes(StandardCharsets.UTF_8);
     }
 
@@ -169,7 +169,7 @@ public class TransferSagaService
         try {
             reserveFunds(transferId);
         } catch (LedgerUnavailableException e) {
-            log.warn("ledger unavailable, transfer left for the reprise poller", kv("transfer.id", transferId), e);
+            log.warn("ledger unavailable, transfer left for the resumption job", kv("transfer.id", transferId), e);
         }
     }
 
@@ -229,7 +229,7 @@ public class TransferSagaService
         } catch (LedgerUnavailableException e) {
             // CLEARED is durable: the resumption job posts it once the ledger is back.
             log.warn(
-                    "ledger unavailable, transfer stays cleared for the reprise poller",
+                    "ledger unavailable, transfer stays cleared for the resumption job",
                     kv("transfer.id", result.transferId()),
                     e);
         }
@@ -257,7 +257,7 @@ public class TransferSagaService
         try {
             releaseReservation(requireTransfer(transferId));
         } catch (LedgerUnavailableException e) {
-            log.warn("ledger unavailable, release left for the reprise poller", kv("transfer.id", transferId), e);
+            log.warn("ledger unavailable, release left for the resumption job", kv("transfer.id", transferId), e);
         }
     }
 
@@ -267,7 +267,7 @@ public class TransferSagaService
             postTransfer(transferId);
         } catch (LedgerUnavailableException e) {
             log.warn(
-                    "ledger unavailable, cleared transfer left for the reprise poller",
+                    "ledger unavailable, cleared transfer left for the resumption job",
                     kv("transfer.id", transferId),
                     e);
         }
@@ -307,16 +307,17 @@ public class TransferSagaService
 
     @Override
     public int resumeStuckTransfers() {
-        Instant cutoff = clock.instant().minusMillis(repriseGracePeriodMs);
+        Instant cutoff = clock.instant().minusMillis(resumptionGracePeriodMs);
         List<Resumption> resumptions = List.of(
                 new Resumption(
-                        () -> transferBacklog.listStuck(TransferStatus.INITIATED, cutoff, repriseBatchSize),
+                        () -> transferBacklog.listStuck(TransferStatus.INITIATED, cutoff, resumptionBatchSize),
                         transfer -> reserveFunds(transfer.getId())),
                 new Resumption(
-                        () -> transferBacklog.listStuck(TransferStatus.CLEARED, cutoff, repriseBatchSize),
+                        () -> transferBacklog.listStuck(TransferStatus.CLEARED, cutoff, resumptionBatchSize),
                         transfer -> postTransfer(transfer.getId())),
                 new Resumption(
-                        () -> transferBacklog.listReleasesPending(cutoff, repriseBatchSize), this::releaseReservation));
+                        () -> transferBacklog.listReleasesPending(cutoff, resumptionBatchSize),
+                        this::releaseReservation));
         int resumed = 0;
         try {
             for (Resumption resumption : resumptions) {
@@ -334,7 +335,7 @@ public class TransferSagaService
             }
         } catch (LedgerUnavailableException e) {
             // The remaining transfers need the same ledger: retry them at the next run.
-            log.warn("ledger unavailable, saga reprise sweep stopped early", kv("transfer.resumed.count", resumed), e);
+            log.warn("ledger unavailable, resumption run stopped early", kv("transfer.resumed.count", resumed), e);
         }
         return resumed;
     }
@@ -376,7 +377,7 @@ public class TransferSagaService
         } catch (LedgerUnavailableException e) {
             // The pending release is left to the resumption job; the remaining transfers
             // need the same ledger and stay overdue for the next run.
-            log.warn("ledger unavailable, overdue sweep stopped early", kv("transfer.failed.count", ended), e);
+            log.warn("ledger unavailable, expiry run stopped early", kv("transfer.failed.count", ended), e);
         }
         return ended;
     }

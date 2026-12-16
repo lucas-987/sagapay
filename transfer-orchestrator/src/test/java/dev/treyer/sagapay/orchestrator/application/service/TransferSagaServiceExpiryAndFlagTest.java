@@ -48,7 +48,7 @@ import static org.mockito.Mockito.when;
 
 class TransferSagaServiceExpiryAndFlagTest {
 
-    private static final int REPRISE_BATCH_SIZE = 7;
+    private static final int RESUMPTION_BATCH_SIZE = 7;
 
     private final TransferLookupPort transferLookup = mock(TransferLookupPort.class);
     private final TransferBacklogPort transferBacklog = mock(TransferBacklogPort.class);
@@ -65,7 +65,7 @@ class TransferSagaServiceExpiryAndFlagTest {
             writer,
             transferMetrics,
             Clock.systemUTC(),
-            new TransferSagaSettings(5000, 10000, 120000, 5000, 100, REPRISE_BATCH_SIZE),
+            new TransferSagaSettings(5000, 10000, 120000, 5000, 100, RESUMPTION_BATCH_SIZE),
             "code");
 
     // Attached to the service's logger: without a Spring context the JSON format is not
@@ -139,9 +139,9 @@ class TransferSagaServiceExpiryAndFlagTest {
     void everyKindOfStuckWorkIsReadWithTheConfiguredBatchSize() {
         service.resumeStuckTransfers();
 
-        verify(transferBacklog).listStuck(eq(TransferStatus.INITIATED), any(), eq(REPRISE_BATCH_SIZE));
-        verify(transferBacklog).listStuck(eq(TransferStatus.CLEARED), any(), eq(REPRISE_BATCH_SIZE));
-        verify(transferBacklog).listReleasesPending(any(), eq(REPRISE_BATCH_SIZE));
+        verify(transferBacklog).listStuck(eq(TransferStatus.INITIATED), any(), eq(RESUMPTION_BATCH_SIZE));
+        verify(transferBacklog).listStuck(eq(TransferStatus.CLEARED), any(), eq(RESUMPTION_BATCH_SIZE));
+        verify(transferBacklog).listReleasesPending(any(), eq(RESUMPTION_BATCH_SIZE));
     }
 
     private ScreeningResult flagged(UUID transferId) {

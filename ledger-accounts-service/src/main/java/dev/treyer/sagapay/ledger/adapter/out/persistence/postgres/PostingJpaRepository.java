@@ -20,7 +20,7 @@ public interface PostingJpaRepository extends JpaRepository<Posting, UUID> {
             + "     or p.createdAt > :afterCreatedAt "
             + "     or (p.createdAt = :afterCreatedAt and p.id > :afterId)) "
             + "order by p.createdAt asc, p.id asc")
-    List<Posting> listPage(
+    List<Posting> findPage(
             @Param("accountId") UUID accountId,
             @Param("from") Instant from,
             @Param("afterCreatedAt") Instant afterCreatedAt,

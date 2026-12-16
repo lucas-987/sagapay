@@ -63,17 +63,18 @@ class TransferPostgresAdapter
 
     @Override
     public List<Transfer> listStuck(TransferStatus status, Instant cutoff, int limit) {
-        return repository.listStuck(status, cutoff, PageRequest.ofSize(limit));
+        return repository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAscIdAsc(
+                status, cutoff, PageRequest.ofSize(limit));
     }
 
     @Override
     public List<Transfer> listReleasesPending(Instant cutoff, int limit) {
-        return repository.listFailedWithPendingRelease(cutoff, PageRequest.ofSize(limit));
+        return repository.findFailedWithPendingRelease(cutoff, PageRequest.ofSize(limit));
     }
 
     @Override
     public List<Transfer> listOverdueScreenings(Instant now, int limit) {
-        return repository.listOverdue(
+        return repository.findOverdue(
                 TransferStatus.SCREENING.name(),
                 now,
                 limit,
@@ -83,7 +84,7 @@ class TransferPostgresAdapter
 
     @Override
     public List<Transfer> listOverdueConfirmations(Instant now, int limit) {
-        return repository.listOverdue(
+        return repository.findOverdue(
                 TransferStatus.BLOCKED.name(),
                 now,
                 limit,
@@ -100,7 +101,7 @@ class TransferPostgresAdapter
             Instant afterCreatedAt,
             UUID afterId,
             int maxRows) {
-        return repository.listPageForUser(
+        return repository.findPageForUser(
                 userId, includeSent, includeReceived, status, afterCreatedAt, afterId, PageRequest.ofSize(maxRows));
     }
 
@@ -143,12 +144,12 @@ class TransferPostgresAdapter
 
     @Override
     public void markReleasePending(UUID id) {
-        repository.updateReleasePending(id, true);
+        repository.setReleasePending(id, true);
     }
 
     @Override
     public void markReleaseSettled(UUID id) {
-        repository.updateReleasePending(id, false);
+        repository.setReleasePending(id, false);
     }
 
     // A transition names its transfer by id, so it changes that row or none.

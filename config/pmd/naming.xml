@@ -9,6 +9,8 @@
     </description>
 
     <exclude-pattern>.*/src/test/.*</exclude-pattern>
+    <!-- The method names of a Spring Data repository can be the query itself. -->
+    <exclude-pattern>.*/[A-Za-z]+JpaRepository\.java</exclude-pattern>
 
     <rule ref="category/java/codestyle.xml/LinguisticNaming"/>
 

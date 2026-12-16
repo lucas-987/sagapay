@@ -15,7 +15,8 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 
 /**
  * The naming rules of the backend, shared by every module's architecture test. A violation names
- * the class, method or field below the base package, and the rule it breaks.
+ * the class, method or field below the base package, and the rule it breaks. The methods of a Spring
+ * Data repository are not judged: their name can be the query itself.
  */
 public final class NamingRules {
 
@@ -53,6 +54,9 @@ public final class NamingRules {
                 fieldNames
                         .breach(field)
                         .ifPresent(breach -> report(events, type, name + "." + field.getName(), breach));
+            }
+            if (TypeNames.isSpringDataRepository(type)) {
+                return;
             }
             for (JavaMethod method : type.getMethods()) {
                 String parameters = method.getRawParameterTypes().stream()

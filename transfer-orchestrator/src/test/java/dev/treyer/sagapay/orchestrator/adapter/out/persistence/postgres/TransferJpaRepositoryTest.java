@@ -190,7 +190,7 @@ class TransferJpaRepositoryTest {
     }
 
     @Test
-    void listFailedWithPendingReleaseReturnsTheOldestFlaggedTransfersUpToTheLimit() {
+    void findFailedWithPendingReleaseReturnsTheOldestFlaggedTransfersUpToTheLimit() {
         Instant now = Instant.now();
         Instant cutoff = now.minus(1, ChronoUnit.MINUTES);
         UUID older = pendingRelease(now.minus(2, ChronoUnit.HOURS));
@@ -199,7 +199,7 @@ class TransferJpaRepositoryTest {
         pendingRelease(now);
         transferWith(TransferStatus.FAILED, now.minus(3, ChronoUnit.HOURS));
 
-        List<Transfer> found = transfers.listFailedWithPendingRelease(cutoff, PageRequest.ofSize(2));
+        List<Transfer> found = transfers.findFailedWithPendingRelease(cutoff, PageRequest.ofSize(2));
 
         assertThat(found).extracting(Transfer::getId).containsExactly(older, newer);
     }
@@ -211,27 +211,27 @@ class TransferJpaRepositoryTest {
     }
 
     @Test
-    void listStuckTakesTheLongestWaitingFirstUpToTheLimit() {
+    void findByStatusAndUpdatedAtBeforeTakesTheLongestWaitingFirstUpToTheLimit() {
         Instant now = Instant.now();
         UUID older = transferWith(TransferStatus.CLEARED, now.minus(3, ChronoUnit.HOURS));
         UUID newer = transferWith(TransferStatus.CLEARED, now.minus(2, ChronoUnit.HOURS));
         transferWith(TransferStatus.CLEARED, now.minus(1, ChronoUnit.HOURS));
         transferWith(TransferStatus.POSTED, now.minus(4, ChronoUnit.HOURS));
 
-        List<Transfer> found =
-                transfers.listStuck(TransferStatus.CLEARED, now.minus(1, ChronoUnit.MINUTES), PageRequest.ofSize(2));
+        List<Transfer> found = transfers.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAscIdAsc(
+                TransferStatus.CLEARED, now.minus(1, ChronoUnit.MINUTES), PageRequest.ofSize(2));
 
         assertThat(found).extracting(Transfer::getId).containsExactly(older, newer);
     }
 
     @Test
-    void listStuckLeavesOutATransferUpdatedAfterTheCutoff() {
+    void findByStatusAndUpdatedAtBeforeLeavesOutATransferUpdatedAfterTheCutoff() {
         Instant now = Instant.now();
         UUID stuck = transferWith(TransferStatus.CLEARED, now.minus(1, ChronoUnit.HOURS));
         transferWith(TransferStatus.CLEARED, now);
 
-        List<Transfer> found =
-                transfers.listStuck(TransferStatus.CLEARED, now.minus(1, ChronoUnit.MINUTES), PageRequest.ofSize(2));
+        List<Transfer> found = transfers.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAscIdAsc(
+                TransferStatus.CLEARED, now.minus(1, ChronoUnit.MINUTES), PageRequest.ofSize(2));
 
         assertThat(found).extracting(Transfer::getId).containsExactly(stuck);
     }
@@ -293,7 +293,7 @@ class TransferJpaRepositoryTest {
     }
 
     @Test
-    void listOverdueReturnsExactlyTheTransfersInThatStatusWhoseScreeningDeadlineIsPast() {
+    void findOverdueReturnsExactlyTheTransfersInThatStatusWhoseScreeningDeadlineIsPast() {
         Instant now = Instant.now();
         Instant past = now.minus(5, ChronoUnit.SECONDS);
         Instant future = now.plus(5, ChronoUnit.SECONDS);
@@ -304,48 +304,48 @@ class TransferJpaRepositoryTest {
         transferWithScreenDeadlines(TransferStatus.CLEARED, past);
         blockedTransfer(past, future);
 
-        List<Transfer> found = transfers.listOverdue(TransferStatus.SCREENING.name(), now, 10, "SCREEN", "RETRY");
+        List<Transfer> found = transfers.findOverdue(TransferStatus.SCREENING.name(), now, 10, "SCREEN", "RETRY");
 
         assertThat(found).extracting(Transfer::getId).containsExactly(screeningOverdue);
     }
 
     @Test
-    void listOverdueReturnsABlockedTransferWhoseConfirmationWindowIsPast() {
+    void findOverdueReturnsABlockedTransferWhoseConfirmationWindowIsPast() {
         Instant now = Instant.now();
         Instant past = now.minus(5, ChronoUnit.SECONDS);
         UUID blockedOverdue = blockedTransfer(now.plus(1, ChronoUnit.HOURS), past);
         transferWithScreenDeadlines(TransferStatus.SCREENING, past);
         blockedTransfer(past, now.plus(1, ChronoUnit.HOURS));
 
-        List<Transfer> found = transfers.listOverdue(TransferStatus.BLOCKED.name(), now, 10, "CONFIRM", "RETRY");
+        List<Transfer> found = transfers.findOverdue(TransferStatus.BLOCKED.name(), now, 10, "CONFIRM", "RETRY");
 
         assertThat(found).extracting(Transfer::getId).containsExactly(blockedOverdue);
     }
 
     @Test
-    void listOverdueFindsAConfirmationPastItsDeadlineWhenALaterScreenRowExists() {
+    void findOverdueFindsAConfirmationPastItsDeadlineWhenALaterScreenRowExists() {
         Instant now = Instant.now();
         UUID id = blockedTransfer(now.plus(1, ChronoUnit.HOURS), now.minus(5, ChronoUnit.SECONDS));
         jdbcTemplate.update("insert into saga_steps (transfer_id, step, outcome) values (?, 'SCREEN', 'OK')", id);
 
-        List<Transfer> found = transfers.listOverdue(TransferStatus.BLOCKED.name(), now, 10, "CONFIRM", "RETRY");
+        List<Transfer> found = transfers.findOverdue(TransferStatus.BLOCKED.name(), now, 10, "CONFIRM", "RETRY");
 
         assertThat(found).extracting(Transfer::getId).containsExactly(id);
     }
 
     @ParameterizedTest
     @CsvSource({"-1, true", "0, false", "1, false"})
-    void listOverdueIsStrictlyBeforeNow(long deadlineOffsetMillis, boolean returned) {
+    void findOverdueIsStrictlyBeforeNow(long deadlineOffsetMillis, boolean returned) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         UUID id = transferWithScreenDeadlines(TransferStatus.SCREENING, now.plusMillis(deadlineOffsetMillis));
 
-        List<Transfer> found = transfers.listOverdue(TransferStatus.SCREENING.name(), now, 10, "SCREEN", "RETRY");
+        List<Transfer> found = transfers.findOverdue(TransferStatus.SCREENING.name(), now, 10, "SCREEN", "RETRY");
 
         assertThat(found).extracting(Transfer::getId).isEqualTo(returned ? List.of(id) : List.of());
     }
 
     @Test
-    void listOverdueReturnsTheOldestDeadlinesFirstThenByIdAndStopsAtTheLimit() {
+    void findOverdueReturnsTheOldestDeadlinesFirstThenByIdAndStopsAtTheLimit() {
         Instant now = Instant.now();
         Instant older = now.minus(10, ChronoUnit.SECONDS);
         Instant newer = now.minus(5, ChronoUnit.SECONDS);
@@ -356,7 +356,7 @@ class TransferJpaRepositoryTest {
                 .sorted(java.util.Comparator.comparing(UUID::toString))
                 .toList();
 
-        List<Transfer> found = transfers.listOverdue(TransferStatus.SCREENING.name(), now, 2, "SCREEN", "RETRY");
+        List<Transfer> found = transfers.findOverdue(TransferStatus.SCREENING.name(), now, 2, "SCREEN", "RETRY");
 
         assertThat(found).extracting(Transfer::getId).containsExactly(oldest, tied.get(0));
     }

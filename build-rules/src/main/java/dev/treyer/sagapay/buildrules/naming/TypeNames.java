@@ -212,7 +212,7 @@ final class TypeNames {
     private static List<String> outboundAdapterBreaches(JavaClass type, Layer layer) {
         boolean implementsOutboundPort = !type.isInterface()
                 && interfacesOf(type, ".application.port.out").anyMatch(TypeNames::isOutboundPort);
-        boolean springData = type.isAssignableTo(SPRING_DATA_REPOSITORY);
+        boolean springData = isSpringDataRepository(type);
         if (!implementsOutboundPort && !springData) {
             return List.of();
         }
@@ -229,6 +229,10 @@ final class TypeNames {
     private static Stream<JavaClass> interfacesOf(JavaClass type, String portPackage) {
         return type.getAllRawInterfaces().stream()
                 .filter(port -> port.getPackageName().endsWith(portPackage));
+    }
+
+    static boolean isSpringDataRepository(JavaClass type) {
+        return type.isAssignableTo(SPRING_DATA_REPOSITORY);
     }
 
     // No adapter can implement a sealed outbound interface: it is the data a port carries.

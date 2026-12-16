@@ -25,7 +25,7 @@ class TransferSagaStepPostgresAdapter implements TransferSagaStepStorePort {
 
     @Override
     public List<TransferSagaStep> listStepsOfTransfer(UUID transferId) {
-        return repository.listStepsOfTransfer(transferId).stream()
+        return repository.findByTransferIdOrderByAtAscIdAsc(transferId).stream()
                 .map(mapper::transferSagaStepFromTransferSagaStepEntity)
                 .toList();
     }

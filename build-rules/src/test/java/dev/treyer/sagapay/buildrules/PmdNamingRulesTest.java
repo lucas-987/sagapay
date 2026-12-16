@@ -78,6 +78,13 @@ class PmdNamingRulesTest {
     }
 
     @ParameterizedTest
+    @CsvSource("interface AccountJpaRepository { int setOwner(String owner); }")
+    void leavesSpringDataRepositoriesAlone(String source) {
+        assertThat(brokenRules("src/main/java/AccountJpaRepository.java", source))
+                .isEmpty();
+    }
+
+    @ParameterizedTest
     @CsvSource("class AccountManager { void handle() {} }")
     void leavesTestCodeAlone(String source) {
         assertThat(brokenRules("src/test/java/Probe.java", source)).isEmpty();

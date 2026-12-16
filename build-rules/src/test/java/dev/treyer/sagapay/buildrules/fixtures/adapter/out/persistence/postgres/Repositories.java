@@ -4,7 +4,14 @@ import dev.treyer.sagapay.buildrules.fixtures.application.port.out.AccountStoreP
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.repository.Repository;
 
-interface AccountJpaRepository extends JpaRepository<String, String> {}
+import java.util.List;
+
+interface AccountJpaRepository extends JpaRepository<String, String> {
+
+    List<String> findByOwnerOrderByIdAsc(String owner);
+
+    boolean existsByOwner(String owner);
+}
 
 interface AccountRepository extends JpaRepository<String, String> {}
 

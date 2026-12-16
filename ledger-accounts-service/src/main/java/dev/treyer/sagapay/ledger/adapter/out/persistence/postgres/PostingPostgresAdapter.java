@@ -28,6 +28,6 @@ class PostingPostgresAdapter implements PostingStorePort {
     public List<Posting> listPage(UUID accountId, Instant from, PostingCursor after, int maxRows) {
         Instant afterCreatedAt = after == null ? null : after.createdAt();
         UUID afterId = after == null ? null : after.id();
-        return repository.listPage(accountId, from, afterCreatedAt, afterId, PageRequest.of(0, maxRows));
+        return repository.findPage(accountId, from, afterCreatedAt, afterId, PageRequest.of(0, maxRows));
     }
 }

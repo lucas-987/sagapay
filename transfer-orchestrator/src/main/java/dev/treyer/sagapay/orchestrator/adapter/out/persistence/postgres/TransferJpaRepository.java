@@ -21,13 +21,12 @@ public interface TransferJpaRepository extends JpaRepository<Transfer, UUID> {
 
     /** {@code updatedAt} tells how long a transfer has been in its status: only
      * transitions touch it. */
-    @Query("select t from Transfer t where t.status = :status and t.updatedAt < :cutoff order by t.updatedAt, t.id")
-    List<Transfer> listStuck(
-            @Param("status") TransferStatus status, @Param("cutoff") Instant cutoff, Pageable pageable);
+    List<Transfer> findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAscIdAsc(
+            TransferStatus status, Instant cutoff, Pageable pageable);
 
     @Query("select t from Transfer t where t.releasePending = true and t.updatedAt < :cutoff "
             + "order by t.updatedAt, t.id")
-    List<Transfer> listFailedWithPendingRelease(@Param("cutoff") Instant cutoff, Pageable pageable);
+    List<Transfer> findFailedWithPendingRelease(@Param("cutoff") Instant cutoff, Pageable pageable);
 
     /** The casts type the optional filters: a parameter used only in
      * {@code ? is null} gives Postgres no type. */
@@ -37,7 +36,7 @@ public interface TransferJpaRepository extends JpaRepository<Transfer, UUID> {
             + "and (cast(:afterCreatedAt as timestamp) is null or t.createdAt < :afterCreatedAt "
             + "     or (t.createdAt = :afterCreatedAt and t.id < :afterId)) "
             + "order by t.createdAt desc, t.id desc")
-    List<Transfer> listPageForUser(
+    List<Transfer> findPageForUser(
             @Param("userId") UUID userId,
             @Param("includeSent") boolean includeSent,
             @Param("includeReceived") boolean includeReceived,
@@ -57,7 +56,7 @@ public interface TransferJpaRepository extends JpaRepository<Transfer, UUID> {
             order by d.deadline, t.id
             limit :limit
             """)
-    List<Transfer> listOverdue(
+    List<Transfer> findOverdue(
             @Param("status") String status,
             @Param("now") Instant now,
             @Param("limit") int limit,
@@ -170,5 +169,5 @@ public interface TransferJpaRepository extends JpaRepository<Transfer, UUID> {
     // Not a transition: updatedAt stays the moment the transfer entered its status.
     @Modifying
     @Query("update Transfer t set t.releasePending = :pending where t.id = :id")
-    int updateReleasePending(@Param("id") UUID id, @Param("pending") boolean pending);
+    int setReleasePending(@Param("id") UUID id, @Param("pending") boolean pending);
 }

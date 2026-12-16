@@ -3,7 +3,7 @@ package dev.treyer.sagapay.buildrules.metrics.fixtures.adapter.out.metrics.micro
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 
-public class AccountMetricsMicrometerAdapter {
+class AccountMetricsMicrometerAdapter {
 
     private final Counter accountRegistered;
 
@@ -11,7 +11,7 @@ public class AccountMetricsMicrometerAdapter {
         this.accountRegistered = registry.counter("account.registered");
     }
 
-    public void markAccountRegistered() {
+    void markAccountRegistered() {
         accountRegistered.increment();
     }
 }

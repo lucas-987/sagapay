@@ -27,7 +27,8 @@ class VocabularyTest {
             "outboundPortVerbs", "[save]",
             "staticFactories", "[newInstance, 'from*']",
             "selfConversions", "[toString]",
-            "eventParticiples", "[Posted]");
+            "eventParticiples", "[Posted]",
+            "meterMechanisms", "[outbox]");
 
     @TempDir
     Path root;
@@ -66,7 +67,8 @@ class VocabularyTest {
                         List.of("save"),
                         List.of("newInstance", "from*"),
                         List.of("toString"),
-                        List.of("Posted")));
+                        List.of("Posted"),
+                        List.of("outbox")));
     }
 
     @Test
@@ -83,7 +85,8 @@ class VocabularyTest {
                         List.of("save"),
                         List.of("newInstance", "from*"),
                         List.of("toString"),
-                        List.of("Posted")));
+                        List.of("Posted"),
+                        List.of("outbox")));
     }
 
     @Test
@@ -156,6 +159,8 @@ class VocabularyTest {
             a star inside a factory | staticFactories | ['fr*om']   | camelCase
             no self-conversion      | selfConversions | []          | camelCase
             no participle           | eventParticiples | []         | PascalCase
+            no meter mechanism      | meterMechanisms | []          | lowercase
+            a capital in a mechanism | meterMechanisms | [outBox]   | lowercase
             """)
     void refusesAMalformedSharedList(String mistake, String key, String value, String casing) throws IOException {
         Map<String, String> entries = new HashMap<>(SHARED);

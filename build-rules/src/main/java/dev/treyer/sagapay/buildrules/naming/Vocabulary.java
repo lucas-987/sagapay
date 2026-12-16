@@ -19,6 +19,7 @@ import java.util.stream.Stream;
  * @param staticFactories names a static factory may carry, a trailing {@code *} marking a prefix
  * @param selfConversions names a method may carry to convert its own object
  * @param eventParticiples what happened to a business term, which may precede it in a type name
+ * @param meterMechanisms technical mechanisms whose name may start a meter's, in place of a term
  */
 public record Vocabulary(
         List<String> terms,
@@ -29,7 +30,8 @@ public record Vocabulary(
         List<String> outboundPortVerbs,
         List<String> staticFactories,
         List<String> selfConversions,
-        List<String> eventParticiples) {
+        List<String> eventParticiples,
+        List<String> meterMechanisms) {
 
     private static final String FILE_NAME = "naming-vocabulary.yaml";
     private static final String TERMS = "terms";
@@ -48,7 +50,8 @@ public record Vocabulary(
                 shared.outboundPortVerbs,
                 shared.staticFactories,
                 shared.selfConversions,
-                shared.eventParticiples);
+                shared.eventParticiples,
+                shared.meterMechanisms);
     }
 
     /** For the shared module itself, which owns no command. */
@@ -63,12 +66,14 @@ public record Vocabulary(
                 common.words("outboundPortVerbs", Casing.CAMEL),
                 common.words("staticFactories", Casing.CAMEL_OR_PREFIX),
                 common.words("selfConversions", Casing.CAMEL),
-                common.words("eventParticiples", Casing.PASCAL));
+                common.words("eventParticiples", Casing.PASCAL),
+                common.words("meterMechanisms", Casing.LOWER));
     }
 
     private enum Casing {
         PASCAL("([A-Z][a-z]+)+", "PascalCase"),
         CAMEL("[a-z][A-Za-z]*", "camelCase"),
+        LOWER("[a-z]+", "lowercase"),
         CAMEL_OR_PREFIX("[a-z][A-Za-z]*\\*?", "camelCase");
 
         private final Pattern shape;

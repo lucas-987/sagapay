@@ -11,7 +11,7 @@ class TransferMetricsMicrometerAdapter implements TransferMetricsPort {
     private final Counter confirmationWindowShortened;
 
     TransferMetricsMicrometerAdapter(MeterRegistry registry) {
-        this.confirmationWindowShortened = registry.counter("saga.confirmation.window.shortened");
+        this.confirmationWindowShortened = registry.counter("confirmation.window.shortened");
     }
 
     @Override

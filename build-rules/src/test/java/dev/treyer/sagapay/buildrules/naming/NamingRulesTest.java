@@ -29,7 +29,8 @@ class NamingRulesTest {
             List.of("save"),
             List.of("newInstance", "from*"),
             List.of("toString", "toPlainString", "toSettings"),
-            List.of("Flagged", "Posted"));
+            List.of("Flagged", "Posted"),
+            List.of("outbox"));
 
     private static final JavaClasses FIXTURES = new ClassFileImporter().importPackages(BASE_PACKAGE);
 

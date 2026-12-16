@@ -1,9 +1,10 @@
 package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
-import dev.treyer.sagapay.ledger.application.port.out.TransferIdempotencyPort;
-import dev.treyer.sagapay.ledger.domain.PostingRecord;
-import dev.treyer.sagapay.ledger.domain.ReservationRecord;
+import dev.treyer.sagapay.ledger.application.port.out.PostingIdempotencyPort;
+import dev.treyer.sagapay.ledger.application.port.out.ReservationIdempotencyPort;
+import dev.treyer.sagapay.ledger.domain.PostingIdempotencyRecord;
+import dev.treyer.sagapay.ledger.domain.ReservationIdempotencyRecord;
 import dev.treyer.sagapay.ledger.domain.ReservationResult;
 import dev.treyer.sagapay.ledger.domain.TransferRequest;
 import org.junit.jupiter.api.Test;
@@ -54,28 +55,31 @@ class TransferIdempotencyPostgresAdapterTest {
             + "\"amount\":30.0000}";
 
     @Autowired
-    private TransferIdempotencyPort transferIdempotency;
+    private ReservationIdempotencyPort reservationIdempotency;
+
+    @Autowired
+    private PostingIdempotencyPort postingIdempotency;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
     private final String transferId = UUID.randomUUID().toString();
 
-    private ReservationRecord reservation(ReservationResult result) {
-        return new ReservationRecord(transferId, new TransferRequest(FROM, TO, AMOUNT), result);
+    private ReservationIdempotencyRecord reservation(ReservationResult result) {
+        return new ReservationIdempotencyRecord(transferId, new TransferRequest(FROM, TO, AMOUNT), result);
     }
 
-    private ReservationRecord accepted() {
+    private ReservationIdempotencyRecord accepted() {
         return reservation(new ReservationResult.Ok(RESERVATION, EXPIRES_AT));
     }
 
-    private PostingRecord posting() {
-        return new PostingRecord(transferId, new TransferRequest(FROM, TO, AMOUNT));
+    private PostingIdempotencyRecord posting() {
+        return new PostingIdempotencyRecord(transferId, new TransferRequest(FROM, TO, AMOUNT));
     }
 
     private String storedJson(String operation) {
         return jdbcTemplate.queryForObject(
-                "select result_json from ledger_idempotency where transfer_id = ? and operation = ?",
+                "select result_json from transfer_idempotency where transfer_id = ? and operation = ?",
                 String.class,
                 transferId,
                 operation);
@@ -83,7 +87,7 @@ class TransferIdempotencyPostgresAdapterTest {
 
     private void store(String operation, String json) {
         jdbcTemplate.update(
-                "insert into ledger_idempotency (transfer_id, operation, result_json) values (?, ?, ?)",
+                "insert into transfer_idempotency (transfer_id, operation, result_json) values (?, ?, ?)",
                 transferId,
                 operation,
                 json);
@@ -91,14 +95,14 @@ class TransferIdempotencyPostgresAdapterTest {
 
     @Test
     void writesAnAcceptedReservation() {
-        assertThat(transferIdempotency.tryRegister(accepted())).isTrue();
+        assertThat(reservationIdempotency.tryRegister(accepted())).isTrue();
 
         assertThat(storedJson("RESERVE")).isEqualTo(ACCEPTED_JSON);
     }
 
     @Test
     void writesARefusedReservation() {
-        assertThat(transferIdempotency.tryRegister(reservation(new ReservationResult.InsufficientFunds())))
+        assertThat(reservationIdempotency.tryRegister(reservation(new ReservationResult.InsufficientFunds())))
                 .isTrue();
 
         assertThat(storedJson("RESERVE")).isEqualTo(REFUSED_JSON);
@@ -106,7 +110,7 @@ class TransferIdempotencyPostgresAdapterTest {
 
     @Test
     void writesAPost() {
-        assertThat(transferIdempotency.tryRegister(posting())).isTrue();
+        assertThat(postingIdempotency.tryRegister(posting())).isTrue();
 
         assertThat(storedJson("POST")).isEqualTo(POSTED_JSON);
     }
@@ -115,14 +119,15 @@ class TransferIdempotencyPostgresAdapterTest {
     void readsAnAcceptedReservation() {
         store("RESERVE", ACCEPTED_JSON);
 
-        assertThat(transferIdempotency.findReservationRecord(transferId)).contains(accepted());
+        assertThat(reservationIdempotency.findReservationRecordOfTransfer(transferId))
+                .contains(accepted());
     }
 
     @Test
     void readsARefusedReservation() {
         store("RESERVE", REFUSED_JSON);
 
-        assertThat(transferIdempotency.findReservationRecord(transferId))
+        assertThat(reservationIdempotency.findReservationRecordOfTransfer(transferId))
                 .contains(reservation(new ReservationResult.InsufficientFunds()));
     }
 
@@ -130,7 +135,7 @@ class TransferIdempotencyPostgresAdapterTest {
     void readsAPost() {
         store("POST", POSTED_JSON);
 
-        assertThat(transferIdempotency.findPostingRecord(transferId)).contains(posting());
+        assertThat(postingIdempotency.findPostingRecordOfTransfer(transferId)).contains(posting());
     }
 
     @Test
@@ -144,31 +149,32 @@ class TransferIdempotencyPostgresAdapterTest {
                         + "\"toAccountId\":\"00000000-0000-4000-a000-000000000002\","
                         + "\"amount\":30.0000}");
 
-        assertThatThrownBy(() -> transferIdempotency.findReservationRecord(transferId))
+        assertThatThrownBy(() -> reservationIdempotency.findReservationRecordOfTransfer(transferId))
                 .isExactlyInstanceOf(InvalidFormatException.class)
                 .hasMessageContaining("PENDING");
     }
 
     @Test
     void keepsTheFirstRecordOfATransfer() {
-        transferIdempotency.tryRegister(accepted());
+        reservationIdempotency.tryRegister(accepted());
 
-        assertThat(transferIdempotency.tryRegister(reservation(new ReservationResult.InsufficientFunds())))
+        assertThat(reservationIdempotency.tryRegister(reservation(new ReservationResult.InsufficientFunds())))
                 .isFalse();
         assertThat(storedJson("RESERVE")).isEqualTo(ACCEPTED_JSON);
     }
 
     @Test
     void keepsTheReservationAndThePostOfATransferApart() {
-        transferIdempotency.tryRegister(accepted());
+        reservationIdempotency.tryRegister(accepted());
 
-        assertThat(transferIdempotency.findPostingRecord(transferId)).isEmpty();
-        assertThat(transferIdempotency.tryRegister(posting())).isTrue();
+        assertThat(postingIdempotency.findPostingRecordOfTransfer(transferId)).isEmpty();
+        assertThat(postingIdempotency.tryRegister(posting())).isTrue();
     }
 
     @Test
     void findsNothingForAnUnknownTransfer() {
-        assertThat(transferIdempotency.findReservationRecord(transferId)).isEmpty();
-        assertThat(transferIdempotency.findPostingRecord(transferId)).isEmpty();
+        assertThat(reservationIdempotency.findReservationRecordOfTransfer(transferId))
+                .isEmpty();
+        assertThat(postingIdempotency.findPostingRecordOfTransfer(transferId)).isEmpty();
     }
 }

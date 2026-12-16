@@ -1,8 +1,9 @@
 package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
-import dev.treyer.sagapay.ledger.application.port.out.TransferIdempotencyPort;
-import dev.treyer.sagapay.ledger.domain.PostingRecord;
-import dev.treyer.sagapay.ledger.domain.ReservationRecord;
+import dev.treyer.sagapay.ledger.application.port.out.PostingIdempotencyPort;
+import dev.treyer.sagapay.ledger.application.port.out.ReservationIdempotencyPort;
+import dev.treyer.sagapay.ledger.domain.PostingIdempotencyRecord;
+import dev.treyer.sagapay.ledger.domain.ReservationIdempotencyRecord;
 import dev.treyer.sagapay.ledger.domain.ReservationResult;
 import dev.treyer.sagapay.ledger.domain.TransferRequest;
 import org.springframework.stereotype.Component;
@@ -15,62 +16,66 @@ import java.util.UUID;
 
 /** Keeps each record as JSON. The records already stored fix the names and order of the fields. */
 @Component
-class TransferIdempotencyPostgresAdapter implements TransferIdempotencyPort {
+class TransferIdempotencyPostgresAdapter implements ReservationIdempotencyPort, PostingIdempotencyPort {
 
-    private final LedgerIdempotencyJpaRepository repository;
+    private final TransferIdempotencyJpaRepository repository;
     private final JsonMapper jsonMapper;
 
-    TransferIdempotencyPostgresAdapter(LedgerIdempotencyJpaRepository repository, JsonMapper jsonMapper) {
+    TransferIdempotencyPostgresAdapter(TransferIdempotencyJpaRepository repository, JsonMapper jsonMapper) {
         this.repository = repository;
         this.jsonMapper = jsonMapper;
     }
 
     @Override
-    public boolean tryRegister(ReservationRecord reservationRecord) {
+    public boolean tryRegister(ReservationIdempotencyRecord reservationRecord) {
         return tryInsert(
                 reservationRecord.transferId(),
                 LedgerOperation.RESERVE,
-                StoredReservation.fromReservationRecord(reservationRecord));
+                StoredReservation.fromReservationIdempotencyRecord(reservationRecord));
     }
 
     @Override
-    public boolean tryRegister(PostingRecord postingRecord) {
+    public boolean tryRegister(PostingIdempotencyRecord postingRecord) {
         return tryInsert(
-                postingRecord.transferId(), LedgerOperation.POST, StoredPosting.fromPostingRecord(postingRecord));
+                postingRecord.transferId(),
+                LedgerOperation.POST,
+                StoredPosting.fromPostingIdempotencyRecord(postingRecord));
     }
 
     @Override
-    public Optional<ReservationRecord> findReservationRecord(String transferId) {
-        return findStored(transferId, LedgerOperation.RESERVE, StoredReservation.class)
-                .map(stored -> reservationRecordFromStoredReservation(transferId, stored));
+    public Optional<ReservationIdempotencyRecord> findReservationRecordOfTransfer(String transferId) {
+        return findStoredResult(transferId, LedgerOperation.RESERVE, StoredReservation.class)
+                .map(storedResult -> reservationIdempotencyRecordFromStoredReservation(transferId, storedResult));
     }
 
     @Override
-    public Optional<PostingRecord> findPostingRecord(String transferId) {
-        return findStored(transferId, LedgerOperation.POST, StoredPosting.class)
-                .map(stored -> new PostingRecord(
+    public Optional<PostingIdempotencyRecord> findPostingRecordOfTransfer(String transferId) {
+        return findStoredResult(transferId, LedgerOperation.POST, StoredPosting.class)
+                .map(storedResult -> new PostingIdempotencyRecord(
                         transferId,
-                        new TransferRequest(stored.fromAccountId(), stored.toAccountId(), stored.amount())));
+                        new TransferRequest(
+                                storedResult.fromAccountId(), storedResult.toAccountId(), storedResult.amount())));
     }
 
-    private boolean tryInsert(String transferId, LedgerOperation operation, Object stored) {
-        return repository.insertIfAbsent(transferId, operation.name(), jsonMapper.writeValueAsString(stored)) > 0;
+    private boolean tryInsert(String transferId, LedgerOperation operation, Object storedResult) {
+        return repository.insertIfAbsent(transferId, operation.name(), jsonMapper.writeValueAsString(storedResult)) > 0;
     }
 
-    private <T> Optional<T> findStored(String transferId, LedgerOperation operation, Class<T> format) {
+    private <T> Optional<T> findStoredResult(String transferId, LedgerOperation operation, Class<T> format) {
         return repository
-                .findById(new LedgerIdempotencyId(transferId, operation))
+                .findById(new TransferIdempotencyId(transferId, operation))
                 .map(row -> jsonMapper.readValue(row.getResultJson(), format));
     }
 
-    private static ReservationRecord reservationRecordFromStoredReservation(
-            String transferId, StoredReservation stored) {
-        ReservationResult result = switch (stored.status()) {
-            case OK -> new ReservationResult.Ok(stored.reservationId(), stored.expiresAt());
+    private static ReservationIdempotencyRecord reservationIdempotencyRecordFromStoredReservation(
+            String transferId, StoredReservation storedResult) {
+        ReservationResult result = switch (storedResult.status()) {
+            case OK -> new ReservationResult.Ok(storedResult.reservationId(), storedResult.expiresAt());
             case INSUFFICIENT_FUNDS -> new ReservationResult.InsufficientFunds();
         };
-        TransferRequest request = new TransferRequest(stored.fromAccountId(), stored.toAccountId(), stored.amount());
-        return new ReservationRecord(transferId, request, result);
+        TransferRequest request =
+                new TransferRequest(storedResult.fromAccountId(), storedResult.toAccountId(), storedResult.amount());
+        return new ReservationIdempotencyRecord(transferId, request, result);
     }
 
     // Its own names for the outcomes: renaming a domain type must not change what is stored.
@@ -88,7 +93,7 @@ class TransferIdempotencyPostgresAdapter implements TransferIdempotencyPort {
             UUID toAccountId,
             BigDecimal amount) {
 
-        static StoredReservation fromReservationRecord(ReservationRecord reservationRecord) {
+        static StoredReservation fromReservationIdempotencyRecord(ReservationIdempotencyRecord reservationRecord) {
             UUID from = reservationRecord.request().fromAccountId();
             UUID to = reservationRecord.request().toAccountId();
             BigDecimal amount = reservationRecord.request().amount();
@@ -105,7 +110,7 @@ class TransferIdempotencyPostgresAdapter implements TransferIdempotencyPort {
     // Only a post that happened is recorded, yet the stored records carry the flag.
     private record StoredPosting(boolean posted, UUID fromAccountId, UUID toAccountId, BigDecimal amount) {
 
-        static StoredPosting fromPostingRecord(PostingRecord postingRecord) {
+        static StoredPosting fromPostingIdempotencyRecord(PostingIdempotencyRecord postingRecord) {
             TransferRequest request = postingRecord.request();
             return new StoredPosting(true, request.fromAccountId(), request.toAccountId(), request.amount());
         }

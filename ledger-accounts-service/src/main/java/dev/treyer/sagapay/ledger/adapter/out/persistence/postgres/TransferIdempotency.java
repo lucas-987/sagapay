@@ -9,11 +9,11 @@ import java.time.Instant;
 
 /** Insert-only, enforced by the database role's grants. */
 @Entity
-@Table(name = "ledger_idempotency")
-public class LedgerIdempotency {
+@Table(name = "transfer_idempotency")
+public class TransferIdempotency {
 
     @EmbeddedId
-    private LedgerIdempotencyId id;
+    private TransferIdempotencyId id;
 
     @Column(name = "result_json", nullable = false, updatable = false, columnDefinition = "TEXT")
     private String resultJson;
@@ -21,7 +21,7 @@ public class LedgerIdempotency {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    protected LedgerIdempotency() {}
+    protected TransferIdempotency() {}
 
     public String getResultJson() {
         return resultJson;

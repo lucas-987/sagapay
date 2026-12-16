@@ -4,7 +4,7 @@ import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
 import dev.treyer.sagapay.ledger.domain.AmountNotPositiveException;
 import dev.treyer.sagapay.ledger.domain.CurrencyMismatchException;
 import dev.treyer.sagapay.ledger.domain.ReservationNotMatchedException;
-import dev.treyer.sagapay.ledger.domain.TransferReplayMismatchException;
+import dev.treyer.sagapay.ledger.domain.TransferIdempotencyConflictException;
 import io.grpc.Status;
 import org.springframework.grpc.server.advice.GrpcAdvice;
 import org.springframework.grpc.server.advice.GrpcExceptionHandler;
@@ -46,8 +46,8 @@ public class LedgerGrpcExceptionAdvice {
         return Status.NOT_FOUND.withDescription(e.getMessage());
     }
 
-    @GrpcExceptionHandler(TransferReplayMismatchException.class)
-    public Status statusFromTransferReplayMismatchException(TransferReplayMismatchException e) {
+    @GrpcExceptionHandler(TransferIdempotencyConflictException.class)
+    public Status statusFromTransferIdempotencyConflictException(TransferIdempotencyConflictException e) {
         return Status.ALREADY_EXISTS.withDescription(e.getMessage());
     }
 }

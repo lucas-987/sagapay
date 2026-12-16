@@ -26,7 +26,7 @@ import dev.treyer.sagapay.ledger.domain.Reservation;
 import dev.treyer.sagapay.ledger.domain.ReservationNotMatchedException;
 import dev.treyer.sagapay.ledger.domain.ReservationResult;
 import dev.treyer.sagapay.ledger.domain.ReservationStatus;
-import dev.treyer.sagapay.ledger.domain.TransferReplayMismatchException;
+import dev.treyer.sagapay.ledger.domain.TransferIdempotencyConflictException;
 import dev.treyer.sagapay.ledger.domain.WalletSnapshot;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -334,7 +334,7 @@ class LedgerServiceTest {
                         "SELECT count(*) FROM reservations WHERE transfer_id = ?", Long.class, transferId))
                 .isZero();
         assertThat(jdbcTemplate.queryForObject(
-                        "SELECT count(*) FROM ledger_idempotency WHERE transfer_id = ?", Long.class, transferId))
+                        "SELECT count(*) FROM transfer_idempotency WHERE transfer_id = ?", Long.class, transferId))
                 .isZero();
     }
 
@@ -456,7 +456,7 @@ class LedgerServiceTest {
         reserveFundsUseCase.reserveFunds(transferId, from.getId(), to.getId(), amount);
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(transferId, from.getId(), other.getId(), amount))
-                .isInstanceOf(TransferReplayMismatchException.class)
+                .isInstanceOf(TransferIdempotencyConflictException.class)
                 .hasMessage("transferId " + transferId + " already used with different parameters than account "
                         + from.getId() + " / recipient " + other.getId() + " / amount " + amount.amount());
 
@@ -465,7 +465,7 @@ class LedgerServiceTest {
     }
 
     @Test
-    void reserveFundsReplayWithDifferentAccountThrowsTransferReplayMismatch() {
+    void reserveFundsReplayWithDifferentAccountThrowsTransferIdempotencyConflict() {
         Account account = newAccount("EUR", "100.0000");
         Account otherAccount = newAccount("EUR", "100.0000");
         String transferId = UUID.randomUUID().toString();
@@ -473,33 +473,33 @@ class LedgerServiceTest {
         reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, amount);
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(transferId, otherAccount.getId(), RECIPIENT, amount))
-                .isInstanceOf(TransferReplayMismatchException.class);
+                .isInstanceOf(TransferIdempotencyConflictException.class);
     }
 
     /** A row stored before the recipient was recorded has no recipient to compare. */
     @Test
-    void reserveFundsReplayOfARowWithoutRecipientThrowsTransferReplayMismatch() {
+    void reserveFundsReplayOfARowWithoutRecipientThrowsTransferIdempotencyConflict() {
         Account account = newAccount("EUR", "100.0000");
         String transferId = UUID.randomUUID().toString();
         jdbcTemplate.update(
-                "INSERT INTO ledger_idempotency (transfer_id, operation, result_json) VALUES (?, 'RESERVE', ?)",
+                "INSERT INTO transfer_idempotency (transfer_id, operation, result_json) VALUES (?, 'RESERVE', ?)",
                 transferId,
                 "{\"status\":\"INSUFFICIENT_FUNDS\",\"fromAccountId\":\"" + account.getId() + "\",\"amount\":30.00}");
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
                         transferId, account.getId(), RECIPIENT, Money.newInstance("30.00", "EUR")))
-                .isInstanceOf(TransferReplayMismatchException.class);
+                .isInstanceOf(TransferIdempotencyConflictException.class);
     }
 
     @Test
-    void reserveFundsReplayWithDifferentAmountThrowsTransferReplayMismatch() {
+    void reserveFundsReplayWithDifferentAmountThrowsTransferIdempotencyConflict() {
         Account account = newAccount("EUR", "100.0000");
         String transferId = UUID.randomUUID().toString();
         reserveFundsUseCase.reserveFunds(transferId, account.getId(), RECIPIENT, Money.newInstance("30.00", "EUR"));
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
                         transferId, account.getId(), RECIPIENT, Money.newInstance("31.00", "EUR")))
-                .isInstanceOf(TransferReplayMismatchException.class);
+                .isInstanceOf(TransferIdempotencyConflictException.class);
     }
 
     /** Expiry is forced in the database: nothing in the application ages a
@@ -653,7 +653,7 @@ class LedgerServiceTest {
 
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
                         transferId, account.getId(), RECIPIENT, Money.newInstance("31.00", "EUR")))
-                .isInstanceOf(TransferReplayMismatchException.class);
+                .isInstanceOf(TransferIdempotencyConflictException.class);
 
         assertThat(output.getOut())
                 .contains("\"level\":\"WARN\"")
@@ -728,7 +728,7 @@ class LedgerServiceTest {
     }
 
     @Test
-    void postTransferReplayWithDifferentDestinationThrowsTransferReplayMismatch() {
+    void postTransferReplayWithDifferentDestinationThrowsTransferIdempotencyConflict() {
         Account from = newAccount("EUR", "100.0000");
         Account to = newAccount("EUR", "0.0000");
         Account otherTo = newAccount("EUR", "0.0000");
@@ -738,7 +738,7 @@ class LedgerServiceTest {
         postTransferUseCase.postTransfer(transferId, from.getId(), to.getId(), amount);
 
         assertThatThrownBy(() -> postTransferUseCase.postTransfer(transferId, from.getId(), otherTo.getId(), amount))
-                .isInstanceOf(TransferReplayMismatchException.class);
+                .isInstanceOf(TransferIdempotencyConflictException.class);
     }
 
     @Test

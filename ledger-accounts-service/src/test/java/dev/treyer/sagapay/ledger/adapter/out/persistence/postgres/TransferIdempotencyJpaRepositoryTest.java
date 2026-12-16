@@ -13,10 +13,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
-class LedgerIdempotencyJpaRepositoryTest {
+class TransferIdempotencyJpaRepositoryTest {
 
     @Autowired
-    private LedgerIdempotencyJpaRepository idempotency;
+    private TransferIdempotencyJpaRepository idempotency;
 
     @Test
     void insertIfAbsentReturnsOneOnFirstInsertThenZeroOnConflict() {
@@ -29,8 +29,8 @@ class LedgerIdempotencyJpaRepositoryTest {
         assertThat(first).isEqualTo(1);
         assertThat(second).isEqualTo(0);
 
-        Optional<LedgerIdempotency> row =
-                idempotency.findById(new LedgerIdempotencyId(transferId, LedgerOperation.RESERVE));
+        Optional<TransferIdempotency> row =
+                idempotency.findById(new TransferIdempotencyId(transferId, LedgerOperation.RESERVE));
         assertThat(row).isPresent();
         assertThat(row.get().getResultJson()).isEqualTo("{\"status\":\"OK\"}");
     }
@@ -48,8 +48,8 @@ class LedgerIdempotencyJpaRepositoryTest {
 
     @Test
     void findByIdIsEmptyForUnknownKey() {
-        Optional<LedgerIdempotency> row =
-                idempotency.findById(new LedgerIdempotencyId(UUID.randomUUID().toString(), LedgerOperation.POST));
+        Optional<TransferIdempotency> row =
+                idempotency.findById(new TransferIdempotencyId(UUID.randomUUID().toString(), LedgerOperation.POST));
 
         assertThat(row).isEmpty();
     }

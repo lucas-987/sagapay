@@ -15,22 +15,23 @@ import dev.treyer.sagapay.ledger.application.port.in.PostingPageSizeOutOfBoundsE
 import dev.treyer.sagapay.ledger.application.port.in.ReleaseReservationUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ReserveFundsUseCase;
 import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
+import dev.treyer.sagapay.ledger.application.port.out.PostingIdempotencyPort;
 import dev.treyer.sagapay.ledger.application.port.out.PostingStorePort;
+import dev.treyer.sagapay.ledger.application.port.out.ReservationIdempotencyPort;
 import dev.treyer.sagapay.ledger.application.port.out.ReservationStorePort;
-import dev.treyer.sagapay.ledger.application.port.out.TransferIdempotencyPort;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.domain.AccountLookup;
 import dev.treyer.sagapay.ledger.domain.AmountNotPositiveException;
 import dev.treyer.sagapay.ledger.domain.Posting;
 import dev.treyer.sagapay.ledger.domain.PostingCursor;
+import dev.treyer.sagapay.ledger.domain.PostingIdempotencyRecord;
 import dev.treyer.sagapay.ledger.domain.PostingLeg;
 import dev.treyer.sagapay.ledger.domain.PostingPage;
-import dev.treyer.sagapay.ledger.domain.PostingRecord;
 import dev.treyer.sagapay.ledger.domain.Reservation;
+import dev.treyer.sagapay.ledger.domain.ReservationIdempotencyRecord;
 import dev.treyer.sagapay.ledger.domain.ReservationNotMatchedException;
-import dev.treyer.sagapay.ledger.domain.ReservationRecord;
 import dev.treyer.sagapay.ledger.domain.ReservationResult;
-import dev.treyer.sagapay.ledger.domain.TransferReplayMismatchException;
+import dev.treyer.sagapay.ledger.domain.TransferIdempotencyConflictException;
 import dev.treyer.sagapay.ledger.domain.TransferRequest;
 import dev.treyer.sagapay.ledger.domain.WalletSnapshot;
 import org.slf4j.Logger;
@@ -65,19 +66,22 @@ public class LedgerService
     private final AccountStorePort accountStore;
     private final ReservationStorePort reservationStore;
     private final PostingStorePort postingStore;
-    private final TransferIdempotencyPort transferIdempotency;
+    private final ReservationIdempotencyPort reservationIdempotency;
+    private final PostingIdempotencyPort postingIdempotency;
     private final long reservationTtlMs;
 
     public LedgerService(
             AccountStorePort accountStore,
             ReservationStorePort reservationStore,
             PostingStorePort postingStore,
-            TransferIdempotencyPort transferIdempotency,
+            ReservationIdempotencyPort reservationIdempotency,
+            PostingIdempotencyPort postingIdempotency,
             ReservationSettings reservationSettings) {
         this.accountStore = accountStore;
         this.reservationStore = reservationStore;
         this.postingStore = postingStore;
-        this.transferIdempotency = transferIdempotency;
+        this.reservationIdempotency = reservationIdempotency;
+        this.postingIdempotency = postingIdempotency;
         this.reservationTtlMs = reservationSettings.ttlMs();
     }
 
@@ -112,16 +116,17 @@ public class LedgerService
                 : new ReservationResult.InsufficientFunds();
 
         TransferRequest request = new TransferRequest(fromAccountId, toAccountId, requestedAmount);
-        boolean recorded = transferIdempotency.tryRegister(new ReservationRecord(transferId, request, result));
+        boolean recorded =
+                reservationIdempotency.tryRegister(new ReservationIdempotencyRecord(transferId, request, result));
         if (!recorded) {
             // Safety net behind the lock: a concurrent replay recorded its result
             // first. Return it only if it was the same call.
-            ReservationRecord previous = transferIdempotency
-                    .findReservationRecord(transferId)
+            ReservationIdempotencyRecord previous = reservationIdempotency
+                    .findReservationRecordOfTransfer(transferId)
                     .orElseThrow(() -> new IllegalStateException("idempotency row vanished for " + transferId));
             if (!previous.isSameRequest(request)) {
                 log.warn("reservation replayed with other parameters", kv("transfer.id", transferId));
-                throw new TransferReplayMismatchException(transferId, fromAccountId, toAccountId, requestedAmount);
+                throw new TransferIdempotencyConflictException(transferId, fromAccountId, toAccountId, requestedAmount);
             }
             return previous.result();
         }
@@ -188,7 +193,7 @@ public class LedgerService
         UUID entryGroup = UUID.randomUUID();
         postingStore.post(new Posting(entryGroup, fromAccountId, transferId, PostingLeg.DEBIT, requestedAmount));
         postingStore.post(new Posting(entryGroup, toAccountId, transferId, PostingLeg.CREDIT, requestedAmount));
-        transferIdempotency.tryRegister(new PostingRecord(transferId, request));
+        postingIdempotency.tryRegister(new PostingIdempotencyRecord(transferId, request));
         log.info("transfer posted", kv("transfer.id", transferId), kv("posting.entry_group", entryGroup));
     }
 
@@ -265,11 +270,12 @@ public class LedgerService
         return accountStore.find(accountId).orElseThrow(() -> new AccountNotFoundException(accountId));
     }
 
-    private Optional<PostingRecord> findPostingRequiringSameRequest(String transferId, TransferRequest request) {
-        Optional<PostingRecord> posted = transferIdempotency.findPostingRecord(transferId);
+    private Optional<PostingIdempotencyRecord> findPostingRequiringSameRequest(
+            String transferId, TransferRequest request) {
+        Optional<PostingIdempotencyRecord> posted = postingIdempotency.findPostingRecordOfTransfer(transferId);
         if (posted.isPresent() && !posted.get().isSameRequest(request)) {
             log.warn("post replayed with other parameters", kv("transfer.id", transferId));
-            throw new TransferReplayMismatchException(
+            throw new TransferIdempotencyConflictException(
                     transferId, request.fromAccountId(), request.toAccountId(), request.amount());
         }
         return posted;

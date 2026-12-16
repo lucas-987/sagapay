@@ -26,7 +26,7 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
 
 /** The parent class answers the errors Spring detects itself, a missing or unreadable parameter for
  * instance: without it the catch-all below would turn them into a 500. */
-@RestControllerAdvice(basePackageClasses = LedgerRestAdapter.class)
+@RestControllerAdvice(basePackageClasses = LedgerController.class)
 public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(LedgerRestExceptionHandler.class);
@@ -86,7 +86,7 @@ public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
 
     /** The message stays in the log: it may name internals the caller has no use for. */
     @ExceptionHandler(Exception.class)
-    public ProblemDetail problemFromException(Exception e, HttpServletRequest request) {
+    public ProblemDetail problemFromUnexpectedException(Exception e, HttpServletRequest request) {
         log.error(
                 "request failed unexpectedly",
                 kv("http.request.method", request.getMethod()),
@@ -106,7 +106,7 @@ public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
         if (statusCode.value() == HttpStatus.BAD_REQUEST.value()) {
             return super.handleExceptionInternal(ex, body, headers, statusCode, request);
         }
-        ProblemDetail problem = problemFromException(ex, ((ServletWebRequest) request).getRequest());
+        ProblemDetail problem = problemFromUnexpectedException(ex, ((ServletWebRequest) request).getRequest());
         return super.handleExceptionInternal(ex, problem, headers, HttpStatus.INTERNAL_SERVER_ERROR, request);
     }
 

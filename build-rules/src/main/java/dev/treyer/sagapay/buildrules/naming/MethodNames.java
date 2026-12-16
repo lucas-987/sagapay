@@ -20,6 +20,11 @@ final class MethodNames {
     private static final Pattern DERIVED_QUERY_OR_LOCK =
             Pattern.compile("^(find|get|read|query|count|exists|list)By[A-Z].*|.*ForUpdate$");
 
+    // The contract a generated type comes from, as the conversions write it.
+    private static final List<String> CONTRACTS = List.of("Proto", "Rest");
+
+    private static final String UNEXPECTED_EXCEPTION = "UnexpectedException";
+
     private final Vocabulary vocabulary;
 
     private final ServiceClients clients;
@@ -222,7 +227,11 @@ final class MethodNames {
         return first.equals("to") || first.equals("from") || namesAGeneratedTarget;
     }
 
-    /** The source is the simple name of a parameter's type, since the call does not show it. */
+    /**
+     * The source is the simple name of a parameter's type, since the call does not show it. A name
+     * the source shares with the target is told apart by its contract, {@code moneyFromProtoMoney},
+     * and {@code Exception} alone is what no other handler expected.
+     */
     private static Optional<String> conversionBreach(JavaMethod method, List<String> words) {
         if (words.getFirst().equals("to")) {
             return Optional.of("converts without naming its source");
@@ -231,8 +240,17 @@ final class MethodNames {
         String source = String.join("", words.subList(from + 1, words.size()));
         boolean named = method.getParameterTypes().stream()
                 .map(JavaType::toErasure)
-                .anyMatch(type -> type.getSimpleName().equals(source));
+                .anyMatch(type -> type.getSimpleName().equals(source)
+                        || isNamesakeOfTheTarget(method, type)
+                                && CONTRACTS.stream()
+                                        .anyMatch(contract -> source.equals(contract + type.getSimpleName()))
+                        || type.isEquivalentTo(Exception.class) && source.equals(UNEXPECTED_EXCEPTION));
         return named ? Optional.empty() : Optional.of("does not name its source");
+    }
+
+    private static boolean isNamesakeOfTheTarget(JavaMethod method, JavaClass source) {
+        JavaClass target = method.getRawReturnType();
+        return !target.equals(source) && target.getSimpleName().equals(source.getSimpleName());
     }
 
     private boolean isCalledOnAnotherService(JavaMethod method, Layer layer) {

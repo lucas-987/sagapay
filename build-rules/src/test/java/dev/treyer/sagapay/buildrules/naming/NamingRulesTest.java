@@ -162,6 +162,9 @@ class NamingRulesTest {
                 breaksAsAPortName("ReserveAccountFundsPort"),
                 breaksAsAPortName("LoadAccountPort"),
                 breaksAsAPortName("ReserveWidgetPort"),
+                passes("application.port.out.OutgoingAccountEventPublishingPort"),
+                breaksAsAPortName("OutgoingAccountEventPort"),
+                breaksAsAPortName("OutgoingFundsEventPublishingPort"),
                 breaksAsAPortName("HasAccountPort"),
                 breaksAsAPortName("RequireAccountPort"),
                 passes("application.port.out.RegisterPostingPort"),
@@ -189,21 +192,27 @@ class NamingRulesTest {
                         "application.service.FundsReserver",
                         "application.service.FundsReserver: is not named <Subject>Service"),
                 breaks("application.service.PostingService", "application.service.PostingService.widen()" + NO_VERB),
-                passes("adapter.in.rest.AccountRestAdapter"),
+                passes("adapter.in.rest.AccountController"),
                 passes("adapter.in.rest.Overrides"),
                 passes("adapter.in.rest.AccountAnswer"),
                 breaks(
                         "adapter.in.rest.AccountProblem",
                         "adapter.in.rest.AccountProblem.of(Account)" + NOT_A_FACTORY_NAME),
                 breaks(
-                        "adapter.in.rest.AccountController",
-                        "adapter.in.rest.AccountController: is not named <Subject>RestAdapter"),
+                        "adapter.in.rest.AccountRestAdapter",
+                        "adapter.in.rest.AccountRestAdapter: is not named <Subject>Controller"),
                 breaks(
                         "adapter.in.rest.Conversions",
                         "adapter.in.rest.Conversions.toRestAccount(Account)" + UNNAMED_CONVERSION,
                         "adapter.in.rest.Conversions.toPlainString(Account)" + UNNAMED_CONVERSION,
                         "adapter.in.rest.Conversions.problemFromAccount(RuntimeException)" + WRONG_SOURCE,
                         "adapter.in.rest.Conversions.accountFrom(Account)" + WRONG_SOURCE),
+                breaks(
+                        "adapter.in.rest.NamesakeConversions",
+                        "adapter.in.rest.NamesakeConversions.accountFromOtherAccount(Account)" + WRONG_SOURCE,
+                        "adapter.in.rest.NamesakeConversions.textFromRestAccount(Account)" + WRONG_SOURCE,
+                        "adapter.in.rest.NamesakeConversions.statusFromUnexpectedException(RuntimeException)"
+                                + WRONG_SOURCE),
                 breaks("adapter.in.rest.Predicates", "adapter.in.rest.Predicates.matches()" + BOOLEAN_NOT_PREDICATE),
                 breaks(
                         "adapter.in.rest.VagueSweep",

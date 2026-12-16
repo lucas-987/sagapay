@@ -41,7 +41,7 @@ class LedgerGrpcAdapter extends LedgerServiceGrpc.LedgerServiceImplBase {
                 request.getTransferId(),
                 parseUuid("fromAccountId", request.getFromAccountId()),
                 parseUuid("toAccountId", request.getToAccountId()),
-                moneyFromMoney(request.getAmount()));
+                moneyFromProtoMoney(request.getAmount()));
 
         ReserveFundsResponse response = switch (result) {
             case ReservationResult.Ok ok ->
@@ -65,7 +65,7 @@ class LedgerGrpcAdapter extends LedgerServiceGrpc.LedgerServiceImplBase {
                 request.getTransferId(),
                 parseUuid("fromAccountId", request.getFromAccountId()),
                 parseUuid("toAccountId", request.getToAccountId()),
-                moneyFromMoney(request.getAmount()));
+                moneyFromProtoMoney(request.getAmount()));
 
         PostTransferResponse response =
                 PostTransferResponse.newBuilder().setPosted(true).build();
@@ -101,7 +101,7 @@ class LedgerGrpcAdapter extends LedgerServiceGrpc.LedgerServiceImplBase {
         }
     }
 
-    private static Money moneyFromMoney(dev.treyer.sagapay.common.v1.Money money) {
+    private static Money moneyFromProtoMoney(dev.treyer.sagapay.common.v1.Money money) {
         // Same reason as parseUuid.
         try {
             return Money.newInstance(money.getAmount(), money.getCurrency());

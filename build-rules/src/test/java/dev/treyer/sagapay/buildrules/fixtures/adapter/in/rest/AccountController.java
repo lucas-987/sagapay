@@ -4,7 +4,7 @@ import dev.treyer.sagapay.buildrules.fixtures.domain.Account;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-class AccountRestAdapter {
+class AccountController {
     String problemFromRuntimeException(RuntimeException e, String path) {
         return path;
     }

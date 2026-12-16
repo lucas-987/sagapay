@@ -7,6 +7,7 @@ import com.tngtech.archunit.core.domain.JavaModifier;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -18,9 +19,10 @@ final class TypeNames {
     private static final String PORT = "Port";
     private static final String SPRING_DATA_REPOSITORY = "org.springframework.data.repository.Repository";
     private static final String JPA_REPOSITORY = "org.springframework.data.jpa.repository.JpaRepository";
-    private static final List<String> REQUEST_ADAPTERS = List.of(
-            "org.springframework.web.bind.annotation.RestController",
-            "org.springframework.grpc.server.service.GrpcService");
+    // Spring's word for a REST endpoint is the usual one; gRPC has none of its own.
+    private static final Map<String, String> REQUEST_ADAPTER_SUFFIXES = Map.of(
+            "org.springframework.web.bind.annotation.RestController", "Controller",
+            "org.springframework.grpc.server.service.GrpcService", "GrpcAdapter");
     private static final String SCHEDULED = "org.springframework.scheduling.annotation.Scheduled";
     private static final String KAFKA_LISTENER = "org.springframework.kafka.annotation.KafkaListener";
     private static final String CONFIGURATION = "org.springframework.context.annotation.Configuration";
@@ -129,7 +131,9 @@ final class TypeNames {
         if (name.endsWith(PORT)) {
             String stem = name.substring(0, name.length() - PORT.length());
             List<String> terms = termsAnd(clients.servicesImplementing(port));
-            if (namesASubjectAndItsRole(stem, terms) || offersOneOperation(port) && namesAnOperation(stem)) {
+            if (namesASubjectAndItsRole(stem, terms)
+                    || namesItsSealedDataAndARole(port, stem)
+                    || offersOneOperation(port) && namesAnOperation(stem)) {
                 return Optional.empty();
             }
         }
@@ -140,6 +144,19 @@ final class TypeNames {
     private static boolean namesASubjectAndItsRole(String stem, List<String> terms) {
         String role = withoutLeadingTerms(stem, terms);
         return !role.isEmpty() && !role.equals(stem);
+    }
+
+    /** The data a port carries may be its subject, as in {@code OutgoingTransferEventPublishingPort}. */
+    private static boolean namesItsSealedDataAndARole(JavaClass port, String stem) {
+        return port.getMethods().stream()
+                .flatMap(method -> method.getRawParameterTypes().stream())
+                .filter(type -> type.getPackageName().equals(port.getPackageName())
+                        && type.isInterface()
+                        && !isOutboundPort(type))
+                .map(JavaClass::getSimpleName)
+                .anyMatch(data -> stem.startsWith(data)
+                        && stem.length() > data.length()
+                        && Character.isUpperCase(stem.charAt(data.length())));
     }
 
     private static String withoutLeadingTerms(String name, List<String> terms) {
@@ -187,13 +204,16 @@ final class TypeNames {
     private static List<String> inboundAdapterBreaches(JavaClass type, Layer layer) {
         List<String> breaches = new ArrayList<>();
         String name = type.getSimpleName();
-        if (REQUEST_ADAPTERS.stream().anyMatch(type::isAnnotatedWith)) {
+        REQUEST_ADAPTER_SUFFIXES.forEach((annotation, suffix) -> {
+            if (!type.isAnnotatedWith(annotation)) {
+                return;
+            }
             if (!layer.isInbound()) {
                 breaches.add("serves requests outside adapter.in.<channel>");
-            } else if (!name.endsWith(capitalize(layer.channel()) + "Adapter")) {
-                breaches.add("is not named <Subject>" + capitalize(layer.channel()) + "Adapter");
+            } else if (!name.endsWith(suffix)) {
+                breaches.add("is not named <Subject>" + suffix);
             }
-        }
+        });
         // The outbox relay calls no use case, so its job stands beside the table it reads.
         if (hasMethodAnnotatedWith(type, SCHEDULED)
                 && !isNamedInChannel(name, layer, "Job", "scheduler")

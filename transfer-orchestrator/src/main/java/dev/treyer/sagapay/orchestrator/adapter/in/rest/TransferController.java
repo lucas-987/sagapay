@@ -31,7 +31,7 @@ import java.util.concurrent.Executor;
  * has no separate user entity.
  */
 @RestController
-public class TransferRestAdapter implements V1Api {
+public class TransferController implements V1Api {
 
     private final InitiateTransferUseCase initiateTransferUseCase;
     private final AdvanceTransferUseCase advanceTransferUseCase;
@@ -41,7 +41,7 @@ public class TransferRestAdapter implements V1Api {
     private final PostClearedTransferUseCase postClearedTransferUseCase;
     private final Executor executor;
 
-    public TransferRestAdapter(
+    public TransferController(
             InitiateTransferUseCase initiateTransferUseCase,
             AdvanceTransferUseCase advanceTransferUseCase,
             ListTransfersQuery listTransfersQuery,
@@ -63,7 +63,7 @@ public class TransferRestAdapter implements V1Api {
             UUID idempotencyKey, InitiateTransferRequest request) {
         UUID senderId = CallerIdentity.requireUserId();
         UUID recipientId = recipientIdFromString(request.getToUserId());
-        Money amount = moneyFromMoney(request.getAmount());
+        Money amount = moneyFromRestMoney(request.getAmount());
 
         InitiateTransferUseCase.Result result = initiateTransferUseCase.initiateTransfer(
                 senderId, senderId, recipientId, recipientId, amount, idempotencyKey, request.getNote());
@@ -154,7 +154,7 @@ public class TransferRestAdapter implements V1Api {
         }
     }
 
-    private static Money moneyFromMoney(dev.treyer.sagapay.transfer.model.Money money) {
+    private static Money moneyFromRestMoney(dev.treyer.sagapay.transfer.model.Money money) {
         try {
             return Money.newInstance(money.getAmount(), money.getCurrency());
         } catch (IllegalArgumentException e) {

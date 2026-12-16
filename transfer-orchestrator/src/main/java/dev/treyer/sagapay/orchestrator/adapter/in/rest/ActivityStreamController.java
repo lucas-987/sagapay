@@ -12,7 +12,7 @@ import java.util.UUID;
 
 /** Written by hand (ADR 0031): only the frames of {@code activity-stream.openapi.yaml} are generated. */
 @RestController
-public class ActivityStreamRestAdapter {
+public class ActivityStreamController {
 
     /** A comment line, which clients ignore. */
     static final String OPEN_COMMENT = "open";
@@ -21,7 +21,7 @@ public class ActivityStreamRestAdapter {
     private final SseSinkFactory sinks;
     private final long timeoutMs;
 
-    public ActivityStreamRestAdapter(
+    public ActivityStreamController(
             OpenActivityStreamUseCase openActivityStream, SseSinkFactory sinks, ActivityStreamProperties properties) {
         this.openActivityStream = openActivityStream;
         this.sinks = sinks;

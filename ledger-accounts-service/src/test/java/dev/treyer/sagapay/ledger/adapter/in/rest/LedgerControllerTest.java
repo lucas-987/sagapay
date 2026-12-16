@@ -62,10 +62,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Use cases are mocked, so no SQL runs here; security is tested separately. */
-@WebMvcTest(LedgerRestAdapter.class)
+@WebMvcTest(LedgerController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import({CallerAccount.class, LedgerRestAdapterTest.ContractCheck.class})
-class LedgerRestAdapterTest {
+@Import({CallerAccount.class, LedgerControllerTest.ContractCheck.class})
+class LedgerControllerTest {
 
     @TestConfiguration
     static class ContractCheck {

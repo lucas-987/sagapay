@@ -81,14 +81,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** A {@link SyncTaskExecutor} runs the background {@code advance()} inline, so the tests can
  * observe it. The caller is the subject of the token the request carries. */
-@WebMvcTest(TransferRestAdapter.class)
+@WebMvcTest(TransferController.class)
 @Import({
-    TransferRestAdapterTest.SyncExecutorConfig.class,
+    TransferControllerTest.SyncExecutorConfig.class,
     ResourceServerSecurityConfig.class,
-    TransferRestAdapterTest.ContractCheck.class
+    TransferControllerTest.ContractCheck.class
 })
 @ExtendWith(OutputCaptureExtension.class)
-class TransferRestAdapterTest {
+class TransferControllerTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 

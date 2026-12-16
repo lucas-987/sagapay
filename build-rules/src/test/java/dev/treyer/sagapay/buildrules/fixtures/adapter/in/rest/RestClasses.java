@@ -5,7 +5,7 @@ import org.springframework.core.convert.converter.Converter;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-class AccountController {}
+class AccountRestAdapter {}
 
 class AccountProblem {
     static AccountProblem of(Account account) {
@@ -37,6 +37,34 @@ class Conversions {
     }
 
     private String toPlainString(Account account) {
+        return "";
+    }
+}
+
+class NamesakeConversions {
+    static class Account {}
+
+    dev.treyer.sagapay.buildrules.fixtures.domain.Account accountFromRestAccount(Account account) {
+        return null;
+    }
+
+    dev.treyer.sagapay.buildrules.fixtures.domain.Account accountFromProtoAccount(Account account) {
+        return null;
+    }
+
+    dev.treyer.sagapay.buildrules.fixtures.domain.Account accountFromOtherAccount(Account account) {
+        return null;
+    }
+
+    String textFromRestAccount(Account account) {
+        return "";
+    }
+
+    String problemFromUnexpectedException(Exception e) {
+        return "";
+    }
+
+    String statusFromUnexpectedException(RuntimeException e) {
         return "";
     }
 }

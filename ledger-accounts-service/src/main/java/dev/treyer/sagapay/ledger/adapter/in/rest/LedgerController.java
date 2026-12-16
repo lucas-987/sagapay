@@ -26,7 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 
 @RestController
-public class LedgerRestAdapter implements V1Api {
+public class LedgerController implements V1Api {
 
     /** Only {@code postTransfer} writes postings, so it is the only reason a posting
      * can have; it is not stored. */
@@ -40,7 +40,7 @@ public class LedgerRestAdapter implements V1Api {
     private final LookupAccountNamesQuery lookupAccountNamesQuery;
     private final CallerAccount callerAccount;
 
-    public LedgerRestAdapter(
+    public LedgerController(
             GetWalletQuery getWalletQuery,
             ListPostingsQuery listPostingsQuery,
             LookupAccountQuery lookupAccountQuery,

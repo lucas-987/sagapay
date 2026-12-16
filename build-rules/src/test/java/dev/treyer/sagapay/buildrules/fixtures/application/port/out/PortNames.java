@@ -42,6 +42,18 @@ interface ReserveWidgetPort {
     void reserve(String id);
 }
 
+interface OutgoingAccountEventPublishingPort {
+    void register(OutgoingAccountEvent event);
+}
+
+interface OutgoingAccountEventPort {
+    void register(OutgoingAccountEvent event);
+}
+
+interface OutgoingFundsEventPublishingPort {
+    void register(OutgoingAccountEvent event);
+}
+
 interface HasAccountPort {
     boolean hasAccount(String id);
 }

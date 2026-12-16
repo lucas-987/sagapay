@@ -60,7 +60,8 @@ class MeterRulesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"account.registered", "money.moved2", "outbox.quarantined.keys"})
+    @ValueSource(
+            strings = {"account.registered", "account.items.registered", "money.moved2", "outbox.quarantined.keys"})
     void acceptsAMeterNamedAfterABusinessTermOrAMechanism(String name) {
         registry.counter(name);
 
@@ -68,19 +69,22 @@ class MeterRulesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "account.Registered",
-                "account_registered",
-                "account..registered",
-                "account.registered.",
-                "account.2fa"
-            })
+    @ValueSource(strings = {"account.Registered", "account..registered", "account.registered.", "account.2fa"})
     void refusesANameThatIsNotLowercaseWordsSeparatedByDots(String name) {
         Counter.builder(name).register(registry);
 
         assertThat(listBreaches(Map.of(name, ExpectedMeter.withoutUnit())))
-                .contains(name + ": is not lowercase words separated by dots");
+                .containsExactly(name + ": is not lowercase words separated by dots");
+    }
+
+    @Test
+    void readsANameJoinedByUnderscoresAsASingleWord() {
+        registry.counter("account_registered");
+
+        assertThat(listBreaches(Map.of("account_registered", ExpectedMeter.withoutUnit())))
+                .containsExactly(
+                        "account_registered: is not lowercase words separated by dots",
+                        "account_registered: starts with neither a business term nor a listed mechanism");
     }
 
     @ParameterizedTest
@@ -164,6 +168,42 @@ class MeterRulesTest {
     }
 
     @Test
+    void refusesAnAllowedTagThatIsNotLowercaseWordsSeparatedByDots() {
+        registry.counter("account.registered", "account_kind", "savings");
+
+        assertThat(listBreaches(Map.of("account.registered", ExpectedMeter.withoutUnit("account_kind"))))
+                .containsExactly(
+                        "account.registered: has the tag account_kind, which is not lowercase words separated by dots");
+    }
+
+    @Test
+    void judgesTheTagsOfEverySeriesOfAMeter() {
+        registry.counter("account.registered", "user", "1");
+        registry.counter("account.registered", "handle", "2");
+
+        // The registry gives the series of a meter in no fixed order.
+        assertThat(listBreaches(Map.of("account.registered", ExpectedMeter.withoutUnit())))
+                .containsExactlyInAnyOrder(
+                        "account.registered: has the tag user, which its table entry does not allow",
+                        "account.registered: has the tag handle, which its table entry does not allow");
+    }
+
+    @Test
+    void judgesTheBaseUnitOfEverySeriesOfAMeter() {
+        Gauge.builder("outbox.age", () -> 0)
+                .tag("outcome", "posted")
+                .baseUnit("minutes")
+                .register(registry);
+        Gauge.builder("outbox.age", () -> 0).tag("outcome", "failed").register(registry);
+
+        // The registry gives the series of a meter in no fixed order.
+        assertThat(listBreaches(Map.of("outbox.age", ExpectedMeter.measuredIn("seconds", "outcome"))))
+                .containsExactlyInAnyOrder(
+                        "outbox.age: has the base unit minutes, expected seconds",
+                        "outbox.age: has the base unit none, expected seconds");
+    }
+
+    @Test
     void reportsEveryBreachOfEveryMeterInTheOrderOfTheNames() {
         registry.counter("saga.window.seconds");
         registry.counter("money.moved", "user", "1");
@@ -184,7 +224,12 @@ class MeterRulesTest {
 
     @Test
     void registersTheDeclaringClassesWithTheirOtherDependenciesStubbed() {
-        assertThat(listDeclarerBreaches(
+        JavaClasses adapters = new ClassFileImporter().importPackages(FIXTURE_PACKAGE + ".adapter");
+
+        assertThat(MeterRules.listBreaches(
+                        adapters,
+                        FIXTURE_PACKAGE,
+                        VOCABULARY,
                         Map.of(
                                 "account.registered",
                                 ExpectedMeter.withoutUnit(),
@@ -192,9 +237,32 @@ class MeterRulesTest {
                                 ExpectedMeter.withoutUnit()),
                         List.of(
                                 "adapter.out.metrics.micrometer.AccountMetricsMicrometerAdapter",
-                                "adapter.out.outbox.AccountOutboxMetrics",
-                                "domain.AccountTally")))
+                                "adapter.out.outbox.AccountOutboxMetrics"),
+                        type -> mock(type)))
                 .isEmpty();
+    }
+
+    @Test
+    void refusesADeclaringClassThatDeclaresNoMeterWhenBuilt() {
+        assertThat(listDeclarerBreaches(
+                        Map.of("account.registered", ExpectedMeter.withoutUnit()),
+                        List.of(
+                                "adapter.out.metrics.micrometer.AccountMetricsMicrometerAdapter",
+                                "adapter.out.outbox.AccountOutboxMetrics",
+                                "config.AccountMetricsConfig",
+                                "domain.AccountTally")))
+                .containsExactly(
+                        "config.AccountMetricsConfig: declares no meter when built",
+                        "domain.AccountTally: declares no meter when built",
+                        "outbox.quarantined.keys: is not in the table of expected meters");
+    }
+
+    @Test
+    void judgesTheProductionClassesOfThePackageAndNotItsTestClasses() {
+        String buildRules = "dev.treyer.sagapay.buildrules";
+
+        assertThat(MeterRules.listBreaches(buildRules, VOCABULARY, Map.of(), List.of(), type -> mock(type)))
+                .containsExactly("metrics.MeterRules: uses a meter registry or binder and is not registered");
     }
 
     @Test
@@ -205,7 +273,17 @@ class MeterRulesTest {
                                 + ": uses a meter registry or binder and is not registered",
                         "adapter.out.outbox.AccountOutboxMetrics"
                                 + ": uses a meter registry or binder and is not registered",
+                        "config.AccountMetricsConfig: uses a meter registry or binder and is not registered",
                         "domain.AccountTally: uses a meter registry or binder and is not registered");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"adapter.out.outbox.AccountOutboxTable", "config.AccountReportConfig"})
+    void failsOnADeclaringClassWithoutASingleConstructor(String declaringClass) {
+        assertThatThrownBy(() -> listDeclarerBreaches(Map.of(), List.of(declaringClass)))
+                .isExactlyInstanceOf(IllegalStateException.class)
+                .hasMessage(FIXTURE_PACKAGE + "." + declaringClass
+                        + " cannot be registered: it does not have exactly one constructor");
     }
 
     @Test

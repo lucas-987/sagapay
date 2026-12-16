@@ -95,14 +95,23 @@ public final class MeterRules {
             List<String> declaringClasses,
             Function<Class<?>, Object> stubs) {
         MeterRegistry registry = new SimpleMeterRegistry();
-        declaringClasses.forEach(name -> register(basePackage + "." + name, registry, stubs));
+        // A meter created on first use would never be judged: each class has to declare when built.
+        List<String> silent = new ArrayList<>();
+        for (String name : declaringClasses) {
+            int declaredBefore = registry.getMeters().size();
+            register(basePackage + "." + name, registry, stubs);
+            if (registry.getMeters().size() == declaredBefore) {
+                silent.add(name + ": declares no meter when built");
+            }
+        }
         Stream<String> unregistered = production.stream()
-                .filter(MeterRules::usesMeters)
+                .filter(MeterRules::isUsingMeters)
                 .map(type -> type.getName().substring(basePackage.length() + 1))
                 .filter(name -> !declaringClasses.contains(name))
                 .sorted()
                 .map(name -> name + ": uses a meter registry or binder and is not registered");
-        return Stream.concat(unregistered, listRegistryBreaches(registry, vocabulary, expected).stream())
+        return Stream.of(unregistered, silent.stream(), listRegistryBreaches(registry, vocabulary, expected).stream())
+                .flatMap(Function.identity())
                 .toList();
     }
 
@@ -130,7 +139,7 @@ public final class MeterRules {
         if (!DOTTED_WORDS.matcher(name).matches()) {
             breaches.add("is not lowercase words separated by dots");
         }
-        if (!startsWithATermOrAMechanism(words.getFirst(), vocabulary)) {
+        if (!isStartingWithATermOrAMechanism(words.getFirst(), vocabulary)) {
             breaches.add("starts with neither a business term nor a listed mechanism");
         }
         String baseUnit = series.getFirst().getBaseUnit();
@@ -160,22 +169,27 @@ public final class MeterRules {
         return breaches.stream().distinct();
     }
 
-    private static boolean startsWithATermOrAMechanism(String word, Vocabulary vocabulary) {
+    private static boolean isStartingWithATermOrAMechanism(String word, Vocabulary vocabulary) {
         return vocabulary.meterMechanisms().contains(word)
                 || vocabulary.terms().stream().anyMatch(word::equalsIgnoreCase);
     }
 
-    private static boolean usesMeters(JavaClass type) {
-        return type.isAssignableTo(MeterBinder.class)
-                || type.getDirectDependenciesFromSelf().stream()
-                        .map(Dependency::getTargetClass)
-                        .anyMatch(target ->
-                                target.isAssignableTo(MeterRegistry.class) || target.isAssignableTo(MeterBinder.class));
+    // A binder is caught too: its interface or superclass is one of its direct dependencies.
+    private static boolean isUsingMeters(JavaClass type) {
+        return type.getDirectDependenciesFromSelf().stream()
+                .map(Dependency::getTargetClass)
+                .anyMatch(target ->
+                        target.isAssignableTo(MeterRegistry.class) || target.isAssignableTo(MeterBinder.class));
     }
 
     private static void register(String className, MeterRegistry registry, Function<Class<?>, Object> stubs) {
         try {
-            Constructor<?> constructor = Class.forName(className).getDeclaredConstructors()[0];
+            Constructor<?>[] constructors = Class.forName(className).getDeclaredConstructors();
+            if (constructors.length != 1) {
+                throw new IllegalStateException(
+                        className + " cannot be registered: it does not have exactly one constructor");
+            }
+            Constructor<?> constructor = constructors[0];
             constructor.setAccessible(true);
             Object declaring = constructor.newInstance(Arrays.stream(constructor.getParameterTypes())
                     .map(type -> MeterRegistry.class.isAssignableFrom(type) ? registry : stubs.apply(type))

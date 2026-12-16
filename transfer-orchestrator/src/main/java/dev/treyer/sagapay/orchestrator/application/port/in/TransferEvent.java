@@ -9,7 +9,7 @@ import java.util.UUID;
 
 /**
  * A transfer reached an outcome its parties are pushed. {@code reason} is only present on a
- * failure, {@code confirmationDeadline} on a block; {@link #getViewFor} gives the event as one
+ * failure, {@code confirmationDeadline} on a block; {@link #getEventVisibleTo} gives the event as one
  * party may see it.
  */
 public record TransferEvent(
@@ -31,7 +31,7 @@ public record TransferEvent(
     }
 
     /** The same event, without what only the sender is shown when {@code viewer} is not the sender. */
-    public TransferEvent getViewFor(UUID viewer) {
+    public TransferEvent getEventVisibleTo(UUID viewer) {
         boolean isShown = SenderOnlyDetails.isVisibleTo(senderId, viewer);
         TransferFailureReason shownReason = isShown ? reason : null;
         Instant shownDeadline = isShown ? confirmationDeadline : null;

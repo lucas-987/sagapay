@@ -15,7 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
-class TransferEventPostgresAdapterTest {
+class OutgoingTransferEventPostgresAdapterTest {
 
     private static final Instant AT = Instant.parse("2026-12-01T10:00:00.5Z");
     private static final UUID TRANSFER_ID = UUID.fromString("0a1b2c3d-0000-4000-8000-000000000001");
@@ -31,19 +31,22 @@ class TransferEventPostgresAdapterTest {
             null,
             AT);
 
-    private final OutboxJpaRepository repository = mock(OutboxJpaRepository.class);
-    private final TransferEventPostgresAdapter adapter =
-            new TransferEventPostgresAdapter(repository, JsonMapper.builder().build());
+    private final TransferEventOutboxJpaRepository repository = mock(TransferEventOutboxJpaRepository.class);
+    private final OutgoingTransferEventPostgresAdapter adapter = new OutgoingTransferEventPostgresAdapter(
+            repository, JsonMapper.builder().build());
 
     @Test
     @DisplayName("An event is saved as the outbox row built from it")
     void anEventIsSavedAsTheRowBuiltFromIt() {
         adapter.enqueue(new OutgoingTransferEvent.FundsReserved(TRANSFER, AT));
 
-        ArgumentCaptor<OutboxRow> saved = ArgumentCaptor.forClass(OutboxRow.class);
+        ArgumentCaptor<TransferEventOutboxRow> saved = ArgumentCaptor.forClass(TransferEventOutboxRow.class);
         verify(repository).save(saved.capture());
         assertThat(saved.getValue())
-                .extracting(OutboxRow::getAggregateId, OutboxRow::getEventType, OutboxRow::getCreatedAt)
+                .extracting(
+                        TransferEventOutboxRow::getAggregateId,
+                        TransferEventOutboxRow::getEventType,
+                        TransferEventOutboxRow::getCreatedAt)
                 .containsExactly(TRANSFER_ID, "FundsReserved", AT);
     }
 }

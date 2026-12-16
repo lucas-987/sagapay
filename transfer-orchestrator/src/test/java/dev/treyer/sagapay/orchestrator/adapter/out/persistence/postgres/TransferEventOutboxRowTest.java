@@ -17,7 +17,7 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class OutboxRowTest {
+class TransferEventOutboxRowTest {
 
     private static final Instant AT = Instant.parse("2026-12-01T10:00:00.5Z");
     private static final Transfer TRANSFER = new Transfer(
@@ -75,17 +75,17 @@ class OutboxRowTest {
     @MethodSource("events")
     @DisplayName("An event is written as one outbox row of the transfer, keyed by its sender, with its payload")
     void anEventIsWrittenAsOneRow(OutgoingTransferEvent event, String eventType, String payload) {
-        OutboxRow row = OutboxRow.fromOutgoingTransferEvent(event, JSON);
+        TransferEventOutboxRow row = TransferEventOutboxRow.fromOutgoingTransferEvent(event, JSON);
 
         assertThat(row.getId()).isNotNull();
         assertThat(row)
                 .extracting(
-                        OutboxRow::getAggregateType,
-                        OutboxRow::getAggregateId,
-                        OutboxRow::getPartitionKey,
-                        OutboxRow::getEventType,
-                        OutboxRow::getPayload,
-                        OutboxRow::getCreatedAt)
+                        TransferEventOutboxRow::getAggregateType,
+                        TransferEventOutboxRow::getAggregateId,
+                        TransferEventOutboxRow::getPartitionKey,
+                        TransferEventOutboxRow::getEventType,
+                        TransferEventOutboxRow::getPayload,
+                        TransferEventOutboxRow::getCreatedAt)
                 .containsExactly(
                         "Transfer",
                         UUID.fromString("0a1b2c3d-0000-4000-8000-000000000001"),
@@ -100,8 +100,8 @@ class OutboxRowTest {
     void eachRowGetsAnIdOfItsOwn() {
         OutgoingTransferEvent event = new OutgoingTransferEvent.TransferInitiated(TRANSFER, AT);
 
-        OutboxRow first = OutboxRow.fromOutgoingTransferEvent(event, JSON);
-        OutboxRow second = OutboxRow.fromOutgoingTransferEvent(event, JSON);
+        TransferEventOutboxRow first = TransferEventOutboxRow.fromOutgoingTransferEvent(event, JSON);
+        TransferEventOutboxRow second = TransferEventOutboxRow.fromOutgoingTransferEvent(event, JSON);
 
         assertThat(first.getId()).isNotNull().isNotEqualTo(second.getId());
     }

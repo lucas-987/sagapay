@@ -2,8 +2,8 @@ package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
@@ -52,7 +52,7 @@ class TransferSagaServiceConfirmTest {
             transferLookup,
             mock(TransferBacklogPort.class),
             transferSagaStepStore,
-            mock(TransferEventPublishingPort.class),
+            mock(OutgoingTransferEventPublishingPort.class),
             ledgerFunds,
             writer,
             mock(TransferMetricsPort.class),
@@ -227,7 +227,7 @@ class TransferSagaServiceConfirmTest {
                         transferLookup,
                         mock(TransferBacklogPort.class),
                         transferSagaStepStore,
-                        mock(TransferEventPublishingPort.class),
+                        mock(OutgoingTransferEventPublishingPort.class),
                         ledgerFunds,
                         writer,
                         mock(TransferMetricsPort.class),

@@ -146,7 +146,7 @@ class ConfirmExpiryRaceTest {
                         null)
                 .transfer();
         transferSagaService.advanceTransfer(transfer.getId());
-        assertThat(writer.applyFlagged(new ScreeningResult(
+        assertThat(writer.applyScreeningFlaggedOrSkip(new ScreeningResult(
                         UUID.randomUUID(),
                         transfer.getId(),
                         ScreeningDecision.FLAGGED,

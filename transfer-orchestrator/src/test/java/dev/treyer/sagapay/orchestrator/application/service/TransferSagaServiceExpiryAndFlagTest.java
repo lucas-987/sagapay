@@ -9,8 +9,8 @@ import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundExcep
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
@@ -60,7 +60,7 @@ class TransferSagaServiceExpiryAndFlagTest {
             transferLookup,
             transferBacklog,
             mock(TransferSagaStepStorePort.class),
-            mock(TransferEventPublishingPort.class),
+            mock(OutgoingTransferEventPublishingPort.class),
             ledgerFunds,
             writer,
             transferMetrics,
@@ -101,8 +101,7 @@ class TransferSagaServiceExpiryAndFlagTest {
     }
 
     private void stuckCleared(Transfer... stuck) {
-        when(transferBacklog.listStuck(eq(TransferStatus.CLEARED), any(), anyInt()))
-                .thenReturn(List.of(stuck));
+        when(transferBacklog.listStuckClearedTransfers(any(), anyInt())).thenReturn(List.of(stuck));
     }
 
     @Test
@@ -132,16 +131,16 @@ class TransferSagaServiceExpiryAndFlagTest {
 
         assertThat(service.resumeStuckTransfers()).isEqualTo(1);
 
-        verify(transferBacklog, never()).listReleasesPending(any(), anyInt());
+        verify(transferBacklog, never()).listFailedTransfersWithPendingRelease(any(), anyInt());
     }
 
     @Test
     void everyKindOfStuckWorkIsReadWithTheConfiguredBatchSize() {
         service.resumeStuckTransfers();
 
-        verify(transferBacklog).listStuck(eq(TransferStatus.INITIATED), any(), eq(RESUMPTION_BATCH_SIZE));
-        verify(transferBacklog).listStuck(eq(TransferStatus.CLEARED), any(), eq(RESUMPTION_BATCH_SIZE));
-        verify(transferBacklog).listReleasesPending(any(), eq(RESUMPTION_BATCH_SIZE));
+        verify(transferBacklog).listStuckInitiatedTransfers(any(), eq(RESUMPTION_BATCH_SIZE));
+        verify(transferBacklog).listStuckClearedTransfers(any(), eq(RESUMPTION_BATCH_SIZE));
+        verify(transferBacklog).listFailedTransfersWithPendingRelease(any(), eq(RESUMPTION_BATCH_SIZE));
     }
 
     private ScreeningResult flagged(UUID transferId) {
@@ -156,7 +155,7 @@ class TransferSagaServiceExpiryAndFlagTest {
     @Test
     void aShortenedWindowIsCounted() {
         ScreeningResult result = flagged(UUID.randomUUID());
-        when(writer.applyFlagged(result)).thenReturn(FlagOutcome.BLOCKED_SHORTENED);
+        when(writer.applyScreeningFlaggedOrSkip(result)).thenReturn(FlagOutcome.BLOCKED_SHORTENED);
 
         service.applyScreeningResult(result);
 
@@ -166,7 +165,7 @@ class TransferSagaServiceExpiryAndFlagTest {
     @Test
     void aWholeWindowIsNotCounted() {
         ScreeningResult result = flagged(UUID.randomUUID());
-        when(writer.applyFlagged(result)).thenReturn(FlagOutcome.BLOCKED);
+        when(writer.applyScreeningFlaggedOrSkip(result)).thenReturn(FlagOutcome.BLOCKED);
 
         service.applyScreeningResult(result);
 
@@ -182,12 +181,12 @@ class TransferSagaServiceExpiryAndFlagTest {
         when(transfer.getReservationId()).thenReturn(reservationId);
         when(transferLookup.find(id)).thenReturn(Optional.of(transfer));
         ScreeningResult result = flagged(id);
-        when(writer.applyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
+        when(writer.applyScreeningFlaggedOrSkip(result)).thenReturn(FlagOutcome.EXPIRED);
 
         service.applyScreeningResult(result);
 
         verify(ledgerFunds).releaseReservation(id.toString(), reservationId);
-        verify(writer).markReleased(id);
+        verify(writer).markReservationReleased(id);
     }
 
     @Test
@@ -197,14 +196,14 @@ class TransferSagaServiceExpiryAndFlagTest {
         when(transfer.getId()).thenReturn(id);
         when(transferLookup.find(id)).thenReturn(Optional.of(transfer));
         ScreeningResult result = flagged(id);
-        when(writer.applyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
+        when(writer.applyScreeningFlaggedOrSkip(result)).thenReturn(FlagOutcome.EXPIRED);
         doThrow(new LedgerUnavailableException(new RuntimeException("down")))
                 .when(ledgerFunds)
                 .releaseReservation(any(), any());
 
         assertThatCode(() -> service.applyScreeningResult(result)).doesNotThrowAnyException();
 
-        verify(writer, never()).markReleased(any());
+        verify(writer, never()).markReservationReleased(any());
     }
 
     @Test
@@ -222,14 +221,14 @@ class TransferSagaServiceExpiryAndFlagTest {
         when(transfer.getId()).thenReturn(id);
         when(transferLookup.find(id)).thenReturn(Optional.of(transfer));
         ScreeningResult result = flagged(id);
-        when(writer.applyFlagged(result)).thenReturn(FlagOutcome.EXPIRED);
+        when(writer.applyScreeningFlaggedOrSkip(result)).thenReturn(FlagOutcome.EXPIRED);
         doThrow(new LedgerRejectedException(new TransferSagaStep.Rejection("NOT_FOUND", "no reservation"), null))
                 .when(ledgerFunds)
                 .releaseReservation(any(), any());
 
         service.applyScreeningResult(result);
 
-        verify(writer).markReleaseRefused(eq(id), any());
+        verify(writer).markReservationReleaseRefused(eq(id), any());
         assertThat(logs.list)
                 .extracting(
                         ILoggingEvent::getLevel,
@@ -275,7 +274,7 @@ class TransferSagaServiceExpiryAndFlagTest {
         UUID id = UUID.randomUUID();
         ScreeningResult result = new ScreeningResult(
                 UUID.randomUUID(), id, ScreeningDecision.CLEARED, new BigDecimal("0.1000"), List.of());
-        when(writer.tryApplyCleared(result)).thenReturn(false);
+        when(writer.tryApplyScreeningCleared(result)).thenReturn(false);
 
         service.applyScreeningResult(result);
 

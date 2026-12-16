@@ -18,13 +18,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
-class OutboxJpaRepositoryTest {
+class TransferEventOutboxJpaRepositoryTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Instant AT = Instant.parse("2026-12-01T10:00:00Z");
 
     @Autowired
-    private OutboxJpaRepository outbox;
+    private TransferEventOutboxJpaRepository outbox;
 
     @Autowired
     private TestEntityManager entityManager;
@@ -42,11 +42,11 @@ class OutboxJpaRepositoryTest {
                 "EUR",
                 null,
                 AT);
-        OutboxRow saved = outbox.saveAndFlush(
-                OutboxRow.fromOutgoingTransferEvent(new OutgoingTransferEvent.TransferInitiated(transfer, AT), JSON));
+        TransferEventOutboxRow saved = outbox.saveAndFlush(TransferEventOutboxRow.fromOutgoingTransferEvent(
+                new OutgoingTransferEvent.TransferInitiated(transfer, AT), JSON));
         entityManager.clear();
 
-        OutboxRow found = outbox.findById(saved.getId()).orElseThrow();
+        TransferEventOutboxRow found = outbox.findById(saved.getId()).orElseThrow();
 
         assertThat(JSON.readTree(found.getPayload()).get("transferId").asString())
                 .isEqualTo(transfer.getId().toString());

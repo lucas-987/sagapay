@@ -62,18 +62,24 @@ class TransferPostgresAdapter
     }
 
     @Override
-    public List<Transfer> listStuck(TransferStatus status, Instant cutoff, int limit) {
+    public List<Transfer> listStuckInitiatedTransfers(Instant cutoff, int limit) {
         return repository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAscIdAsc(
-                status, cutoff, PageRequest.ofSize(limit));
+                TransferStatus.INITIATED, cutoff, PageRequest.ofSize(limit));
     }
 
     @Override
-    public List<Transfer> listReleasesPending(Instant cutoff, int limit) {
+    public List<Transfer> listStuckClearedTransfers(Instant cutoff, int limit) {
+        return repository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAscIdAsc(
+                TransferStatus.CLEARED, cutoff, PageRequest.ofSize(limit));
+    }
+
+    @Override
+    public List<Transfer> listFailedTransfersWithPendingRelease(Instant cutoff, int limit) {
         return repository.findFailedWithPendingRelease(cutoff, PageRequest.ofSize(limit));
     }
 
     @Override
-    public List<Transfer> listOverdueScreenings(Instant now, int limit) {
+    public List<Transfer> listTransfersWithOverdueScreening(Instant now, int limit) {
         return repository.findOverdue(
                 TransferStatus.SCREENING.name(),
                 now,
@@ -83,7 +89,7 @@ class TransferPostgresAdapter
     }
 
     @Override
-    public List<Transfer> listOverdueConfirmations(Instant now, int limit) {
+    public List<Transfer> listTransfersWithOverdueConfirmation(Instant now, int limit) {
         return repository.findOverdue(
                 TransferStatus.BLOCKED.name(),
                 now,
@@ -117,12 +123,14 @@ class TransferPostgresAdapter
     }
 
     @Override
-    public boolean tryApplyCleared(UUID id, BigDecimal screeningScore, List<String> screeningReasons, Instant now) {
+    public boolean tryAdvanceScreeningToCleared(
+            UUID id, BigDecimal screeningScore, List<String> screeningReasons, Instant now) {
         return isApplied(repository.transitionToCleared(id, screeningScore, screeningReasons, now));
     }
 
     @Override
-    public boolean tryApplyFlagged(UUID id, BigDecimal screeningScore, List<String> screeningReasons, Instant now) {
+    public boolean tryAdvanceScreeningToBlocked(
+            UUID id, BigDecimal screeningScore, List<String> screeningReasons, Instant now) {
         return isApplied(repository.transitionToBlocked(id, screeningScore, screeningReasons, now));
     }
 
@@ -158,12 +166,12 @@ class TransferPostgresAdapter
     }
 
     @Override
-    public void markReleasePending(UUID id) {
+    public void markReservationReleasePending(UUID id) {
         repository.setReleasePending(id, true);
     }
 
     @Override
-    public void markReleaseSettled(UUID id) {
+    public void markReservationReleaseSettled(UUID id) {
         repository.setReleasePending(id, false);
     }
 

@@ -95,7 +95,7 @@ class TransferSagaServiceTest {
     private Transfer clearedTransfer() {
         Transfer transfer = initiate(UUID.randomUUID());
         transferSagaService.advanceTransfer(transfer.getId());
-        writer.tryApplyCleared(cleared(transfer.getId(), UUID.randomUUID()));
+        writer.tryApplyScreeningCleared(cleared(transfer.getId(), UUID.randomUUID()));
         return transfer;
     }
 
@@ -380,7 +380,7 @@ class TransferSagaServiceTest {
         Transfer transfer = initiate(UUID.randomUUID());
         transferSagaService.advanceTransfer(transfer.getId()); // SCREENING
 
-        boolean applied = writer.tryApplyReserved(
+        boolean applied = writer.tryApplyFundsReserved(
                 transfer.getId(), transfer, UUID.randomUUID(), Instant.now().plusSeconds(300));
 
         assertThat(applied).isFalse();

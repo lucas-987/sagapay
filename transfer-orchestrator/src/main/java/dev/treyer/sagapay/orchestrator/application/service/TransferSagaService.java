@@ -16,8 +16,8 @@ import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
@@ -81,7 +81,7 @@ public class TransferSagaService
     private final TransferLookupPort transferLookup;
     private final TransferBacklogPort transferBacklog;
     private final TransferSagaStepStorePort transferSagaStepStore;
-    private final TransferEventPublishingPort transferEventPublishing;
+    private final OutgoingTransferEventPublishingPort outgoingTransferEventPublishing;
     private final LedgerFundsPort ledgerFunds;
     private final TransferSagaTransitionWriter transitionWriter;
     private final TransferMetricsPort transferMetrics;
@@ -96,7 +96,7 @@ public class TransferSagaService
             TransferLookupPort transferLookup,
             TransferBacklogPort transferBacklog,
             TransferSagaStepStorePort transferSagaStepStore,
-            TransferEventPublishingPort transferEventPublishing,
+            OutgoingTransferEventPublishingPort outgoingTransferEventPublishing,
             LedgerFundsPort ledgerFunds,
             TransferSagaTransitionWriter transitionWriter,
             TransferMetricsPort transferMetrics,
@@ -110,7 +110,7 @@ public class TransferSagaService
         this.transferLookup = transferLookup;
         this.transferBacklog = transferBacklog;
         this.transferSagaStepStore = transferSagaStepStore;
-        this.transferEventPublishing = transferEventPublishing;
+        this.outgoingTransferEventPublishing = outgoingTransferEventPublishing;
         this.ledgerFunds = ledgerFunds;
         this.transitionWriter = transitionWriter;
         this.transferMetrics = transferMetrics;
@@ -158,7 +158,8 @@ public class TransferSagaService
         }
 
         if (initiated) {
-            transferEventPublishing.enqueue(new OutgoingTransferEvent.TransferInitiated(transfer, clock.instant()));
+            outgoingTransferEventPublishing.enqueue(
+                    new OutgoingTransferEvent.TransferInitiated(transfer, clock.instant()));
             log.info("transfer initiated", kv("transfer.id", transfer.getId()));
         }
         return new Result(transfer, initiated);
@@ -201,7 +202,7 @@ public class TransferSagaService
 
         switch (result) {
             case TransferReservationResult.Ok ok -> {
-                if (transitionWriter.tryApplyReserved(transferId, transfer, ok.reservationId(), ok.expiresAt())) {
+                if (transitionWriter.tryApplyFundsReserved(transferId, transfer, ok.reservationId(), ok.expiresAt())) {
                     log.info("funds reserved, transfer in screening", kv("transfer.id", transferId));
                 }
             }
@@ -219,7 +220,7 @@ public class TransferSagaService
             applyFlaggedScreening(result);
             return;
         }
-        if (!transitionWriter.tryApplyCleared(result)) {
+        if (!transitionWriter.tryApplyScreeningCleared(result)) {
             log.info("cleared fraud result skipped", kv("transfer.id", result.transferId()));
             return;
         }
@@ -237,7 +238,7 @@ public class TransferSagaService
 
     private void applyFlaggedScreening(ScreeningResult result) {
         UUID transferId = result.transferId();
-        switch (transitionWriter.applyFlagged(result)) {
+        switch (transitionWriter.applyScreeningFlaggedOrSkip(result)) {
             case BLOCKED -> log.info("transfer blocked on fraud flag", kv("transfer.id", transferId));
             case BLOCKED_SHORTENED -> {
                 log.warn("confirmation window shortened to fit the reservation", kv("transfer.id", transferId));
@@ -310,13 +311,13 @@ public class TransferSagaService
         Instant cutoff = clock.instant().minusMillis(resumptionGracePeriodMs);
         List<Resumption> resumptions = List.of(
                 new Resumption(
-                        () -> transferBacklog.listStuck(TransferStatus.INITIATED, cutoff, resumptionBatchSize),
+                        () -> transferBacklog.listStuckInitiatedTransfers(cutoff, resumptionBatchSize),
                         transfer -> reserveFunds(transfer.getId())),
                 new Resumption(
-                        () -> transferBacklog.listStuck(TransferStatus.CLEARED, cutoff, resumptionBatchSize),
+                        () -> transferBacklog.listStuckClearedTransfers(cutoff, resumptionBatchSize),
                         transfer -> postTransfer(transfer.getId())),
                 new Resumption(
-                        () -> transferBacklog.listReleasesPending(cutoff, resumptionBatchSize),
+                        () -> transferBacklog.listFailedTransfersWithPendingRelease(cutoff, resumptionBatchSize),
                         this::releaseReservation));
         int resumed = 0;
         try {
@@ -345,11 +346,11 @@ public class TransferSagaService
         Instant now = clock.instant();
         List<Deadline> deadlines = List.of(
                 new Deadline(
-                        () -> transferBacklog.listOverdueScreenings(now, overdueBatchSize),
+                        () -> transferBacklog.listTransfersWithOverdueScreening(now, overdueBatchSize),
                         transfer -> transitionWriter.tryApplyScreeningTimedOut(transfer.getId(), transfer),
                         TransferFailureReason.SCREENING_TIMEOUT),
                 new Deadline(
-                        () -> transferBacklog.listOverdueConfirmations(now, overdueBatchSize),
+                        () -> transferBacklog.listTransfersWithOverdueConfirmation(now, overdueBatchSize),
                         transfer -> transitionWriter.tryApplyConfirmationExpired(transfer.getId(), transfer),
                         TransferFailureReason.VERIFICATION_EXPIRED));
         int ended = 0;
@@ -389,7 +390,7 @@ public class TransferSagaService
         try {
             ledgerFunds.releaseReservation(transferId.toString(), transfer.getReservationId());
         } catch (LedgerRejectedException e) {
-            transitionWriter.markReleaseRefused(transferId, e.getRejection());
+            transitionWriter.markReservationReleaseRefused(transferId, e.getRejection());
             // Not retried: the money stays held until the reservation expires.
             log.error(
                     "reservation release refused by the ledger",
@@ -398,7 +399,7 @@ public class TransferSagaService
                     e);
             return;
         }
-        transitionWriter.markReleased(transferId);
+        transitionWriter.markReservationReleased(transferId);
         log.info("reservation released", kv("transfer.id", transferId));
     }
 
@@ -432,11 +433,12 @@ public class TransferSagaService
         return new TransferWithSteps(
                 transfer,
                 SenderOnlyDetails.isVisibleTo(transfer.getSenderId(), userId) ? steps : List.of(),
-                findDeadlineShownTo(transfer, steps, userId).orElse(null));
+                findConfirmationDeadlineVisibleTo(transfer, steps, userId).orElse(null));
     }
 
     /** Only the sender of a blocked transfer is shown its deadline. */
-    private static Optional<Instant> findDeadlineShownTo(Transfer transfer, List<TransferSagaStep> steps, UUID userId) {
+    private static Optional<Instant> findConfirmationDeadlineVisibleTo(
+            Transfer transfer, List<TransferSagaStep> steps, UUID userId) {
         if (transfer.getStatus() != TransferStatus.BLOCKED
                 || !transfer.getSenderId().equals(userId)) {
             return Optional.empty();

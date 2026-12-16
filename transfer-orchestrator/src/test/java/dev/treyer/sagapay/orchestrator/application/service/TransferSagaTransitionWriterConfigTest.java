@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.application.service;
 
-import dev.treyer.sagapay.orchestrator.application.port.out.ScreeningResultClaimPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.ScreeningResultIdempotencyPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferTransitionPort;
@@ -58,8 +58,10 @@ class TransferSagaTransitionWriterConfigTest {
                 .withBean(TransferLookupPort.class, () -> mock(TransferLookupPort.class))
                 .withBean(TransferTransitionPort.class, () -> transferTransitions)
                 .withBean(TransferSagaStepStorePort.class, () -> transferSagaStepStore)
-                .withBean(TransferEventPublishingPort.class, () -> mock(TransferEventPublishingPort.class))
-                .withBean(ScreeningResultClaimPort.class, () -> mock(ScreeningResultClaimPort.class))
+                .withBean(
+                        OutgoingTransferEventPublishingPort.class,
+                        () -> mock(OutgoingTransferEventPublishingPort.class))
+                .withBean(ScreeningResultIdempotencyPort.class, () -> mock(ScreeningResultIdempotencyPort.class))
                 .withBean(Clock.class, Clock::systemUTC)
                 .withBean(
                         TransferSagaSettings.class, () -> new TransferSagaSettings(5000, 2500, 120000, 5000, 100, 100))
@@ -67,7 +69,7 @@ class TransferSagaTransitionWriterConfigTest {
                 .run(context -> {
                     Instant before = Instant.now();
                     context.getBean(TransferSagaTransitionWriter.class)
-                            .tryApplyReserved(transferId, transfer, reservationId, EXPIRES_AT);
+                            .tryApplyFundsReserved(transferId, transfer, reservationId, EXPIRES_AT);
                     Instant after = Instant.now();
 
                     ArgumentCaptor<TransferSagaStep> saved = ArgumentCaptor.forClass(TransferSagaStep.class);
@@ -84,12 +86,12 @@ class TransferSagaTransitionWriterConfigTest {
         TransferLookupPort transferLookup = mock(TransferLookupPort.class);
         TransferTransitionPort transferTransitions = mock(TransferTransitionPort.class);
         TransferSagaStepStorePort transferSagaStepStore = mock(TransferSagaStepStorePort.class);
-        ScreeningResultClaimPort screeningResultClaim = mock(ScreeningResultClaimPort.class);
+        ScreeningResultIdempotencyPort screeningResultIdempotency = mock(ScreeningResultIdempotencyPort.class);
         UUID transferId = UUID.randomUUID();
         UUID eventId = UUID.randomUUID();
         BigDecimal score = new BigDecimal("0.9000");
         List<String> reasons = List.of("VELOCITY");
-        when(screeningResultClaim.tryMarkProcessed(eventId, "orchestrator-fraud"))
+        when(screeningResultIdempotency.tryMarkProcessed(eventId, "orchestrator-fraud"))
                 .thenReturn(true);
         Transfer screening = mock(Transfer.class);
         when(screening.getId()).thenReturn(transferId);
@@ -100,22 +102,24 @@ class TransferSagaTransitionWriterConfigTest {
         when(screening.getStatus()).thenReturn(TransferStatus.SCREENING);
         when(screening.getReservationExpiresAt()).thenReturn(Instant.now().plusSeconds(3600));
         when(transferLookup.find(transferId)).thenReturn(Optional.of(screening));
-        when(transferTransitions.tryApplyFlagged(eq(transferId), eq(score), eq(reasons), any()))
+        when(transferTransitions.tryAdvanceScreeningToBlocked(eq(transferId), eq(score), eq(reasons), any()))
                 .thenReturn(true);
 
         new ApplicationContextRunner()
                 .withBean(TransferLookupPort.class, () -> transferLookup)
                 .withBean(TransferTransitionPort.class, () -> transferTransitions)
                 .withBean(TransferSagaStepStorePort.class, () -> transferSagaStepStore)
-                .withBean(TransferEventPublishingPort.class, () -> mock(TransferEventPublishingPort.class))
-                .withBean(ScreeningResultClaimPort.class, () -> screeningResultClaim)
+                .withBean(
+                        OutgoingTransferEventPublishingPort.class,
+                        () -> mock(OutgoingTransferEventPublishingPort.class))
+                .withBean(ScreeningResultIdempotencyPort.class, () -> screeningResultIdempotency)
                 .withBean(Clock.class, Clock::systemUTC)
                 .withBean(TransferSagaSettings.class, () -> new TransferSagaSettings(5000, 10000, 2500, 5000, 100, 100))
                 .withBean(TransferSagaTransitionWriter.class)
                 .run(context -> {
                     Instant before = Instant.now();
                     context.getBean(TransferSagaTransitionWriter.class)
-                            .applyFlagged(new ScreeningResult(
+                            .applyScreeningFlaggedOrSkip(new ScreeningResult(
                                     eventId, transferId, ScreeningDecision.FLAGGED, score, reasons));
                     Instant after = Instant.now();
 

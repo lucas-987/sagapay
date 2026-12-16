@@ -15,7 +15,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class ActivityMappingTest {
+class ActivityStreamDeliveriesTest {
 
     private static final UUID EVENT_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
     private static final UUID TRANSFER_ID = UUID.fromString("22222222-2222-4222-8222-222222222222");
@@ -42,54 +42,54 @@ class ActivityMappingTest {
             names = {"POSTED", "BLOCKED"})
     @DisplayName("A posted or blocked transfer is pushed to its sender and its recipient")
     void aPostedOrBlockedTransferIsPushedToBothParties(Outcome outcome) {
-        List<ActivityMapping.Delivery> deliveries =
-                ActivityMapping.listDeliveries(event(outcome, SENDER, RECIPIENT, null));
+        List<ActivityStreamDeliveries.Delivery> deliveries =
+                ActivityStreamDeliveries.listDeliveriesOf(event(outcome, SENDER, RECIPIENT, null));
 
         assertThat(deliveries)
                 .containsExactly(
-                        new ActivityMapping.Delivery(SENDER, pushed(outcome, RECIPIENT, null)),
-                        new ActivityMapping.Delivery(RECIPIENT, pushed(outcome, RECIPIENT, null)));
+                        new ActivityStreamDeliveries.Delivery(SENDER, pushed(outcome, RECIPIENT, null)),
+                        new ActivityStreamDeliveries.Delivery(RECIPIENT, pushed(outcome, RECIPIENT, null)));
     }
 
     @Test
     @DisplayName("A failed transfer is pushed with its cause to the sender and without it to the recipient")
     void aFailedTransferCarriesItsCauseToTheSenderOnly() {
-        List<ActivityMapping.Delivery> deliveries = ActivityMapping.listDeliveries(
+        List<ActivityStreamDeliveries.Delivery> deliveries = ActivityStreamDeliveries.listDeliveriesOf(
                 event(Outcome.FAILED, SENDER, RECIPIENT, TransferFailureReason.INSUFFICIENT_FUNDS));
 
         assertThat(deliveries)
                 .containsExactly(
-                        new ActivityMapping.Delivery(
+                        new ActivityStreamDeliveries.Delivery(
                                 SENDER, pushed(Outcome.FAILED, RECIPIENT, TransferFailureReason.INSUFFICIENT_FUNDS)),
-                        new ActivityMapping.Delivery(RECIPIENT, pushed(Outcome.FAILED, RECIPIENT, null)));
+                        new ActivityStreamDeliveries.Delivery(RECIPIENT, pushed(Outcome.FAILED, RECIPIENT, null)));
     }
 
     @Test
     @DisplayName("A failure published without a reason is pushed without a cause to both parties")
     void aFailureWithoutAReasonHasNoCause() {
-        List<ActivityMapping.Delivery> deliveries =
-                ActivityMapping.listDeliveries(event(Outcome.FAILED, SENDER, RECIPIENT, null));
+        List<ActivityStreamDeliveries.Delivery> deliveries =
+                ActivityStreamDeliveries.listDeliveriesOf(event(Outcome.FAILED, SENDER, RECIPIENT, null));
 
         assertThat(deliveries)
                 .containsExactly(
-                        new ActivityMapping.Delivery(SENDER, pushed(Outcome.FAILED, RECIPIENT, null)),
-                        new ActivityMapping.Delivery(RECIPIENT, pushed(Outcome.FAILED, RECIPIENT, null)));
+                        new ActivityStreamDeliveries.Delivery(SENDER, pushed(Outcome.FAILED, RECIPIENT, null)),
+                        new ActivityStreamDeliveries.Delivery(RECIPIENT, pushed(Outcome.FAILED, RECIPIENT, null)));
     }
 
     @Test
     @DisplayName("A transfer between a user and themselves is pushed once, with the cause")
     void aTransferToSelfIsPushedOnceWithTheCause() {
-        assertThat(ActivityMapping.listDeliveries(
+        assertThat(ActivityStreamDeliveries.listDeliveriesOf(
                         event(Outcome.FAILED, SENDER, SENDER, TransferFailureReason.POST_REJECTED)))
-                .containsExactly(new ActivityMapping.Delivery(
+                .containsExactly(new ActivityStreamDeliveries.Delivery(
                         SENDER, pushed(Outcome.FAILED, SENDER, TransferFailureReason.POST_REJECTED)));
     }
 
     @Test
     @DisplayName("A posted transfer between a user and themselves is pushed once")
     void aPostedTransferToSelfIsPushedOnce() {
-        assertThat(ActivityMapping.listDeliveries(event(Outcome.POSTED, SENDER, SENDER, null)))
-                .containsExactly(new ActivityMapping.Delivery(SENDER, pushed(Outcome.POSTED, SENDER, null)));
+        assertThat(ActivityStreamDeliveries.listDeliveriesOf(event(Outcome.POSTED, SENDER, SENDER, null)))
+                .containsExactly(new ActivityStreamDeliveries.Delivery(SENDER, pushed(Outcome.POSTED, SENDER, null)));
     }
 
     @Test
@@ -98,10 +98,10 @@ class ActivityMappingTest {
     void aBlockedTransferCarriesItsDeadlineToTheSenderOnly() {
         Instant deadline = Instant.parse("2026-11-01T10:02:00.123456Z");
 
-        assertThat(ActivityMapping.listDeliveries(blockedWithDeadline(SENDER, RECIPIENT, deadline)))
+        assertThat(ActivityStreamDeliveries.listDeliveriesOf(blockedWithDeadline(SENDER, RECIPIENT, deadline)))
                 .containsExactly(
-                        new ActivityMapping.Delivery(SENDER, blockedWithDeadline(SENDER, RECIPIENT, deadline)),
-                        new ActivityMapping.Delivery(RECIPIENT, pushed(Outcome.BLOCKED, RECIPIENT, null)));
+                        new ActivityStreamDeliveries.Delivery(SENDER, blockedWithDeadline(SENDER, RECIPIENT, deadline)),
+                        new ActivityStreamDeliveries.Delivery(RECIPIENT, pushed(Outcome.BLOCKED, RECIPIENT, null)));
     }
 
     @Test
@@ -109,7 +109,8 @@ class ActivityMappingTest {
     void aBlockedTransferToSelfIsPushedOnceWithItsDeadline() {
         Instant deadline = Instant.parse("2026-11-01T10:02:00Z");
 
-        assertThat(ActivityMapping.listDeliveries(blockedWithDeadline(SENDER, SENDER, deadline)))
-                .containsExactly(new ActivityMapping.Delivery(SENDER, blockedWithDeadline(SENDER, SENDER, deadline)));
+        assertThat(ActivityStreamDeliveries.listDeliveriesOf(blockedWithDeadline(SENDER, SENDER, deadline)))
+                .containsExactly(
+                        new ActivityStreamDeliveries.Delivery(SENDER, blockedWithDeadline(SENDER, SENDER, deadline)));
     }
 }

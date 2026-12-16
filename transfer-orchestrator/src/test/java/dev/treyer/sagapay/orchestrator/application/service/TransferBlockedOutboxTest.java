@@ -5,7 +5,7 @@ import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.postgres.TransferJpaRepository;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.service.TransferSagaTransitionWriter.FlagOutcome;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
@@ -58,7 +58,7 @@ class TransferBlockedOutboxTest {
     private JdbcTemplate jdbc;
 
     @MockitoSpyBean
-    private TransferEventPublishingPort transferEventPublishing;
+    private OutgoingTransferEventPublishingPort outgoingTransferEventPublishing;
 
     private final JsonMapper jsonMapper = new JsonMapper();
     private final UUID sender = UUID.randomUUID();
@@ -130,7 +130,7 @@ class TransferBlockedOutboxTest {
     void aBlockedTransferWritesOneRow() {
         UUID id = screening(Instant.now().plusSeconds(600));
 
-        assertThat(writer.applyFlagged(flagged(id))).isEqualTo(FlagOutcome.BLOCKED);
+        assertThat(writer.applyScreeningFlaggedOrSkip(flagged(id))).isEqualTo(FlagOutcome.BLOCKED);
 
         assertThat(statusOf(id)).isEqualTo(TransferStatus.BLOCKED);
         assertOneBlockedRowFor(id);
@@ -142,7 +142,7 @@ class TransferBlockedOutboxTest {
         Instant reservationExpiresAt = Instant.now().plusSeconds(60).truncatedTo(ChronoUnit.MICROS);
         UUID id = screening(reservationExpiresAt);
 
-        assertThat(writer.applyFlagged(flagged(id))).isEqualTo(FlagOutcome.BLOCKED_SHORTENED);
+        assertThat(writer.applyScreeningFlaggedOrSkip(flagged(id))).isEqualTo(FlagOutcome.BLOCKED_SHORTENED);
 
         assertThat(statusOf(id)).isEqualTo(TransferStatus.BLOCKED);
         assertThat(openScreenDeadline(id)).isEqualTo(reservationExpiresAt.minusMillis(5000));
@@ -154,7 +154,7 @@ class TransferBlockedOutboxTest {
     void anExpiredFlagWritesNoBlockedRow() {
         UUID id = screening(Instant.now().plusSeconds(2));
 
-        assertThat(writer.applyFlagged(flagged(id))).isEqualTo(FlagOutcome.EXPIRED);
+        assertThat(writer.applyScreeningFlaggedOrSkip(flagged(id))).isEqualTo(FlagOutcome.EXPIRED);
 
         assertThat(statusOf(id)).isEqualTo(TransferStatus.FAILED);
         assertThat(outboxRows(id, "TransferFailed")).hasSize(1);
@@ -166,9 +166,9 @@ class TransferBlockedOutboxTest {
     void aRepeatedFlagWritesNoSecondRow() {
         UUID id = screening(Instant.now().plusSeconds(600));
         ScreeningResult result = flagged(id);
-        writer.applyFlagged(result);
+        writer.applyScreeningFlaggedOrSkip(result);
 
-        assertThat(writer.applyFlagged(result)).isEqualTo(FlagOutcome.SKIPPED);
+        assertThat(writer.applyScreeningFlaggedOrSkip(result)).isEqualTo(FlagOutcome.SKIPPED);
 
         assertOneBlockedRowFor(id);
     }
@@ -178,7 +178,7 @@ class TransferBlockedOutboxTest {
     void aLateFlagWritesNoRow() {
         UUID id = initiated();
 
-        assertThat(writer.applyFlagged(flagged(id))).isEqualTo(FlagOutcome.SKIPPED);
+        assertThat(writer.applyScreeningFlaggedOrSkip(flagged(id))).isEqualTo(FlagOutcome.SKIPPED);
 
         assertThat(statusOf(id)).isEqualTo(TransferStatus.INITIATED);
         assertThat(outboxRows(id, BLOCKED_EVENT)).isEmpty();
@@ -190,15 +190,15 @@ class TransferBlockedOutboxTest {
         UUID id = screening(Instant.now().plusSeconds(600));
         ScreeningResult result = flagged(id);
         doThrow(new IllegalStateException("outbox down"))
-                .when(transferEventPublishing)
+                .when(outgoingTransferEventPublishing)
                 .enqueue(argThat(event -> event instanceof OutgoingTransferEvent.TransferBlocked));
 
         try {
-            assertThatThrownBy(() -> writer.applyFlagged(result))
+            assertThatThrownBy(() -> writer.applyScreeningFlaggedOrSkip(result))
                     .isExactlyInstanceOf(IllegalStateException.class)
                     .hasMessage("outbox down");
         } finally {
-            reset(transferEventPublishing);
+            reset(outgoingTransferEventPublishing);
         }
 
         assertThat(statusOf(id)).isEqualTo(TransferStatus.SCREENING);

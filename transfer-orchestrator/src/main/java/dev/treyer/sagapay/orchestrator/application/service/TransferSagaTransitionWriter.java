@@ -1,8 +1,8 @@
 package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
-import dev.treyer.sagapay.orchestrator.application.port.out.ScreeningResultClaimPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.ScreeningResultIdempotencyPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferTransitionPort;
@@ -42,8 +42,8 @@ class TransferSagaTransitionWriter {
     private final TransferLookupPort transferLookup;
     private final TransferTransitionPort transferTransitions;
     private final TransferSagaStepStorePort transferSagaStepStore;
-    private final TransferEventPublishingPort transferEventPublishing;
-    private final ScreeningResultClaimPort screeningResultClaim;
+    private final OutgoingTransferEventPublishingPort outgoingTransferEventPublishing;
+    private final ScreeningResultIdempotencyPort screeningResultIdempotency;
     private final Clock clock;
     private final Duration screeningTimeout;
     private final Duration confirmationWindow;
@@ -53,15 +53,15 @@ class TransferSagaTransitionWriter {
             TransferLookupPort transferLookup,
             TransferTransitionPort transferTransitions,
             TransferSagaStepStorePort transferSagaStepStore,
-            TransferEventPublishingPort transferEventPublishing,
-            ScreeningResultClaimPort screeningResultClaim,
+            OutgoingTransferEventPublishingPort outgoingTransferEventPublishing,
+            ScreeningResultIdempotencyPort screeningResultIdempotency,
             Clock clock,
             TransferSagaSettings settings) {
         this.transferLookup = transferLookup;
         this.transferTransitions = transferTransitions;
         this.transferSagaStepStore = transferSagaStepStore;
-        this.transferEventPublishing = transferEventPublishing;
-        this.screeningResultClaim = screeningResultClaim;
+        this.outgoingTransferEventPublishing = outgoingTransferEventPublishing;
+        this.screeningResultIdempotency = screeningResultIdempotency;
         this.clock = clock;
         this.screeningTimeout = Duration.ofMillis(settings.screeningTimeoutMs());
         this.confirmationWindow = Duration.ofMillis(settings.confirmationWindowMs());
@@ -70,13 +70,14 @@ class TransferSagaTransitionWriter {
 
     /** @return false when a concurrent caller already moved the transfer on. */
     @Transactional
-    boolean tryApplyReserved(UUID transferId, Transfer transfer, UUID reservationId, Instant reservationExpiresAt) {
+    boolean tryApplyFundsReserved(
+            UUID transferId, Transfer transfer, UUID reservationId, Instant reservationExpiresAt) {
         if (!transferTransitions.tryAdvanceInitiatedToScreening(transferId, reservationId, reservationExpiresAt)) {
             return false;
         }
         Instant now = clock.instant();
         transferSagaStepStore.save(new TransferSagaStep.Reserve.Reserved(transferId, now));
-        transferEventPublishing.enqueue(new OutgoingTransferEvent.FundsReserved(transfer, now));
+        outgoingTransferEventPublishing.enqueue(new OutgoingTransferEvent.FundsReserved(transfer, now));
         transferSagaStepStore.save(TransferSagaStep.Screen.Opened.newInstance(transferId, now, screeningTimeout));
         return true;
     }
@@ -85,12 +86,13 @@ class TransferSagaTransitionWriter {
      * deadline has passed: a late result changes nothing, and the expiry job ends the transfer.
      * @return true when this call moved the transfer to {@code CLEARED}. */
     @Transactional
-    boolean tryApplyCleared(ScreeningResult result) {
-        if (!screeningResultClaim.tryMarkProcessed(result.eventId(), FRAUD_CONSUMER)) {
+    boolean tryApplyScreeningCleared(ScreeningResult result) {
+        if (!screeningResultIdempotency.tryMarkProcessed(result.eventId(), FRAUD_CONSUMER)) {
             return false;
         }
         Instant now = clock.instant();
-        if (!transferTransitions.tryApplyCleared(result.transferId(), result.score(), result.reasons(), now)) {
+        if (!transferTransitions.tryAdvanceScreeningToCleared(
+                result.transferId(), result.score(), result.reasons(), now)) {
             return false;
         }
         transferSagaStepStore.save(
@@ -98,13 +100,13 @@ class TransferSagaTransitionWriter {
         return true;
     }
 
-    /** Same rule as {@link #tryApplyCleared}. A transfer moved to {@code BLOCKED} also gets its
+    /** Same rule as {@link #tryApplyScreeningCleared}. A transfer moved to {@code BLOCKED} also gets its
      * {@code TransferBlocked} event, which carries the confirmation deadline and neither the score
      * nor the reasons. The reservation stays held, so the ledger is not called, unless it would
      * expire before the sender can answer: see {@link FlagOutcome#EXPIRED}. */
     @Transactional
-    FlagOutcome applyFlagged(ScreeningResult result) {
-        if (!screeningResultClaim.tryMarkProcessed(result.eventId(), FRAUD_CONSUMER)) {
+    FlagOutcome applyScreeningFlaggedOrSkip(ScreeningResult result) {
+        if (!screeningResultIdempotency.tryMarkProcessed(result.eventId(), FRAUD_CONSUMER)) {
             return FlagOutcome.SKIPPED;
         }
         Transfer transfer = transferLookup.find(result.transferId()).orElse(null);
@@ -114,25 +116,25 @@ class TransferSagaTransitionWriter {
         Instant now = clock.instant();
         return switch (FlaggedTransferDecision.fromScreeningResult(
                 result, now, transfer.getReservationExpiresAt(), confirmationWindow, reservationMargin)) {
-            case FlaggedTransferDecision.AwaitConfirmation await -> advanceToBlocked(transfer, result, await);
-            case FlaggedTransferDecision.FailAtOnce fail -> expireFlagged(transfer, result, fail.step());
+            case FlaggedTransferDecision.AwaitConfirmation await -> blockOrSkip(transfer, result, await);
+            case FlaggedTransferDecision.FailAtOnce fail -> expireFlaggedOrSkip(transfer, result, fail.step());
         };
     }
 
-    private FlagOutcome advanceToBlocked(
+    private FlagOutcome blockOrSkip(
             Transfer transfer, ScreeningResult result, FlaggedTransferDecision.AwaitConfirmation decision) {
         TransferSagaStep.Confirm.Opened confirmation = decision.step();
-        if (!transferTransitions.tryApplyFlagged(
+        if (!transferTransitions.tryAdvanceScreeningToBlocked(
                 result.transferId(), result.score(), result.reasons(), confirmation.at())) {
             return FlagOutcome.SKIPPED;
         }
         transferSagaStepStore.save(confirmation);
-        transferEventPublishing.enqueue(
+        outgoingTransferEventPublishing.enqueue(
                 new OutgoingTransferEvent.TransferBlocked(transfer, confirmation.at(), confirmation.deadline()));
         return decision.isShortened() ? FlagOutcome.BLOCKED_SHORTENED : FlagOutcome.BLOCKED;
     }
 
-    private FlagOutcome expireFlagged(
+    private FlagOutcome expireFlaggedOrSkip(
             Transfer transfer, ScreeningResult result, TransferSagaStep.Screen.FlaggedTooLate step) {
         UUID transferId = transfer.getId();
         Instant now = step.at();
@@ -140,9 +142,9 @@ class TransferSagaTransitionWriter {
             return FlagOutcome.SKIPPED;
         }
         transferSagaStepStore.save(step);
-        transferEventPublishing.enqueue(
+        outgoingTransferEventPublishing.enqueue(
                 new OutgoingTransferEvent.TransferFailed(transfer, now, TransferFailureReason.VERIFICATION_EXPIRED));
-        markReleasePending(transferId);
+        markReservationReleasePending(transferId);
         return FlagOutcome.EXPIRED;
     }
 
@@ -164,7 +166,7 @@ class TransferSagaTransitionWriter {
             return false;
         }
         transferSagaStepStore.save(new TransferSagaStep.Post.Posted(transferId, clock.instant()));
-        transferEventPublishing.enqueue(new OutgoingTransferEvent.TransferPosted(transfer, clock.instant()));
+        outgoingTransferEventPublishing.enqueue(new OutgoingTransferEvent.TransferPosted(transfer, clock.instant()));
         return true;
     }
 
@@ -201,7 +203,7 @@ class TransferSagaTransitionWriter {
         }
         enqueueFailed(transfer, failureReason);
         transferSagaStepStore.save(new TransferSagaStep.Post.Rejected(transferId, clock.instant(), rejection));
-        markReleasePending(transferId);
+        markReservationReleasePending(transferId);
         return true;
     }
 
@@ -213,7 +215,7 @@ class TransferSagaTransitionWriter {
             return false;
         }
         enqueueFailed(transfer, failureReason);
-        markReleasePending(transferId);
+        markReservationReleasePending(transferId);
         return true;
     }
 
@@ -225,29 +227,29 @@ class TransferSagaTransitionWriter {
             return false;
         }
         enqueueFailed(transfer, failureReason);
-        markReleasePending(transferId);
+        markReservationReleasePending(transferId);
         return true;
     }
 
     @Transactional
-    void markReleased(UUID transferId) {
+    void markReservationReleased(UUID transferId) {
         transferSagaStepStore.save(new TransferSagaStep.Release.Released(transferId, clock.instant()));
-        transferTransitions.markReleaseSettled(transferId);
+        transferTransitions.markReservationReleaseSettled(transferId);
     }
 
     @Transactional
-    void markReleaseRefused(UUID transferId, TransferSagaStep.Rejection rejection) {
+    void markReservationReleaseRefused(UUID transferId, TransferSagaStep.Rejection rejection) {
         transferSagaStepStore.save(new TransferSagaStep.Release.Rejected(transferId, clock.instant(), rejection));
-        transferTransitions.markReleaseSettled(transferId);
+        transferTransitions.markReservationReleaseSettled(transferId);
     }
 
-    private void markReleasePending(UUID transferId) {
+    private void markReservationReleasePending(UUID transferId) {
         transferSagaStepStore.save(new TransferSagaStep.Release.Pending(transferId, clock.instant()));
-        transferTransitions.markReleasePending(transferId);
+        transferTransitions.markReservationReleasePending(transferId);
     }
 
     private void enqueueFailed(Transfer transfer, TransferFailureReason failureReason) {
-        transferEventPublishing.enqueue(
+        outgoingTransferEventPublishing.enqueue(
                 new OutgoingTransferEvent.TransferFailed(transfer, clock.instant(), failureReason));
     }
 }

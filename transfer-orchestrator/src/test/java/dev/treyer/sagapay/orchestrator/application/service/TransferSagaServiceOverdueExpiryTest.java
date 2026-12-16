@@ -2,8 +2,8 @@ package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
@@ -41,7 +41,7 @@ class TransferSagaServiceOverdueExpiryTest {
             transferLookup,
             transferBacklog,
             mock(TransferSagaStepStorePort.class),
-            mock(TransferEventPublishingPort.class),
+            mock(OutgoingTransferEventPublishingPort.class),
             ledgerFunds,
             writer,
             mock(TransferMetricsPort.class),
@@ -76,7 +76,7 @@ class TransferSagaServiceOverdueExpiryTest {
                 "EUR",
                 null,
                 Instant.now());
-        when(transferBacklog.listOverdueScreenings(any(), anyInt())).thenReturn(List.of(overdue));
+        when(transferBacklog.listTransfersWithOverdueScreening(any(), anyInt())).thenReturn(List.of(overdue));
         when(writer.tryApplyScreeningTimedOut(overdue.getId(), overdue)).thenReturn(false);
 
         int ended = service.expireOverdueTransfers();
@@ -89,7 +89,7 @@ class TransferSagaServiceOverdueExpiryTest {
     void aTransferThatCannotBeFailedDoesNotStopTheExpiryOfTheOthers() {
         Transfer broken = transfer();
         Transfer healthy = transfer();
-        when(transferBacklog.listOverdueScreenings(any(), anyInt())).thenReturn(List.of(broken, healthy));
+        when(transferBacklog.listTransfersWithOverdueScreening(any(), anyInt())).thenReturn(List.of(broken, healthy));
         when(writer.tryApplyScreeningTimedOut(broken.getId(), broken))
                 .thenThrow(new IllegalStateException("outbox payload cannot be written"));
         when(writer.tryApplyScreeningTimedOut(healthy.getId(), healthy)).thenReturn(true);
@@ -105,8 +105,8 @@ class TransferSagaServiceOverdueExpiryTest {
     void eachKindOfWaitIsQueriedWithTheBatchLimitOf100() {
         service.expireOverdueTransfers();
 
-        verify(transferBacklog).listOverdueScreenings(any(Instant.class), eq(100));
-        verify(transferBacklog).listOverdueConfirmations(any(Instant.class), eq(100));
+        verify(transferBacklog).listTransfersWithOverdueScreening(any(Instant.class), eq(100));
+        verify(transferBacklog).listTransfersWithOverdueConfirmation(any(Instant.class), eq(100));
         verifyNoMoreInteractions(transferBacklog);
         verifyNoInteractions(transferInitiation, transferLookup);
     }
@@ -115,10 +115,11 @@ class TransferSagaServiceOverdueExpiryTest {
     void anUnavailableLedgerLeavesTheBlockedTransferForTheNextRun() {
         Transfer screening = transfer();
         Transfer blocked = transfer();
-        when(transferBacklog.listOverdueScreenings(any(), anyInt()))
+        when(transferBacklog.listTransfersWithOverdueScreening(any(), anyInt()))
                 .thenReturn(List.of(screening))
                 .thenReturn(List.of());
-        when(transferBacklog.listOverdueConfirmations(any(), anyInt())).thenReturn(List.of(blocked));
+        when(transferBacklog.listTransfersWithOverdueConfirmation(any(), anyInt()))
+                .thenReturn(List.of(blocked));
         when(writer.tryApplyScreeningTimedOut(screening.getId(), screening)).thenReturn(true);
         when(writer.tryApplyConfirmationExpired(blocked.getId(), blocked)).thenReturn(true);
         doThrow(new LedgerUnavailableException(new RuntimeException("down")))
@@ -142,7 +143,7 @@ class TransferSagaServiceOverdueExpiryTest {
     void aReleaseThatFailsUnexpectedlyDoesNotStopTheExpiryOfTheOthers() {
         Transfer broken = transfer();
         Transfer healthy = transfer();
-        when(transferBacklog.listOverdueScreenings(any(), anyInt())).thenReturn(List.of(broken, healthy));
+        when(transferBacklog.listTransfersWithOverdueScreening(any(), anyInt())).thenReturn(List.of(broken, healthy));
         when(writer.tryApplyScreeningTimedOut(broken.getId(), broken)).thenReturn(true);
         when(writer.tryApplyScreeningTimedOut(healthy.getId(), healthy)).thenReturn(true);
         doThrow(new IllegalStateException("unexpected"))
@@ -153,7 +154,7 @@ class TransferSagaServiceOverdueExpiryTest {
 
         assertThat(ended).isEqualTo(2);
         verify(ledgerFunds).releaseReservation(healthy.getId().toString(), healthy.getReservationId());
-        verify(writer).markReleased(healthy.getId());
-        verify(writer, never()).markReleased(broken.getId());
+        verify(writer).markReservationReleased(healthy.getId());
+        verify(writer, never()).markReservationReleased(broken.getId());
     }
 }

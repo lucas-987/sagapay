@@ -1,17 +1,17 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.persistence.postgres;
 
-import dev.treyer.sagapay.orchestrator.application.port.out.ScreeningResultClaimPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.ScreeningResultIdempotencyPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
 
 @Component
-class ScreeningResultClaimPostgresAdapter implements ScreeningResultClaimPort {
+class ScreeningResultIdempotencyPostgresAdapter implements ScreeningResultIdempotencyPort {
 
     private final JdbcClient jdbc;
 
-    ScreeningResultClaimPostgresAdapter(JdbcClient jdbc) {
+    ScreeningResultIdempotencyPostgresAdapter(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }
 

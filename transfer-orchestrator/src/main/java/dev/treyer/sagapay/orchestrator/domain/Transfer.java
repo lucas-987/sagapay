@@ -168,7 +168,7 @@ public class Transfer {
     }
 
     /** The failure reason as {@code viewer} is shown it. */
-    public Optional<TransferFailureReason> findFailureReasonFor(UUID viewer) {
+    public Optional<TransferFailureReason> findFailureReasonVisibleTo(UUID viewer) {
         return Optional.ofNullable(failureReason).filter(reason -> SenderOnlyDetails.isVisibleTo(senderId, viewer));
     }
 

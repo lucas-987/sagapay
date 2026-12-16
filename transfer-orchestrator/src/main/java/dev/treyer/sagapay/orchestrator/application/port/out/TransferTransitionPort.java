@@ -16,9 +16,11 @@ public interface TransferTransitionPort {
 
     /** The three screening outcomes return false as well once the screening deadline is past at
      * {@code now}. */
-    boolean tryApplyCleared(UUID id, BigDecimal screeningScore, List<String> screeningReasons, Instant now);
+    boolean tryAdvanceScreeningToCleared(
+            UUID id, BigDecimal screeningScore, List<String> screeningReasons, Instant now);
 
-    boolean tryApplyFlagged(UUID id, BigDecimal screeningScore, List<String> screeningReasons, Instant now);
+    boolean tryAdvanceScreeningToBlocked(
+            UUID id, BigDecimal screeningScore, List<String> screeningReasons, Instant now);
 
     /** A flagged transfer whose reservation leaves the sender no time to confirm. */
     boolean tryExpireFlagged(UUID id, BigDecimal screeningScore, List<String> screeningReasons, Instant now);
@@ -34,8 +36,8 @@ public interface TransferTransitionPort {
 
     boolean tryAdvanceClearedToFailed(UUID id, TransferFailureReason failureReason);
 
-    void markReleasePending(UUID id);
+    void markReservationReleasePending(UUID id);
 
     /** Nothing is left to release: the ledger released the reservation, or refused to. */
-    void markReleaseSettled(UUID id);
+    void markReservationReleaseSettled(UUID id);
 }

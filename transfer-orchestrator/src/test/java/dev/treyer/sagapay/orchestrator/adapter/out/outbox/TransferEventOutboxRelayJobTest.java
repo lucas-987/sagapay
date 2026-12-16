@@ -40,10 +40,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(properties = "outbox.poll-interval-ms=3600000")
-class OutboxRelayJobTest {
+class TransferEventOutboxRelayJobTest {
 
     @Autowired
-    private OutboxRelayJob relayJob;
+    private TransferEventOutboxRelayJob relayJob;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;

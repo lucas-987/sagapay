@@ -19,7 +19,7 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "outbox")
-class OutboxRow {
+class TransferEventOutboxRow {
 
     private static final String TRANSFER_AGGREGATE = "Transfer";
 
@@ -46,9 +46,9 @@ class OutboxRow {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    protected OutboxRow() {}
+    protected TransferEventOutboxRow() {}
 
-    private OutboxRow(
+    private TransferEventOutboxRow(
             UUID id,
             String aggregateType,
             UUID aggregateId,
@@ -66,9 +66,9 @@ class OutboxRow {
     }
 
     /** The id is the CloudEvent {@code id} of the publication, so a row republished after a crash keeps it. */
-    static OutboxRow fromOutgoingTransferEvent(OutgoingTransferEvent event, JsonMapper jsonMapper) {
+    static TransferEventOutboxRow fromOutgoingTransferEvent(OutgoingTransferEvent event, JsonMapper jsonMapper) {
         TransferEventPayload payload = TransferEventPayload.fromOutgoingTransferEvent(event);
-        return new OutboxRow(
+        return new TransferEventOutboxRow(
                 UUID.randomUUID(),
                 TRANSFER_AGGREGATE,
                 event.transfer().getId(),

@@ -4,8 +4,8 @@ import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersQuery;
 import dev.treyer.sagapay.orchestrator.application.port.in.ListTransfersQuery.Direction;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferPageSizeOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
@@ -33,7 +33,7 @@ class TransferSagaServiceBoundsTest {
             transferLookup,
             mock(TransferBacklogPort.class),
             mock(TransferSagaStepStorePort.class),
-            mock(TransferEventPublishingPort.class),
+            mock(OutgoingTransferEventPublishingPort.class),
             mock(LedgerFundsPort.class),
             mock(TransferSagaTransitionWriter.class),
             mock(TransferMetricsPort.class),

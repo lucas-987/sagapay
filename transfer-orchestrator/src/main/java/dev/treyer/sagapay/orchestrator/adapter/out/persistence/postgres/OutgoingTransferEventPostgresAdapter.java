@@ -1,23 +1,23 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
-class TransferEventPostgresAdapter implements TransferEventPublishingPort {
+class OutgoingTransferEventPostgresAdapter implements OutgoingTransferEventPublishingPort {
 
-    private final OutboxJpaRepository repository;
+    private final TransferEventOutboxJpaRepository repository;
     private final JsonMapper jsonMapper;
 
-    TransferEventPostgresAdapter(OutboxJpaRepository repository, JsonMapper jsonMapper) {
+    OutgoingTransferEventPostgresAdapter(TransferEventOutboxJpaRepository repository, JsonMapper jsonMapper) {
         this.repository = repository;
         this.jsonMapper = jsonMapper;
     }
 
     @Override
     public void enqueue(OutgoingTransferEvent event) {
-        repository.save(OutboxRow.fromOutgoingTransferEvent(event, jsonMapper));
+        repository.save(TransferEventOutboxRow.fromOutgoingTransferEvent(event, jsonMapper));
     }
 }

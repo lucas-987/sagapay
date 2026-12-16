@@ -6,15 +6,15 @@ import java.util.List;
 import java.util.UUID;
 
 /** Which user is pushed what for each published event: each party once, as they may see it. */
-final class ActivityMapping {
+final class ActivityStreamDeliveries {
 
     record Delivery(UUID userId, TransferEvent event) {}
 
-    private ActivityMapping() {}
+    private ActivityStreamDeliveries() {}
 
-    static List<Delivery> listDeliveries(TransferEvent event) {
+    static List<Delivery> listDeliveriesOf(TransferEvent event) {
         return parties(event).stream()
-                .map(userId -> new Delivery(userId, event.getViewFor(userId)))
+                .map(userId -> new Delivery(userId, event.getEventVisibleTo(userId)))
                 .toList();
     }
 

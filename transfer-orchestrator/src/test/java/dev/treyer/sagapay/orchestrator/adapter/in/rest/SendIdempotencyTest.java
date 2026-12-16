@@ -5,7 +5,7 @@ import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventPublishingPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
@@ -73,7 +73,7 @@ class SendIdempotencyTest {
     private LedgerFundsPort ledgerFunds;
 
     @MockitoSpyBean
-    private TransferEventPublishingPort transferEventPublishing;
+    private OutgoingTransferEventPublishingPort outgoingTransferEventPublishing;
 
     @BeforeEach
     void ledgerReserves() {
@@ -266,7 +266,7 @@ class SendIdempotencyTest {
         // The database fails once, inside the transaction that creates the transfer.
         doThrow(new TransientDataAccessResourceException("database unavailable"))
                 .doCallRealMethod()
-                .when(transferEventPublishing)
+                .when(outgoingTransferEventPublishing)
                 .enqueue(argThat(event -> event instanceof OutgoingTransferEvent.TransferInitiated));
 
         HttpResponse<String> first = send(sender, key, body);

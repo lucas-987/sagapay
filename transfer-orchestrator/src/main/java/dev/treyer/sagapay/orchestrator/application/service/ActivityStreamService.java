@@ -30,7 +30,7 @@ public class ActivityStreamService implements OpenActivityStreamUseCase, RelayTr
 
     @Override
     public void relayTransferEvent(TransferEvent event) {
-        for (ActivityMapping.Delivery delivery : ActivityMapping.listDeliveries(event)) {
+        for (ActivityStreamDeliveries.Delivery delivery : ActivityStreamDeliveries.listDeliveriesOf(event)) {
             for (Sink sink : subscribers.getOrDefault(delivery.userId(), Set.of())) {
                 sink.send(delivery.event());
             }

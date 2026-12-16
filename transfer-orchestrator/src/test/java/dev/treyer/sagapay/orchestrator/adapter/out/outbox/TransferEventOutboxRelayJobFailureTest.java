@@ -31,14 +31,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** What a run does when a row cannot be sent; the queries themselves are tested on a real database. */
-class OutboxRelayJobFailureTest {
+class TransferEventOutboxRelayJobFailureTest {
 
-    private final OutboxTable outbox = mock(OutboxTable.class);
+    private final TransferEventOutboxTable outbox = mock(TransferEventOutboxTable.class);
 
     @SuppressWarnings("unchecked")
     private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
 
-    private final OutboxRelayJob relayJob = new OutboxRelayJob(
+    private final TransferEventOutboxRelayJob relayJob = new TransferEventOutboxRelayJob(
             outbox,
             kafka,
             JsonMapper.builder().build(),

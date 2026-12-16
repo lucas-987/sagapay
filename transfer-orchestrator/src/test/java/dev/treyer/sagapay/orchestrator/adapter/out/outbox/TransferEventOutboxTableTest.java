@@ -19,18 +19,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** The relay's SQL against a real PostgreSQL: the locks and the {@code not exists} need the engine. */
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
-class OutboxTableTest {
+class TransferEventOutboxTableTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Autowired
     private JdbcTemplate jdbc;
 
-    private OutboxTable outbox;
+    private TransferEventOutboxTable outbox;
 
     @BeforeEach
     void readTheTableThroughTheRelayQueries() {
-        outbox = new OutboxTable(JdbcClient.create(jdbc));
+        outbox = new TransferEventOutboxTable(JdbcClient.create(jdbc));
     }
 
     private UUID insert(UUID aggregateId, String key, String eventType, Instant createdAt) {

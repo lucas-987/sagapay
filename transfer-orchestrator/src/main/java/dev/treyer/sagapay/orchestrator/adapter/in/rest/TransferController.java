@@ -172,7 +172,7 @@ public class TransferController implements V1Api {
     }
 
     private static String restFailureReasonFromTransfer(Transfer transfer, UUID userId) {
-        return transfer.findFailureReasonFor(userId).map(Enum::name).orElse(null);
+        return transfer.findFailureReasonVisibleTo(userId).map(Enum::name).orElse(null);
     }
 
     private static dev.treyer.sagapay.transfer.model.TransferStatus restStatusFromTransfer(Transfer transfer) {

@@ -9,6 +9,7 @@ import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
+import dev.treyer.sagapay.buildrules.metrics.MeterRules;
 import dev.treyer.sagapay.buildrules.naming.NamingRules;
 import dev.treyer.sagapay.buildrules.naming.Vocabulary;
 
@@ -26,6 +27,10 @@ class ArchitectureTest {
     @ArchTest
     static final ArchRule namesFollowTheDomain = NamingRules.namesFollowTheDomain(
             "dev.treyer.sagapay.ledger", Vocabulary.read(Path.of("../common"), Path.of("")));
+
+    @ArchTest
+    static final ArchRule coreDependsOnNoMeterLibrary =
+            MeterRules.coreDependsOnNoMeterLibrary("dev.treyer.sagapay.ledger");
 
     @ArchTest
     static final ArchRule domainDependsOnNoOtherLayer = noClasses()

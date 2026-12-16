@@ -122,7 +122,7 @@ public class TransferController implements V1Api {
                 .updatedAt(transfer.getUpdatedAt().atOffset(ZoneOffset.UTC))
                 .confirmationDeadline(restInstantFromInstant(result.confirmationDeadline()))
                 .steps(result.steps().stream()
-                        .map(this::restSagaStepFromTransferSagaStep)
+                        .map(this::restTransferStepFromTransferSagaStep)
                         .toList());
         return ResponseEntity.ok(detail);
     }
@@ -193,12 +193,12 @@ public class TransferController implements V1Api {
                 .updatedAt(transfer.getUpdatedAt().atOffset(ZoneOffset.UTC));
     }
 
-    private dev.treyer.sagapay.transfer.model.SagaStep restSagaStepFromTransferSagaStep(TransferSagaStep step) {
-        return new dev.treyer.sagapay.transfer.model.SagaStep()
+    private dev.treyer.sagapay.transfer.model.TransferStep restTransferStepFromTransferSagaStep(TransferSagaStep step) {
+        return new dev.treyer.sagapay.transfer.model.TransferStep()
                 .at(step.at().atOffset(ZoneOffset.UTC))
-                .step(dev.treyer.sagapay.transfer.model.SagaStepName.valueOf(
+                .step(dev.treyer.sagapay.transfer.model.TransferStepName.valueOf(
                         step.getName().name()))
-                .outcome(dev.treyer.sagapay.transfer.model.SagaStepOutcome.valueOf(
+                .outcome(dev.treyer.sagapay.transfer.model.TransferStepOutcome.valueOf(
                         step.getOutcome().name()));
     }
 }

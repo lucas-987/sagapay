@@ -13,7 +13,7 @@ class TransferSagaStepContractTest {
     @ParameterizedTest
     @EnumSource(TransferSagaStepName.class)
     void everyStepHasItsValueInTheContract(TransferSagaStepName name) {
-        assertThat(dev.treyer.sagapay.transfer.model.SagaStepName.valueOf(name.name())
+        assertThat(dev.treyer.sagapay.transfer.model.TransferStepName.valueOf(name.name())
                         .getValue())
                 .isEqualTo(name.name());
     }
@@ -21,7 +21,7 @@ class TransferSagaStepContractTest {
     @ParameterizedTest
     @EnumSource(TransferSagaStepOutcome.class)
     void everyOutcomeHasItsValueInTheContract(TransferSagaStepOutcome outcome) {
-        assertThat(dev.treyer.sagapay.transfer.model.SagaStepOutcome.valueOf(outcome.name())
+        assertThat(dev.treyer.sagapay.transfer.model.TransferStepOutcome.valueOf(outcome.name())
                         .getValue())
                 .isEqualTo(outcome.name());
     }

@@ -61,7 +61,7 @@ class TransferServiceContractTest {
                 ((List<Map<String, Object>>) schema("TransferDetail").get("allOf")).get(1);
 
         assertThat(property(detailOwnProperties, "steps").get("description"))
-                .isEqualTo("Steps of the saga, given to the sender only: empty for the recipient.");
+                .isEqualTo("Steps of the transfer, given to the sender only: empty for the recipient.");
     }
 
     @Test

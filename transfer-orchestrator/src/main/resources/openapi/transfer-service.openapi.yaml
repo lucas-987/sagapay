@@ -261,16 +261,16 @@ components:
           description: 'Code of the failure, given to the sender only: null for the recipient.'
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
-    SagaStep:
+    TransferStep:
       type: object
       properties:
         at: { type: string, format: date-time }
-        step: { $ref: '#/components/schemas/SagaStepName' }
-        outcome: { $ref: '#/components/schemas/SagaStepOutcome' }
-    SagaStepName:
+        step: { $ref: '#/components/schemas/TransferStepName' }
+        outcome: { $ref: '#/components/schemas/TransferStepOutcome' }
+    TransferStepName:
       type: string
       enum: [RESERVE, SCREEN, CONFIRM, POST, RELEASE, REVERSE]
-    SagaStepOutcome:
+    TransferStepOutcome:
       type: string
       description: >-
         RETRY: the step is still open, waiting for a verdict, a confirmation or a release.
@@ -282,8 +282,9 @@ components:
           properties:
             steps:
               type: array
-              description: 'Steps of the saga, given to the sender only: empty for the recipient.'
-              items: { $ref: '#/components/schemas/SagaStep' }
+              description:
+                'Steps of the transfer, given to the sender only: empty for the recipient.'
+              items: { $ref: '#/components/schemas/TransferStep' }
             confirmationDeadline:
               type: [string, 'null']
               format: date-time

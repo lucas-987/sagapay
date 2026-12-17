@@ -3,6 +3,7 @@ package dev.treyer.sagapay.orchestrator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.yaml.snakeyaml.Yaml;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -36,7 +37,11 @@ class ComposeObservabilityTest {
 
     private static final Path GRAFANA = INFRA.resolve("observability/grafana");
 
-    private static final Set<String> OBSERVABILITY_SERVICES = Set.of("prometheus", "kafka-exporter", "grafana");
+    private static final Set<String> OBSERVABILITY_SERVICES =
+            Set.of("prometheus", "kafka-exporter", "grafana", "otel-collector", "tempo", "loki");
+
+    private static final List<String> SERVICES_WITH_LOGS =
+            List.of("api-gateway", "ledger-accounts-service", "transfer-orchestrator", "fraud-detection-service");
 
     @SuppressWarnings("unchecked")
     private static Map<String, Object> yamlOf(Path file) throws IOException {
@@ -75,7 +80,7 @@ class ComposeObservabilityTest {
     }
 
     @Test
-    void theObservabilityProfileAddsPrometheusTheKafkaExporterAndGrafana() throws Exception {
+    void theObservabilityProfileAddsTheMetricTraceAndLogServices() throws Exception {
         Set<String> added = new TreeSet<>(servicesStartedBy("--profile", "observability"));
         added.removeAll(servicesStartedBy());
 
@@ -106,6 +111,211 @@ class ComposeObservabilityTest {
         assertThat(services.get("grafana").get("ports"))
                 .isEqualTo(List.of("127.0.0.1:${GRAFANA_HOST_PORT:-3000}:3000"));
         assertThat(services.get("kafka-exporter")).doesNotContainKey("ports");
+    }
+
+    @Test
+    void noLokiTempoOrCollectorPortIsPublishedToTheHost() throws IOException {
+        Map<String, Map<String, Object>> services = servicesOfCompose();
+
+        assertThat(services.get("loki")).doesNotContainKey("ports");
+        assertThat(services.get("tempo")).doesNotContainKey("ports");
+        assertThat(services.get("otel-collector")).doesNotContainKey("ports");
+    }
+
+    @Test
+    void theServicesExportTheirSpansToTheCollector() throws IOException {
+        Map<String, Map<String, Object>> services = servicesOfCompose();
+
+        for (String service : SERVICES_WITH_LOGS) {
+            assertThat(environmentOf(services.get(service)))
+                    .as(service)
+                    .containsEntry("OTLP_TRACING_ENDPOINT", "http://otel-collector:4318/v1/traces");
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> environmentOf(Map<String, Object> service) {
+        return (Map<String, Object>) service.get("environment");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void everyServiceKeepsItsLogFilesInItsOwnNamedVolumeWhateverTheProfile() throws IOException {
+        Map<String, Object> compose = yamlOf(INFRA.resolve("docker-compose.yml"));
+        Map<String, Map<String, Object>> services = servicesOfCompose();
+
+        for (String service : SERVICES_WITH_LOGS) {
+            assertThat((List<Object>) services.get(service).get("volumes"))
+                    .as(service)
+                    .contains(service + "-logs:/var/log/sagapay");
+            assertThat(services.get(service)).as(service).doesNotContainKey("profiles");
+        }
+        assertThat(((Map<String, Object>) compose.get("volumes")).keySet())
+                .contains(
+                        "api-gateway-logs",
+                        "ledger-accounts-service-logs",
+                        "transfer-orchestrator-logs",
+                        "fraud-detection-service-logs");
+    }
+
+    @ParameterizedTest(name = "the image of {0} writes its logs to a folder its user owns")
+    @ValueSource(
+            strings = {"api-gateway", "ledger-accounts-service", "transfer-orchestrator", "fraud-detection-service"})
+    void theImageOfEachServiceOwnsItsLogFolderForTheNamedVolume(String service) throws IOException {
+        List<String> lines = Files.readAllLines(INFRA.getParent().resolve(service + "/Dockerfile"));
+
+        assertThat(lines)
+                .contains(
+                        "RUN mkdir -p /var/log/sagapay && chown sagapay:sagapay /var/log/sagapay",
+                        "ENV LOG_FILE_DIR=/var/log/sagapay");
+        assertThat(lines.indexOf("RUN mkdir -p /var/log/sagapay && chown sagapay:sagapay /var/log/sagapay"))
+                .isLessThan(lines.indexOf("USER sagapay"));
+    }
+
+    @ParameterizedTest(name = "{0} carries the OTLP span exporter")
+    @ValueSource(
+            strings = {"api-gateway", "ledger-accounts-service", "transfer-orchestrator", "fraud-detection-service"})
+    void everyServiceCarriesTheOtlpSpanExporterItsEndpointSettingNeeds(String service) throws IOException {
+        // Without the exporter the OTLP endpoint property configures nothing and no span leaves the service.
+        assertThat(Files.readString(INFRA.getParent().resolve(service + "/pom.xml")))
+                .contains("<artifactId>opentelemetry-exporter-otlp</artifactId>");
+    }
+
+    @Test
+    void theCollectorReadsTheLogVolumesReadOnlyAndKeepsItsOffsetsInANamedVolume() throws IOException {
+        Map<String, Object> collector = servicesOfCompose().get("otel-collector");
+
+        assertThat(collector.get("volumes"))
+                .isEqualTo(List.of(
+                        "./observability/otel-collector/config.yaml:/etc/otelcol/config.yaml:ro",
+                        "api-gateway-logs:/var/log/sagapay/api-gateway:ro",
+                        "ledger-accounts-service-logs:/var/log/sagapay/ledger-accounts-service:ro",
+                        "transfer-orchestrator-logs:/var/log/sagapay/transfer-orchestrator:ro",
+                        "fraud-detection-service-logs:/var/log/sagapay/fraud-detection-service:ro",
+                        "otel-collector-offsets:/var/lib/otelcol/storage"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void theCollectorForwardsSpansToTempoAndParsedLogsToLoki() throws IOException {
+        Map<String, Object> configuration = yamlOf(INFRA.resolve("observability/otel-collector/config.yaml"));
+        Map<String, Object> pipelines =
+                (Map<String, Object>) ((Map<String, Object>) configuration.get("service")).get("pipelines");
+
+        assertThat(pipelines)
+                .isEqualTo(Map.of(
+                        "traces",
+                        Map.of(
+                                "receivers", List.of("otlp"),
+                                "processors", List.of("resource", "batch"),
+                                "exporters", List.of("otlphttp/tempo")),
+                        "logs",
+                        Map.of(
+                                "receivers", List.of("filelog"),
+                                "processors", List.of("resource", "batch"),
+                                "exporters", List.of("otlphttp/loki"))));
+        assertThat(configuration.get("exporters"))
+                .isEqualTo(Map.of(
+                        "otlphttp/tempo", Map.of("endpoint", "http://tempo:4318"),
+                        "otlphttp/loki", Map.of("endpoint", "http://loki:3100/otlp")));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void theCollectorReadsTheActiveLogFileOfEveryServiceAndPersistsItsOffsets() throws IOException {
+        Map<String, Object> configuration = yamlOf(INFRA.resolve("observability/otel-collector/config.yaml"));
+        Map<String, Object> filelog =
+                (Map<String, Object>) ((Map<String, Object>) configuration.get("receivers")).get("filelog");
+
+        assertThat(filelog.get("include")).isEqualTo(List.of("/var/log/sagapay/*/*.log"));
+        assertThat(filelog.get("storage")).isEqualTo("file_storage");
+        assertThat(((Map<String, Object>) configuration.get("extensions")).get("file_storage"))
+                .isEqualTo(Map.of("directory", "/var/lib/otelcol/storage"));
+        assertThat(((Map<String, Object>) configuration.get("service")).get("extensions"))
+                .isEqualTo(List.of("file_storage"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void theCollectorLabelsLogsWithTheServiceAndTheEnvironmentOnly() throws IOException {
+        Map<String, Object> configuration = yamlOf(INFRA.resolve("observability/otel-collector/config.yaml"));
+        Map<String, Object> resource =
+                (Map<String, Object>) ((Map<String, Object>) configuration.get("processors")).get("resource");
+
+        assertThat(resource.get("attributes"))
+                .isEqualTo(List.of(Map.of("key", "deployment.environment.name", "value", "local", "action", "upsert")));
+        assertThat(((Map<String, Object>) ((Map<String, Object>) configuration.get("receivers")).get("filelog"))
+                        .get("operators"))
+                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
+                .contains(Map.of("type", "move", "from", "attributes.service", "to", "resource[\"service.name\"]"));
+    }
+
+    @Test
+    void lokiAndTempoKeepTheirDataInNamedVolumesOfTheirOwnUser() throws IOException {
+        Map<String, Map<String, Object>> services = servicesOfCompose();
+
+        assertThat(services.get("loki").get("volumes"))
+                .isEqualTo(List.of("./observability/loki/loki.yaml:/etc/loki/loki.yaml:ro", "loki-data:/loki"));
+        assertThat(services.get("tempo").get("volumes"))
+                .isEqualTo(
+                        List.of("./observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro", "tempo-data:/var/tempo"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @ParameterizedTest(name = "{0} is probed with wget, the image having no shell at /bin/sh")
+    @CsvSource({"tempo,3200", "loki,3100"})
+    void tempoAndLokiAreProbedOnTheirReadyEndpointWithoutAShell(String service, int port) throws IOException {
+        Map<String, Object> healthcheck =
+                (Map<String, Object>) servicesOfCompose().get(service).get("healthcheck");
+
+        assertThat(healthcheck.get("test"))
+                .isEqualTo(List.of("CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:" + port + "/ready"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void grafanaProvisionsTempoWithItsLogsAndLokiWithItsTraces() throws IOException {
+        Map<String, Object> tempo = ((List<Map<String, Object>>)
+                        yamlOf(GRAFANA.resolve("provisioning/datasources/tempo.yml"))
+                                .get("datasources"))
+                .getFirst();
+        Map<String, Object> loki = ((List<Map<String, Object>>)
+                        yamlOf(GRAFANA.resolve("provisioning/datasources/loki.yml"))
+                                .get("datasources"))
+                .getFirst();
+
+        assertThat(tempo)
+                .isEqualTo(Map.of(
+                        "name", "Tempo",
+                        "uid", "tempo",
+                        "type", "tempo",
+                        "access", "proxy",
+                        "url", "http://tempo:3200",
+                        "editable", false,
+                        "jsonData",
+                                Map.of(
+                                        "tracesToLogsV2",
+                                        Map.of(
+                                                "datasourceUid", "loki",
+                                                "customQuery", true,
+                                                "query", "{service_name=~\".+\"} | trace_id=\"${__trace.traceId}\""))));
+        assertThat(loki)
+                .isEqualTo(Map.of(
+                        "name", "Loki",
+                        "uid", "loki",
+                        "type", "loki",
+                        "access", "proxy",
+                        "url", "http://loki:3100",
+                        "editable", false,
+                        "jsonData",
+                                Map.of(
+                                        "derivedFields",
+                                        List.of(Map.of(
+                                                "name", "TraceID",
+                                                "matcherType", "label",
+                                                "matcherRegex", "trace_id",
+                                                "url", "${__value.raw}",
+                                                "datasourceUid", "tempo")))));
     }
 
     @SuppressWarnings("unchecked")

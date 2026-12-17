@@ -27,5 +27,9 @@ WORKDIR /app
 RUN addgroup -S sagapay && adduser -S sagapay -G sagapay
 COPY --from=build /workspace/fraud-detection-service/target/fraud-detection-service-*.jar app.jar
 EXPOSE 8083
+# The folder of the rolling log files: owned by the service's user, so that a named volume mounted
+# on it starts with that owner.
+RUN mkdir -p /var/log/sagapay && chown sagapay:sagapay /var/log/sagapay
+ENV LOG_FILE_DIR=/var/log/sagapay
 USER sagapay
 ENTRYPOINT ["java", "-jar", "app.jar"]

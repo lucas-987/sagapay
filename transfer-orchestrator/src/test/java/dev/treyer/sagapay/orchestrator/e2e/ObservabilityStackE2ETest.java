@@ -4,8 +4,11 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.ComposeContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 
@@ -17,19 +20,23 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 /**
- * The stack started with {@code --profile observability}: what Prometheus, the Kafka exporter and
- * Grafana collect and show. The build takes minutes and the compose file publishes fixed host ports
- * (8081 to 8083, 8180, 5432 to 5434, 6379, 29092): they must be free, and the class must not run
- * in parallel with another stack or build.
+ * The stack started with {@code --profile observability}: what Prometheus, the Kafka exporter,
+ * the Collector, Tempo, Loki and Grafana collect and show. The build takes minutes and the compose
+ * file publishes fixed host ports (8081 to 8083, 8180, 5432 to 5434, 6379, 29092): they must be
+ * free, and the class must not run in parallel with another stack or build.
  */
 class ObservabilityStackE2ETest {
 
@@ -229,8 +236,10 @@ class ObservabilityStackE2ETest {
 
         assertThat(sources)
                 .extracting(source -> source.get("uid"), source -> source.get("type"), source -> source.get("url"))
-                .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("prometheus", "prometheus", "http://prometheus:9090"));
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple("prometheus", "prometheus", "http://prometheus:9090"),
+                        org.assertj.core.groups.Tuple.tuple("tempo", "tempo", "http://tempo:3200"),
+                        org.assertj.core.groups.Tuple.tuple("loki", "loki", "http://loki:3100"));
         assertThat(dashboards.stream().map(dashboard -> dashboard.get("title")))
                 .containsExactlyInAnyOrder("Services", "Saga", "Outbox", "Kafka lag", "Ledger balance");
     }
@@ -245,5 +254,263 @@ class ObservabilityStackE2ETest {
                 .body(Map.class);
 
         assertThat(health.get("status")).isEqualTo("OK");
+    }
+
+    private static final Duration SHIPPING = Duration.ofMinutes(3);
+
+    /** Sends a transfer under a trace id the test chose, so that the trace and the logs can be found by it. */
+    private static UUID sendTransferInTrace(String traceId) {
+        String token = senderToken();
+        UUID recipientId = E2ESupport.lookupAccountId(gateway, "marco", token);
+        Map<?, ?> created = gateway.post()
+                .uri("/v1/transfers")
+                .headers(headers -> headers.setBearerAuth(token))
+                .header("traceparent", "00-" + traceId + "-00f067aa0ba902b7-01")
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"toUserId\": \"%s\", \"amount\": {\"currency\": \"EUR\", \"amount\": \"1.00\"}}"
+                        .formatted(recipientId))
+                .retrieve()
+                .body(Map.class);
+        return UUID.fromString((String) created.get("id"));
+    }
+
+    private static String newTraceId() {
+        return UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /** The services whose spans Tempo holds for the trace, read through Grafana's data source. */
+    @SuppressWarnings("unchecked")
+    private static Set<String> servicesOfTrace(String traceId) {
+        Map<String, Object> trace = grafana.get()
+                .uri("/api/datasources/proxy/uid/tempo/api/traces/{traceId}", traceId)
+                .retrieve()
+                .body(Map.class);
+        Set<String> services = new TreeSet<>();
+        for (Map<String, Object> batch : (List<Map<String, Object>>) trace.get("batches")) {
+            Map<String, Object> resource = (Map<String, Object>) batch.get("resource");
+            for (Map<String, Object> attribute : (List<Map<String, Object>>) resource.get("attributes")) {
+                if (attribute.get("key").equals("service.name")) {
+                    services.add((String) ((Map<String, Object>) attribute.get("value")).get("stringValue"));
+                }
+            }
+        }
+        return services;
+    }
+
+    /** The number of traces Tempo holds with a span of the service, found by a TraceQL search. */
+    @SuppressWarnings("unchecked")
+    private static int tracesWithSpansOf(String service) {
+        long nowSeconds = System.currentTimeMillis() / 1000;
+        Map<String, Object> answer = grafana.get()
+                .uri(
+                        "/api/datasources/proxy/uid/tempo/api/search?q={query}&start={start}&end={end}&limit=20",
+                        "{ resource.service.name = \"" + service + "\" }",
+                        nowSeconds - 3600,
+                        nowSeconds + 3600)
+                .retrieve()
+                .body(Map.class);
+        return ((List<Object>) answer.get("traces")).size();
+    }
+
+    @Test
+    @DisplayName("A transfer sent through the gateway shows the gateway and the orchestrator spans in one trace")
+    void aTransferShowsTheGatewayAndTheOrchestratorSpansInOneTrace() {
+        String traceId = newTraceId();
+
+        sendTransferInTrace(traceId);
+
+        await().atMost(SHIPPING)
+                .ignoreExceptions()
+                .untilAsserted(() ->
+                        assertThat(servicesOfTrace(traceId)).containsExactly("api-gateway", "transfer-orchestrator"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"api-gateway", "ledger-accounts-service", "transfer-orchestrator", "fraud-detection-service"})
+    @DisplayName("The spans of every service reach Tempo")
+    void theSpansOfEveryServiceReachTempo(String service) {
+        sendTransferInTrace(newTraceId());
+
+        await().atMost(SHIPPING)
+                .ignoreExceptions()
+                .untilAsserted(() -> assertThat(tracesWithSpansOf(service)).isPositive());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({
+        "api-gateway, ApiGatewayApplication",
+        "ledger-accounts-service, LedgerAccountsServiceApplication",
+        "transfer-orchestrator, TransferOrchestratorApplication",
+        "fraud-detection-service, FraudDetectionServiceApplication"
+    })
+    @DisplayName("The startup line of every service is found in Loki by its service, with no trace id")
+    void theStartupLineOfEveryServiceIsFoundInLoki(String service, String application) {
+        await().atMost(SHIPPING)
+                .ignoreExceptions()
+                .untilAsserted(() -> assertThat(messagesWithoutTraceIdOf(service))
+                        .filteredOn(message -> message.startsWith("Started " + application + " in "))
+                        .hasSize(1));
+    }
+
+    /** The log lines of the trace as Loki returns them: service, transfer id field and message. */
+    @SuppressWarnings("unchecked")
+    private static List<List<String>> logLinesOfTrace(String traceId) {
+        long now = System.currentTimeMillis();
+        Map<String, Object> answer = grafana.get()
+                .uri(
+                        "/api/datasources/proxy/uid/loki/loki/api/v1/query_range?query={query}&start={start}&end={end}&limit=1000&direction=forward",
+                        "{service_name=~\".+\"} | trace_id=\"" + traceId + "\"",
+                        (now - 3_600_000L) * 1_000_000L,
+                        (now + 3_600_000L) * 1_000_000L)
+                .retrieve()
+                .body(Map.class);
+        List<List<String>> lines = new ArrayList<>();
+        for (Map<String, Object> stream :
+                (List<Map<String, Object>>) ((Map<String, Object>) answer.get("data")).get("result")) {
+            Map<String, String> labels = (Map<String, String>) stream.get("stream");
+            for (List<String> value : (List<List<String>>) stream.get("values")) {
+                lines.add(List.of(labels.get("service_name"), labels.getOrDefault("transfer_id", ""), value.get(1)));
+            }
+        }
+        lines.sort(Comparator.comparing((List<String> line) -> line.get(0)).thenComparing(line -> line.get(2)));
+        return lines;
+    }
+
+    /** The number of log lines the Collector has read since it started, read from inside the network. */
+    private static long logLinesReadByTheCollector() throws Exception {
+        org.testcontainers.containers.Container.ExecResult metrics = stack.getContainerByServiceName("grafana")
+                .orElseThrow()
+                .execInContainer("wget", "-q", "-O", "-", "http://otel-collector:8888/metrics");
+        assertThat(metrics.getExitCode()).isZero();
+        return metrics.getStdout()
+                .lines()
+                .filter(line -> line.startsWith("otelcol_receiver_accepted_log_records"))
+                .mapToLong(line -> (long) Double.parseDouble(line.substring(line.lastIndexOf(' ') + 1)))
+                .sum();
+    }
+
+    @Test
+    @DisplayName("The log line of a transfer is found in Loki by its trace id, with its transfer id as a field")
+    void theLogLineOfATransferIsFoundByItsTraceIdWithItsTransferIdAsAField() {
+        String traceId = newTraceId();
+
+        UUID transferId = sendTransferInTrace(traceId);
+
+        await().atMost(SHIPPING)
+                .ignoreExceptions()
+                .untilAsserted(() -> assertThat(logLinesOfTrace(traceId))
+                        .containsExactly(
+                                List.of("transfer-orchestrator", transferId.toString(), "transfer initiated")));
+    }
+
+    /** The lines the four services have written to their log files so far. */
+    private static long logLinesInTheFiles() throws Exception {
+        long lines = 0;
+        for (String service :
+                List.of("api-gateway", "ledger-accounts-service", "transfer-orchestrator", "fraud-detection-service")) {
+            lines += Long.parseLong(stack.getContainerByServiceName(service)
+                    .orElseThrow()
+                    .execInContainer("sh", "-c", "cat /var/log/sagapay/*.log | wc -l")
+                    .getStdout()
+                    .trim());
+        }
+        return lines;
+    }
+
+    /**
+     * Whether the Collector has read exactly the lines written since the given count. The files are
+     * counted before and after the Collector's counter: a line written in between makes the answer
+     * false, never a wrong equality.
+     */
+    private static boolean theCollectorHasReadTheFilesSince(long linesAlreadyShipped) throws Exception {
+        long filesBefore = logLinesInTheFiles();
+        long read = logLinesReadByTheCollector();
+        long filesAfter = logLinesInTheFiles();
+        return filesBefore == filesAfter && read == filesAfter - linesAlreadyShipped;
+    }
+
+    /** What the Collector has written to its own log so far. */
+    private static String logOfTheCollector() throws Exception {
+        StringBuilder log = new StringBuilder();
+        DockerClientFactory.instance()
+                .client()
+                .logContainerCmd(stack.getContainerByServiceName("otel-collector")
+                        .orElseThrow()
+                        .getContainerId())
+                .withStdOut(true)
+                .withStdErr(true)
+                .exec(
+                        new com.github.dockerjava.api.async.ResultCallback.Adapter<
+                                com.github.dockerjava.api.model.Frame>() {
+                            @Override
+                            public void onNext(com.github.dockerjava.api.model.Frame frame) {
+                                log.append(new String(frame.getPayload(), java.nio.charset.StandardCharsets.UTF_8));
+                            }
+                        })
+                .awaitCompletion();
+        return log.toString();
+    }
+
+    /** The messages of the lines of a service that carry no trace id, as Loki returns them. */
+    @SuppressWarnings("unchecked")
+    private static List<String> messagesWithoutTraceIdOf(String service) {
+        long now = System.currentTimeMillis();
+        Map<String, Object> answer = grafana.get()
+                .uri(
+                        "/api/datasources/proxy/uid/loki/loki/api/v1/query_range?query={query}&start={start}&end={end}&limit=1000&direction=forward",
+                        "{service_name=\"" + service + "\"} | trace_id=\"\" |= \"Started \"",
+                        (now - 3_600_000L) * 1_000_000L,
+                        (now + 3_600_000L) * 1_000_000L)
+                .retrieve()
+                .body(Map.class);
+        List<String> messages = new ArrayList<>();
+        for (Map<String, Object> stream :
+                (List<Map<String, Object>>) ((Map<String, Object>) answer.get("data")).get("result")) {
+            for (List<String> value : (List<List<String>>) stream.get("values")) {
+                messages.add(value.get(1));
+            }
+        }
+        return messages;
+    }
+
+    @Test
+    @DisplayName("A log line without trace id nor span id reaches Loki and the Collector reports no operator error")
+    void aLogLineWithoutTraceIdNorSpanIdReachesLokiAndTheCollectorReportsNoOperatorError() throws Exception {
+        // The startup line of the orchestrator is written outside any request: it has neither id.
+        await().atMost(SHIPPING)
+                .ignoreExceptions()
+                .untilAsserted(() -> assertThat(messagesWithoutTraceIdOf("transfer-orchestrator"))
+                        .singleElement()
+                        .asString()
+                        .startsWith("Started TransferOrchestratorApplication in "));
+
+        assertThat(logOfTheCollector()).doesNotContain("Failed to process entry");
+    }
+
+    @Test
+    @DisplayName("Restarting the Collector does not resend the logs already shipped")
+    void restartingTheCollectorDoesNotResendTheLogsAlreadyShipped() throws Exception {
+        sendTransferInTrace(newTraceId());
+        // The Collector has read every line written so far, and nothing is being written.
+        await().atMost(SHIPPING)
+                .during(Duration.ofSeconds(10))
+                .ignoreExceptions()
+                .until(() -> theCollectorHasReadTheFilesSince(0) && logLinesInTheFiles() > 0);
+        long linesBeforeRestart = logLinesInTheFiles();
+
+        DockerClientFactory.instance()
+                .client()
+                .restartContainerCmd(stack.getContainerByServiceName("otel-collector")
+                        .orElseThrow()
+                        .getContainerId())
+                .exec();
+
+        // The counter restarts at zero: a Collector that kept its offsets reads only the lines
+        // written since, whereas one that lost them would read every line of every file again.
+        await().atMost(SHIPPING)
+                .during(Duration.ofSeconds(10))
+                .ignoreExceptions()
+                .until(() -> theCollectorHasReadTheFilesSince(linesBeforeRestart));
     }
 }

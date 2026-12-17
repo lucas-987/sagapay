@@ -34,12 +34,16 @@ services:
       # The manifest of the accounts to seed: the sample one by default, a run's own through
       # SAGAPAY_SEED_MANIFEST.
       - ${SAGAPAY_SEED_MANIFEST:-./seed/sample-manifest.json}:/seed/manifest.json:ro
+      - ledger-accounts-service-logs:/var/log/sagapay
     environment:
       # `local` seeds the accounts of the manifest. REST takes a token of the realm and serves its owner's
       # wallet; gRPC admits only the orchestrator's token. Both are checked against the keys and
       # issuer below. The gRPC port is not published: only the services of this network reach it.
       SPRING_PROFILES_ACTIVE: local
       LEDGER_SEED_MANIFEST_PATH: /seed/manifest.json
+      # Spans go to the Collector, which only exists under the observability profile: without it
+      # the exporter reports a failed export and the service carries on.
+      OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
       OAUTH2_ISSUER_URI: http://localhost:8180/realms/sagapay
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
       # Same DB as the postgres service above, addressed by its network hostname.
@@ -143,8 +147,13 @@ services:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:8082:8082"
+    volumes:
+      - transfer-orchestrator-logs:/var/log/sagapay
     environment:
       SPRING_PROFILES_ACTIVE: local
+      # Spans go to the Collector, which only exists under the observability profile: without it
+      # the exporter reports a failed export and the service carries on.
+      OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
       # The issuer a token names is Keycloak's public address; keys and service tokens stay on the
       # internal address, which every container resolves.
       OAUTH2_ISSUER_URI: http://localhost:8180/realms/sagapay
@@ -222,7 +231,12 @@ services:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:8083:8083"
+    volumes:
+      - fraud-detection-service-logs:/var/log/sagapay
     environment:
+      # Spans go to the Collector, which only exists under the observability profile: without it
+      # the exporter reports a failed export and the service carries on.
+      OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-fraud:5432/fraud_svc
       SPRING_DATASOURCE_USERNAME: ${FRAUD_APP_USERNAME:-fraud_app}
       SPRING_DATASOURCE_PASSWORD: ${FRAUD_APP_PASSWORD}
@@ -261,7 +275,12 @@ services:
       # The host side can move when another program holds 8080 on the machine; the gateway always
       # listens on 8080 inside the network.
       - "127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"
+    volumes:
+      - api-gateway-logs:/var/log/sagapay
     environment:
+      # Spans go to the Collector, which only exists under the observability profile: without it
+      # the exporter reports a failed export and the service carries on.
+      OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
       OAUTH2_ISSUER_URI: http://localhost:8180/realms/sagapay
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
       ORCHESTRATOR_URI: http://transfer-orchestrator:8082
@@ -352,7 +371,57 @@ services:
       kafka:
         condition: service_healthy
 
-  # Its data source and views come from files: nothing to set up by hand. Anyone who reaches the
+  # Services send spans here (OTLP over HTTP) and the Collector reads the log files through
+  # read-only mounts of their volumes. It runs as root: the volume of its offsets starts owned by
+  # root and the image has no shell to change that. Its port is internal.
+  otel-collector:
+    profiles: [observability]
+    image: otel/opentelemetry-collector-contrib:0.139.0
+    user: "0"
+    command: ["--config=/etc/otelcol/config.yaml"]
+    depends_on:
+      - tempo
+      - loki
+    volumes:
+      - ./observability/otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
+      - api-gateway-logs:/var/log/sagapay/api-gateway:ro
+      - ledger-accounts-service-logs:/var/log/sagapay/ledger-accounts-service:ro
+      - transfer-orchestrator-logs:/var/log/sagapay/transfer-orchestrator:ro
+      - fraud-detection-service-logs:/var/log/sagapay/fraud-detection-service:ro
+      - otel-collector-offsets:/var/lib/otelcol/storage
+
+  # Traces; the port is internal, the Collector writes and Grafana reads.
+  tempo:
+    profiles: [observability]
+    image: grafana/tempo:2.8.2
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    healthcheck:
+      # The image has no /bin/sh: the probe runs wget directly.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3200/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 15s
+
+  # Logs; the port is internal, the Collector writes and Grafana reads.
+  loki:
+    profiles: [observability]
+    image: grafana/loki:3.5.5
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./observability/loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3100/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 15s
+
+  # Its data sources and views come from files: nothing to set up by hand. Anyone who reaches the
   # loopback port reads the views; the admin password comes from the environment.
   grafana:
     profiles: [observability]
@@ -368,6 +437,10 @@ services:
         exec /run.sh
     depends_on:
       prometheus:
+        condition: service_healthy
+      tempo:
+        condition: service_healthy
+      loki:
         condition: service_healthy
     environment:
       GRAFANA_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
@@ -390,3 +463,11 @@ volumes:
   pgdata:
   pgdata-orchestrator:
   pgdata-fraud:
+  # The services' rolling log files, written with or without the observability profile.
+  api-gateway-logs:
+  ledger-accounts-service-logs:
+  transfer-orchestrator-logs:
+  fraud-detection-service-logs:
+  otel-collector-offsets:
+  loki-data:
+  tempo-data:

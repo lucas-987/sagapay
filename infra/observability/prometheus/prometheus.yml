@@ -1,0 +1,39 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+# The credential files are written by the container's start command from SCRAPER_USERNAME and
+# SCRAPER_PASSWORD: a Prometheus configuration reads no environment variable.
+scrape_configs:
+  - job_name: api-gateway
+    metrics_path: /actuator/prometheus
+    basic_auth: &scraper
+      username_file: /tmp/scraper_username
+      password_file: /tmp/scraper_password
+    static_configs:
+      - targets: ["api-gateway:9080"]
+
+  - job_name: ledger-accounts-service
+    metrics_path: /actuator/prometheus
+    basic_auth: *scraper
+    static_configs:
+      - targets: ["ledger-accounts-service:9081"]
+
+  - job_name: transfer-orchestrator
+    metrics_path: /actuator/prometheus
+    basic_auth: *scraper
+    static_configs:
+      - targets: ["transfer-orchestrator:9082"]
+
+  - job_name: fraud-detection-service
+    metrics_path: /actuator/prometheus
+    basic_auth: *scraper
+    static_configs:
+      - targets: ["fraud-detection-service:9083"]
+
+  - job_name: kafka-exporter
+    static_configs:
+      - targets: ["kafka-exporter:9308"]

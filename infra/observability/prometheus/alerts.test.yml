@@ -1,0 +1,99 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  - interval: 15s
+    name: the outbox is not draining after 2 minutes above 30 seconds
+    input_series:
+      - series: 'outbox_oldest_unpublished_age_seconds{application="transfer-orchestrator"}'
+        values: "31+0x20"
+    alert_rule_test:
+      - eval_time: 1m45s
+        alertname: OutboxNotDraining
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: OutboxNotDraining
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              application: transfer-orchestrator
+            exp_annotations:
+              summary: "The outbox of transfer-orchestrator holds an event unpublished for more than 30 seconds"
+
+  - interval: 15s
+    name: the outbox age at 30 seconds raises no alert
+    input_series:
+      - series: 'outbox_oldest_unpublished_age_seconds{application="fraud-detection-service"}'
+        values: "30+0x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OutboxNotDraining
+        exp_alerts: []
+
+  - interval: 15s
+    name: an outbox that drains before 2 minutes raises no alert
+    input_series:
+      - series: 'outbox_oldest_unpublished_age_seconds{application="fraud-detection-service"}'
+        values: "31+0x6 0+0x20"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: OutboxNotDraining
+        exp_alerts: []
+
+  - interval: 15s
+    name: a quarantined key raises an alert at once
+    input_series:
+      - series: 'outbox_quarantined_keys{application="fraud-detection-service"}'
+        values: "1+0x4"
+    alert_rule_test:
+      - eval_time: 0s
+        alertname: OutboxKeyQuarantined
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              application: fraud-detection-service
+            exp_annotations:
+              summary: "A key of the outbox of fraud-detection-service is quarantined and needs an operator"
+
+  - interval: 15s
+    name: no quarantined key raises no alert
+    input_series:
+      - series: 'outbox_quarantined_keys{application="fraud-detection-service"}'
+        values: "0+0x20"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: OutboxKeyQuarantined
+        exp_alerts: []
+
+  - interval: 1m
+    name: a shortened confirmation window raises an alert for 15 minutes
+    input_series:
+      - series: 'confirmation_window_shortened_total{application="transfer-orchestrator"}'
+        values: "0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ConfirmationWindowShortened
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: ConfirmationWindowShortened
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              application: transfer-orchestrator
+            exp_annotations:
+              summary: "A confirmation window of transfer-orchestrator was shortened in the last 15 minutes"
+      - eval_time: 22m
+        alertname: ConfirmationWindowShortened
+        exp_alerts: []
+
+  - interval: 1m
+    name: a counter that does not move raises no alert
+    input_series:
+      - series: 'confirmation_window_shortened_total{application="transfer-orchestrator"}'
+        values: "5+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ConfirmationWindowShortened
+        exp_alerts: []

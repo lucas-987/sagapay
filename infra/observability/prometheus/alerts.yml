@@ -1,0 +1,26 @@
+# The alerts of the failure modes: an outbox that does not drain, a key that needs an operator, a
+# confirmation window the screening cut short. The age gauge already leaves out quarantined keys.
+groups:
+  - name: sagapay
+    rules:
+      - alert: OutboxNotDraining
+        expr: outbox_oldest_unpublished_age_seconds > 30
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The outbox of {{ $labels.application }} holds an event unpublished for more than 30 seconds"
+
+      - alert: OutboxKeyQuarantined
+        expr: outbox_quarantined_keys > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "A key of the outbox of {{ $labels.application }} is quarantined and needs an operator"
+
+      - alert: ConfirmationWindowShortened
+        expr: increase(confirmation_window_shortened_total[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "A confirmation window of {{ $labels.application }} was shortened in the last 15 minutes"

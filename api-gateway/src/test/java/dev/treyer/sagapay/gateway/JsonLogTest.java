@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -24,13 +25,17 @@ class JsonLogTest {
     @Autowired
     private Environment environment;
 
+    @LocalServerPort
+    private int port;
+
     @Test
     void theServerStartUpIsLoggedAsOneJsonObjectWithTheServiceFields(CapturedOutput output) {
         List<JsonNode> started = output.getOut()
                 .lines()
                 .filter(line -> line.startsWith("{"))
                 .map(JsonLogTest::parse)
-                .filter(line -> line.path("message").asString().startsWith("Netty started on port"))
+                // The management server logs its own line, on its own port.
+                .filter(line -> line.path("message").asString().equals("Netty started on port " + port + " (http)"))
                 .toList();
 
         assertThat(started).singleElement().satisfies(line -> {

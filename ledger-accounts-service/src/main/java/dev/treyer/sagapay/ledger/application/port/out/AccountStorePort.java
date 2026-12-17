@@ -21,6 +21,9 @@ public interface AccountStorePort {
 
     Optional<Account> lookupByHandle(String handle);
 
+    /** The sum of every account's balance, whatever its currency: the ledger holds one today. */
+    BigDecimal computeTotalBalance();
+
     /** @return false when the balance is insufficient, and nothing is debited. */
     boolean tryPostDebit(UUID id, BigDecimal amount);
 

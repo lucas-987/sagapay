@@ -92,4 +92,19 @@ class AccountJpaRepositoryTest {
     void findByIdForUpdateIsEmptyForUnknownAccount() {
         assertThat(accounts.findByIdForUpdate(UUID.randomUUID())).isEmpty();
     }
+
+    @Test
+    void sumBalancesAddsTheBalanceOfEveryAccount() {
+        accounts.saveAndFlush(new Account("test-" + UUID.randomUUID(), "First", "EUR", new BigDecimal("10.5000")));
+        accounts.saveAndFlush(new Account("test-" + UUID.randomUUID(), "Second", "EUR", new BigDecimal("20.2500")));
+
+        assertThat(accounts.sumBalances()).isEqualByComparingTo("30.7500");
+    }
+
+    @Test
+    void sumBalancesIsZeroWithNoAccount() {
+        accounts.deleteAll();
+
+        assertThat(accounts.sumBalances()).isEqualByComparingTo("0");
+    }
 }

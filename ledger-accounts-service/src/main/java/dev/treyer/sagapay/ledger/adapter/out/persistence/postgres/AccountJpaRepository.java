@@ -22,6 +22,9 @@ public interface AccountJpaRepository extends JpaRepository<Account, UUID> {
 
     Optional<Account> findByHandle(String handle);
 
+    @Query("select coalesce(sum(a.balance), 0) from Account a")
+    BigDecimal sumBalances();
+
     /** @return 0 when the balance is insufficient. */
     @Modifying
     @Query("update Account a set a.balance = a.balance - :amount " + "where a.id = :id and a.balance - :amount >= 0")

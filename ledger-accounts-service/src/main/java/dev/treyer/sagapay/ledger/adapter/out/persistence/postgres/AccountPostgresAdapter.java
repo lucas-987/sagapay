@@ -40,6 +40,11 @@ class AccountPostgresAdapter implements AccountStorePort {
     }
 
     @Override
+    public BigDecimal computeTotalBalance() {
+        return repository.sumBalances();
+    }
+
+    @Override
     public boolean tryPostDebit(UUID id, BigDecimal amount) {
         return repository.debitIfSufficientFunds(id, amount) > 0;
     }

@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.ledger;
 
+import dev.treyer.sagapay.buildrules.metrics.ExpectedMeter;
 import dev.treyer.sagapay.buildrules.metrics.MeterRules;
 import dev.treyer.sagapay.buildrules.naming.Vocabulary;
 import org.junit.jupiter.api.Test;
@@ -18,8 +19,8 @@ class DeclaredMetersTest {
         assertThat(MeterRules.listBreaches(
                         "dev.treyer.sagapay.ledger",
                         Vocabulary.read(Path.of("../common"), Path.of("")),
-                        Map.of(),
-                        List.of(),
+                        Map.of("balance.accounts", ExpectedMeter.withoutUnit()),
+                        List.of("adapter.out.metrics.micrometer.BalanceMetricsMicrometerAdapter"),
                         Mockito::mock))
                 .isEmpty();
     }

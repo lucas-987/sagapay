@@ -23,4 +23,14 @@ class ScrapedMetersTest {
                 .extracting(meter -> meter.getId().getTag("application"))
                 .containsOnly("ledger-accounts-service");
     }
+
+    @Test
+    void theScrapeNamesTheMetersOfTheServiceAsViewsAndAlertsReadThem() {
+        assertThat(registry.scrape()
+                        .lines()
+                        .filter(line -> line.startsWith("balance_"))
+                        // The value of a sample depends on the run.
+                        .map(line -> line.substring(0, line.lastIndexOf(' '))))
+                .containsExactly("balance_accounts{application=\"ledger-accounts-service\"}");
+    }
 }

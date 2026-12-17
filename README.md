@@ -115,15 +115,15 @@ The published ports (8080 to 8083, 8180, the databases, Redis and Kafka) are bou
 `127.0.0.1` only: the stack sends its tokens over plain HTTP, so no other machine reaches it.
 They must be free on the host, so stop any other stack first.
 
-Every service answers `GET /actuator/health` with `{"status":"UP"}`, with no token: gateway on
-8080, ledger on 8081, orchestrator on 8082, fraud service on 8083. The ledger and the orchestrator refuse every
-other Actuator endpoint, with or without a token.
+Actuator has a port of its own on every service, never published to the host: gateway 9080, ledger 9081, orchestrator 9082, fraud service 9083. Only the stack's network reaches them, and the application ports serve no Actuator endpoint. `GET /actuator/health` answers `{"status":"UP"}` there with no credential, and the Compose health checks read it. `GET /actuator/prometheus` answers only to the scraper's credential (HTTP Basic, user `SCRAPER_USERNAME`, password `SCRAPER_PASSWORD`): `401` with no credential or with a user token. Health and Prometheus are the only endpoints exposed.
 
 Settings read from `.env` or the shell (a variable marked required makes every Compose command of the stack
 fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 
 | Variable | Meaning | Default |
 |---|---|---|
+| `SCRAPER_PASSWORD` | password of the metrics scraper on the management ports; every service refuses to start without it | none, required |
+| `SCRAPER_USERNAME` | user name of the metrics scraper | `scraper` |
 | `KEYCLOAK_ADMIN_PASSWORD` | password of the Keycloak admin console (user `admin`, port 8180) | none, required |
 | `ORCHESTRATOR_CLIENT_ID` | client id the orchestrator presents to Keycloak to call the ledger (`transfer-orchestrator`) | none, required |
 | `ORCHESTRATOR_CLIENT_SECRET` | its secret: Keycloak imports it into the realm and the orchestrator presents it; neither starts without it | none, required |

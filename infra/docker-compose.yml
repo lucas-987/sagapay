@@ -1,5 +1,6 @@
 # Every published port binds the loopback address: the stack carries its tokens and secrets over
-# plain HTTP, so only the machine that runs it may reach it.
+# plain HTTP, so only the machine that runs it may reach it. The management ports (9080 to 9083)
+# carry Actuator and are never published: only the services' network reaches them.
 services:
   postgres:
     image: postgres:17
@@ -45,10 +46,12 @@ services:
       SPRING_FLYWAY_PASSWORD: ${SAGAPAY_DB_PASSWORD}
       SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPUSERNAME: ${LEDGER_APP_USERNAME:-ledger_app}
       SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPPASSWORD: ${LEDGER_APP_PASSWORD}
+      SCRAPER_USERNAME: ${SCRAPER_USERNAME:-scraper}
+      SCRAPER_PASSWORD: ${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}
     healthcheck:
       # Healthy once the application answers, not merely once its process runs: the gateway and
       # `up --wait` rely on it. The runtime image has no curl; BusyBox's wget reads the answer.
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8081/actuator/health"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9081/actuator/health"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -162,8 +165,10 @@ services:
       SAGAPAY_FRAUD_VERIFICATION_CODE: ${SAGAPAY_FRAUD_VERIFICATION_CODE}
       SAGA_CONFIRMATION_WINDOW_MS: ${SAGA_CONFIRMATION_WINDOW_MS:-120000}
       SAGA_SCREENING_TIMEOUT_MS: ${SAGA_SCREENING_TIMEOUT_MS:-10000}
+      SCRAPER_USERNAME: ${SCRAPER_USERNAME:-scraper}
+      SCRAPER_PASSWORD: ${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8082/actuator/health"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9082/actuator/health"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -223,8 +228,10 @@ services:
       SPRING_FLYWAY_PLACEHOLDERS_FRAUDAPPPASSWORD: ${FRAUD_APP_PASSWORD}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SCRAPER_USERNAME: ${SCRAPER_USERNAME:-scraper}
+      SCRAPER_PASSWORD: ${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8083/actuator/health"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9083/actuator/health"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -254,9 +261,11 @@ services:
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
       ORCHESTRATOR_URI: http://transfer-orchestrator:8082
       LEDGER_URI: http://ledger-accounts-service:8081
+      SCRAPER_USERNAME: ${SCRAPER_USERNAME:-scraper}
+      SCRAPER_PASSWORD: ${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}
     healthcheck:
       # The runtime image has no curl; BusyBox's wget reads the health answer.
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/actuator/health"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9080/actuator/health"]
       interval: 5s
       timeout: 3s
       retries: 10

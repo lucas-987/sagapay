@@ -100,6 +100,11 @@ class ComposeCredentialsTest {
     }
 
     @Test
+    void theEnvExampleDeclaresAnEmptyScraperPassword() throws IOException {
+        assertThat(Files.readAllLines(ENV_EXAMPLE_FILE)).contains("SCRAPER_PASSWORD=");
+    }
+
+    @Test
     void theEnvExampleDeclaresTheOrchestratorsClientIdAndAnEmptyClientSecret() throws IOException {
         assertThat(Files.readAllLines(ENV_EXAMPLE_FILE))
                 .contains("ORCHESTRATOR_CLIENT_ID=transfer-orchestrator", "ORCHESTRATOR_CLIENT_SECRET=");

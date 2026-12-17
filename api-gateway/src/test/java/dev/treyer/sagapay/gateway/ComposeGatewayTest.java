@@ -88,7 +88,7 @@ class ComposeGatewayTest {
     void theGatewayIsHealthyWhenItsOpenHealthEndpointAnswers() throws IOException {
         Map<String, Object> healthcheck = (Map<String, Object>) gateway().get("healthcheck");
 
-        assertThat(healthcheck.get("test").toString()).contains("http://localhost:8080/actuator/health");
+        assertThat(healthcheck.get("test").toString()).contains("http://localhost:9080/actuator/health");
     }
 
     @Test

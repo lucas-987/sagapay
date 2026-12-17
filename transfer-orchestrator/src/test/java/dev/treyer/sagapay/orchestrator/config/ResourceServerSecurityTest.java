@@ -214,14 +214,17 @@ class ResourceServerSecurityTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness"})
-    void healthAnswers200WithoutAToken(String path) throws Exception {
-        assertThat(send("GET", path, null, null).statusCode()).isEqualTo(200);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"/actuator", "/actuator/prometheus", "/actuator/metrics", "/unknown", "/error"})
-    void everyPathOutsideTheTransferApiAndHealthIsRefusedWithoutAToken(String path) throws Exception {
+    @ValueSource(
+            strings = {
+                "/actuator",
+                "/actuator/health",
+                "/actuator/health/liveness",
+                "/actuator/prometheus",
+                "/actuator/metrics",
+                "/unknown",
+                "/error"
+            })
+    void everyPathOutsideTheTransferApiIsRefusedWithoutAToken(String path) throws Exception {
         HttpResponse<String> response = send("GET", path, null, null);
 
         assertIsRefusedWithoutBody(response);
@@ -230,8 +233,17 @@ class ResourceServerSecurityTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/actuator", "/actuator/prometheus", "/actuator/metrics", "/unknown", "/error"})
-    void everyPathOutsideTheTransferApiAndHealthIsRefusedToASignedInUser(String path) throws Exception {
+    @ValueSource(
+            strings = {
+                "/actuator",
+                "/actuator/health",
+                "/actuator/health/liveness",
+                "/actuator/prometheus",
+                "/actuator/metrics",
+                "/unknown",
+                "/error"
+            })
+    void everyPathOutsideTheTransferApiIsRefusedToASignedInUser(String path) throws Exception {
         assertThat(send("GET", path, TestTokens.forSubject(OWNER), null).statusCode())
                 .isEqualTo(403);
     }
@@ -293,12 +305,6 @@ class ResourceServerSecurityTest {
     @Test
     void anUnknownPathOfTheApiIsRefusedWithoutBodyToACallWithoutAToken() throws Exception {
         assertIsRefusedWithoutBody(call("GET", "/v1/unknown", null));
-    }
-
-    @Test
-    void aMethodHealthDoesNotAnswerIsStillRefusedAsOutsideTheApi() throws Exception {
-        assertIsRefusedWithoutBody(call("POST", "/actuator/health", null));
-        assertThat(statusOfAnUncontractedCall("POST", "/actuator/health")).isEqualTo(403);
     }
 
     /** A signed-in call that no contract declares, so its answer is not checked against them. */

@@ -51,7 +51,7 @@ public final class LedgerContainer {
                         .withBuildArg("MAVEN_MIRROR_URL", System.getenv().getOrDefault("MAVEN_MIRROR_URL", "")))
                 .withNetwork(network)
                 .dependsOn(postgres)
-                .withExposedPorts(8081, 9091)
+                .withExposedPorts(8081, 9081, 9091)
                 .withEnv(Map.ofEntries(
                         // local seeds the sample accounts.
                         Map.entry("SPRING_PROFILES_ACTIVE", "local"),
@@ -63,12 +63,13 @@ public final class LedgerContainer {
                         Map.entry("SPRING_FLYWAY_PASSWORD", "sagapay-test"),
                         Map.entry("SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPUSERNAME", "ledger_app"),
                         Map.entry("SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPPASSWORD", "ledger-app-test"),
+                        Map.entry("SCRAPER_PASSWORD", "ledger-scraper-test"),
                         Map.entry("OAUTH2_ISSUER_URI", TestTokens.ISSUER),
                         Map.entry(
                                 "OAUTH2_JWK_SET_URI",
                                 "http://host.testcontainers.internal:"
                                         + KEY_SET_SERVER.getAddress().getPort() + KEY_SET_PATH)))
-                .waitingFor(Wait.forHttp("/actuator/health").forPort(8081).withStartupTimeout(Duration.ofMinutes(5)));
+                .waitingFor(Wait.forHttp("/actuator/health").forPort(9081).withStartupTimeout(Duration.ofMinutes(5)));
     }
 
     /** The account of a seeded user, as a signed-in user reads it. */

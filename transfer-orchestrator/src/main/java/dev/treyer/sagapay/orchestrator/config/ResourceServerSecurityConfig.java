@@ -10,8 +10,8 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
- * Every call carries a token. Health is open for the container health checks; the other Actuator
- * endpoints are refused to everyone, since any signed-in user would otherwise read the metrics.
+ * Every call carries a token. This port serves no Actuator endpoint: they live on the management
+ * port, see {@code ManagementSecurityConfig}.
  */
 @Configuration
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -21,9 +21,7 @@ public class ResourceServerSecurityConfig {
     SecurityFilterChain resourceServer(HttpSecurity http) throws Exception {
         return http.csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth.requestMatchers("/actuator/health", "/actuator/health/**")
-                        .permitAll()
-                        .requestMatchers("/v1/**")
+                .authorizeHttpRequests(auth -> auth.requestMatchers("/v1/**")
                         .authenticated()
                         .anyRequest()
                         .denyAll())

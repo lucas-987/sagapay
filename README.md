@@ -134,8 +134,15 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 | `SAGA_RESUMPTION_BATCH_SIZE` | transfers a run of the resumption job takes per kind of work | `100` |
 | `LEDGER_RESERVATION_TTL_MS` | how long a reservation holds its money, at least 60000 | `300000` |
 | `FRAUD_RULES_VELOCITY_WINDOW_SECONDS` | length of the window the velocity rule counts over | `3600` |
+| `GRAFANA_ADMIN_PASSWORD` | password of the Grafana admin account, with `--profile observability` | none, fill in |
+| `PROMETHEUS_HOST_PORT` | host port Prometheus is published on, with `--profile observability` | `9090` |
+| `GRAFANA_HOST_PORT` | host port Grafana is published on, with `--profile observability` | `3000` |
 | `GATEWAY_HOST_PORT` | host port the gateway is published on; the examples below assume the default | `8080` |
 | `MAVEN_MIRROR_URL` | optional Maven mirror used by the image builds | empty |
+
+### Observability
+
+`docker compose --profile observability up` adds Prometheus, the Kafka exporter and Grafana to the stack; a plain `docker compose up` leaves them out. Prometheus (`http://localhost:9090`) scrapes the four services on their management ports with the scraper credential, and the Kafka exporter, every 15 seconds, and evaluates the alert rules of `infra/observability/prometheus/alerts.yml`: the outbox not draining, a quarantined key and a shortened confirmation window. A service that is down shows as `up == 0` in Prometheus. Grafana (`http://localhost:3000`) provisions its Prometheus data source and five views from `infra/observability/grafana`: services, saga, outbox, Kafka lag and ledger balance. The views are readable without signing in; the admin account is `admin` with `GRAFANA_ADMIN_PASSWORD`. The rules and their tests are checked with `promtool` (`PromtoolRulesTest`).
 
 ## Getting a token
 

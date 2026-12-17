@@ -147,13 +147,6 @@ class RestTokenAuthenticationTest {
         assertHasNoBody(response);
     }
 
-    @Test
-    void aMethodHealthDoesNotAnswerIsStillRefusedAsOutsideTheApi() throws Exception {
-        assertThat(call("POST", "/actuator/health", null).statusCode()).isEqualTo(401);
-        assertThat(call("POST", "/actuator/health", tokenOf(UUID.randomUUID())).statusCode())
-                .isEqualTo(403);
-    }
-
     private static final String DECODING_FAILED = "An error occurred while attempting to decode the Jwt: ";
 
     /** Each kind of refused token, with the error description the challenge gives it: a pattern, since
@@ -316,16 +309,18 @@ class RestTokenAuthenticationTest {
                 .isEmpty();
     }
 
-    @ParameterizedTest(name = "{0} is open without a token")
-    @ValueSource(strings = {"/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness"})
-    void healthIsOpenWithoutAToken(String path) throws Exception {
-        assertThat(get(path, null).statusCode()).isEqualTo(200);
-    }
-
     @ParameterizedTest(name = "{0} is refused to everyone")
     @ValueSource(
-            strings = {"/actuator", "/actuator/prometheus", "/actuator/metrics", "/actuator/info", "/anything-else"})
-    void everyPathOutsideTheApiAndHealthIsRefused(String path) throws Exception {
+            strings = {
+                "/actuator",
+                "/actuator/health",
+                "/actuator/health/liveness",
+                "/actuator/prometheus",
+                "/actuator/metrics",
+                "/actuator/info",
+                "/anything-else"
+            })
+    void everyPathOutsideTheApiIsRefused(String path) throws Exception {
         HttpResponse<String> withoutToken = get(path, null);
 
         assertThat(withoutToken.statusCode()).isEqualTo(401);

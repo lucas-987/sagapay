@@ -171,6 +171,34 @@ node infra/scripts/generate-realm.mjs --manifest infra/seed/sample-manifest.json
 
 The `functional` profile (20 identities, 200 transfers) is the small run that proves the workload; `reference` (1000 identities, 1000 transfers per second for five minutes) is the performance profile.
 
+## Chaos run
+
+`node infra/scripts/chaos-run.mjs [--profile functional|reference] [--seed 1] [--run-dir <directory>] [--keep] [--startup-timeout-seconds 600] [--recovery-timeout-seconds 300] [--observe-timeout-seconds 120] [--outage-after-completed 10] [--outage-seconds 10] [--workload-timeout-seconds 900]` runs the workload of the [load run](#load-run) and a ledger outage on a stack of its own, then proves that the transfers recovered and that the accounting reconciles. It needs what the load run needs, and exits with status 0 only when every step succeeded and every accounting check holds. Every other outcome exits with status 1 and prints its cause on the error output.
+
+1. It prepares the run directory and starts the stack like the load run, waiting at most `--startup-timeout-seconds` for every service to be healthy (the build counts: Compose is stopped a half minute after that bound). A stack that is not ready in time fails the run, naming the services that are not. Every other call to Compose or to a database is bounded too (three minutes), and a call that does not end fails the run, naming the command.
+2. It prints the active settings, snapshots the opening state and starts the workload without waiting for it.
+3. It polls the orchestrator's database every half second. Once `--outage-after-completed` transfers of the run are completed, it kills the ledger container, keeps it down for `--outage-seconds`, then starts it again and waits at most `--startup-timeout-seconds` for it to be healthy. Fewer completed transfers than that within `--observe-timeout-seconds` fail the run before any outage.
+4. It waits for the workload to end (a non-zero k6 status fails the run; k6 is stopped after `--workload-timeout-seconds`, and as soon as the run fails for another cause), then for the transfers of the run to settle: none is left in an intermediate state or with a release due. The bound is `--recovery-timeout-seconds`, counted from the moment the workload is over and the ledger is back, and a run that is not settled by then fails, naming the transfers.
+5. It requires an affected transfer: one created before the ledger was back that still called it once it was. An outage that caught no transfer (the workload was over before it started, or the ledger was down too briefly) fails the run.
+6. It runs the accounting checks of `infra/scripts/check-run.mjs` against the opening snapshot, and fails naming each check that does not hold and the accounts or transfers that break it.
+7. It removes the stack, unless `--keep` is given.
+
+The outage kills the ledger container (`docker compose kill`) and starts it again (`docker compose up --no-deps --wait`); the other services keep running.
+
+The run directory is the evidence of the run, kept after a failure too, with the files of the steps that ran:
+
+| File | Content |
+|---|---|
+| `settings.json` | the settings of the workload |
+| `chaos-settings.json` | the profile, the seed, the time bounds and the outage settings |
+| `machine.json` | the system, the processor, the memory, the Node.js version and the k6 image |
+| `snapshot.json` | the opening snapshot |
+| `summary.json` | the summary of k6 |
+| `outage.json` | when the ledger was killed, started again and ready, and the affected transfers (their count, and the first twenty) |
+| `performance.json` | the accepted and completed transfers per second, the postings per second, the latency of the requests, and the time the transfers took to settle; the lag of the fraud consumer is not measured by the command (`null`) |
+| `checks.json` | each accounting check, whether it passed and its violations |
+| `result.json` | whether the run passed and, when it did not, why |
+
 ## Getting a token
 
 Compose also starts Keycloak on port 8180 with the `sagapay` realm. Its users `marco`, `ines`, `hugo`, `julien` and `gina` have the passwords you set in `infra/keycloak.env` (`MARCO_PASSWORD`, `INES_PASSWORD`, `HUGO_PASSWORD`, `JULIEN_PASSWORD` and `GINA_PASSWORD`), and each one's id is the id of the sample account with the same handle ([the manifest](#accounts-and-users-the-manifest)). The public client `sagapay-cli` allows getting a token from the command line:

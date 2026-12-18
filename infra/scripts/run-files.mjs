@@ -25,6 +25,8 @@ const SECRET_VARIABLES = [
   'KEYCLOAK_ADMIN_PASSWORD',
 ];
 
+export const getProjectName = (runDirectory) => `sagapay-load-${basename(runDirectory).toLowerCase().replace(/[^a-z0-9_-]/g, '-')}`;
+
 const isInside = (directory, parent) => {
   const path = relative(parent, directory);
   return path === '' || (!path.startsWith('..') && !isAbsolute(path));
@@ -90,5 +92,5 @@ export const prepareRunFiles = ({ profileName, seed, runDirectory, repositoryRoo
   writeFileSync(files.composeEnvironment, `${composeVariables.join('\n')}\n`, { mode: SECRET_FILE_MODE });
   writeFileSync(files.settings, `${JSON.stringify(settings, null, 2)}\n`);
 
-  return { project: `sagapay-load-${basename(runDirectory).toLowerCase().replace(/[^a-z0-9_-]/g, '-')}`, files, settings };
+  return { project: getProjectName(runDirectory), files, settings };
 };

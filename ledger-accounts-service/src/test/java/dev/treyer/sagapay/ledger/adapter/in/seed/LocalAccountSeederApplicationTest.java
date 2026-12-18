@@ -3,6 +3,7 @@ package dev.treyer.sagapay.ledger.adapter.in.seed;
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
 import dev.treyer.sagapay.ledger.domain.Account;
+import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,6 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -76,6 +78,9 @@ class LocalAccountSeederApplicationTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private RequestMappingHandlerMapping restMappings;
+
     @Test
     @DisplayName("A manifest creates its accounts with their ids, currencies and opening balances at startup")
     void aManifestCreatesItsAccountsAtStartup() {
@@ -97,5 +102,23 @@ class LocalAccountSeederApplicationTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM accounts", Integer.class))
                 .isEqualTo(before);
         assertThat(accounts.find(CAROL).orElseThrow().getBalance()).isEqualByComparingTo("99");
+    }
+
+    @Test
+    @DisplayName("No endpoint creates or credits an account, even under the local profile")
+    void noEndpointCreatesOrCreditsAnAccount() {
+        assertThat(restMappings.getHandlerMethods().keySet().stream()
+                        .map(info -> info.getMethodsCondition().getMethods() + " " + info.getPatternValues())
+                        .toList())
+                .containsExactlyInAnyOrder(
+                        "[GET] [/v1/wallet]",
+                        "[GET] [/v1/wallet/postings]",
+                        "[GET] [/v1/accounts:lookup]",
+                        "[GET] [/v1/accounts:lookupNames]",
+                        "[] [/error]",
+                        "[] [/error]");
+        assertThat(LedgerServiceGrpc.getServiceDescriptor().getMethods())
+                .extracting(method -> method.getBareMethodName())
+                .containsExactlyInAnyOrder("ReserveFunds", "PostTransfer", "ReleaseReservation", "GetBalance");
     }
 }

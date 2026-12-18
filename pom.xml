@@ -284,6 +284,16 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>infra-scripts-test</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>npm</goal>
+                        </goals>
+                        <configuration>
+                            <arguments>run test:infra-scripts</arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>contracts-lint</id>
                         <phase>verify</phase>
                         <goals>

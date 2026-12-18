@@ -4,33 +4,17 @@
   "sslRequired": "none",
   "users": [
     {
-      "id": "00000000-0000-4000-a000-000000000013",
-      "username": "marco",
+      "id": "00000000-0000-4000-a000-000000000007",
+      "username": "gina",
       "enabled": true,
       "emailVerified": true,
-      "firstName": "Marco",
-      "lastName": "Bianchi",
-      "email": "marco@sagapay.local",
+      "firstName": "Gina",
+      "lastName": "Rossi",
+      "email": "gina@sagapay.local",
       "credentials": [
         {
           "type": "password",
-          "value": "${MARCO_PASSWORD}",
-          "temporary": false
-        }
-      ]
-    },
-    {
-      "id": "00000000-0000-4000-a000-000000000009",
-      "username": "ines",
-      "enabled": true,
-      "emailVerified": true,
-      "firstName": "Inès",
-      "lastName": "Moreau",
-      "email": "ines@sagapay.local",
-      "credentials": [
-        {
-          "type": "password",
-          "value": "${INES_PASSWORD}",
+          "value": "${GINA_PASSWORD}",
           "temporary": false
         }
       ]
@@ -52,6 +36,22 @@
       ]
     },
     {
+      "id": "00000000-0000-4000-a000-000000000009",
+      "username": "ines",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Inès",
+      "lastName": "Moreau",
+      "email": "ines@sagapay.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${INES_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
       "id": "00000000-0000-4000-a000-000000000010",
       "username": "julien",
       "enabled": true,
@@ -68,17 +68,17 @@
       ]
     },
     {
-      "id": "00000000-0000-4000-a000-000000000007",
-      "username": "gina",
+      "id": "00000000-0000-4000-a000-000000000013",
+      "username": "marco",
       "enabled": true,
       "emailVerified": true,
-      "firstName": "Gina",
-      "lastName": "Rossi",
-      "email": "gina@sagapay.local",
+      "firstName": "Marco",
+      "lastName": "Bianchi",
+      "email": "marco@sagapay.local",
       "credentials": [
         {
           "type": "password",
-          "value": "${GINA_PASSWORD}",
+          "value": "${MARCO_PASSWORD}",
           "temporary": false
         }
       ]

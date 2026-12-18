@@ -158,6 +158,19 @@ node infra/scripts/generate-realm.mjs --manifest infra/seed/sample-manifest.json
   --base infra/realm/sagapay-realm.base.json --out infra/keycloak/sagapay-realm.json
 ```
 
+## Load run
+
+`node infra/scripts/load-run.mjs [--profile functional|reference] [--seed 1] [--run-dir <directory>] [--keep]` runs a k6 workload against a stack of its own. It needs Docker and Node, and runs k6 from its image (`K6_IMAGE`, default `grafana/k6:latest`) on the host network.
+
+1. It generates a manifest of synthetic identities, the realm that matches it, a password for each identity and the secrets of the stack into the run directory (`--run-dir`, by default a new directory under the system's temporary directory; a directory inside the repository is refused, so nothing of the run is ever tracked).
+2. It starts a Compose project of its own (`sagapay-load-<run>`, `infra/docker-compose.yml` with `infra/docker-compose.load.yml`) that publishes only the gateway and Keycloak, on free ports of the loopback address: a local stack keeps running beside it, untouched. The ledger seeds the run's manifest at startup. The override turns every fraud rule off so that no transfer waits for a confirmation.
+3. It prints the active settings (the run's settings and the fraud rules of the resolved Compose file).
+4. It snapshots the ledger's opening state into `snapshot.json` of the run directory: the balance of each account, the balances and the debit and credit postings of each currency.
+5. It runs `infra/load/workload.mjs`. The k6 identities log in with the `sagapay-cli` client once before the workload and refresh their token a minute before it expires. Each transfer is chosen from the seed and its number alone, so two runs with the same seed send the same sequence: the sender is any identity, the recipient is the hot account for 20 % of the submissions and otherwise follows a Zipf distribution, and 5 % of the submissions repeat the previous one with the same sender, payload and `Idempotency-Key`. The summary is written to `summary.json`.
+6. It removes the project and its volumes, unless `--keep` is given.
+
+The `functional` profile (20 identities, 200 transfers) is the small run that proves the workload; `reference` (1000 identities, 1000 transfers per second for five minutes) is the performance profile.
+
 ## Getting a token
 
 Compose also starts Keycloak on port 8180 with the `sagapay` realm. Its users `marco`, `ines`, `hugo`, `julien` and `gina` have the passwords you set in `infra/keycloak.env` (`MARCO_PASSWORD`, `INES_PASSWORD`, `HUGO_PASSWORD`, `JULIEN_PASSWORD` and `GINA_PASSWORD`), and each one's id is the id of the sample account with the same handle ([the manifest](#accounts-and-users-the-manifest)). The public client `sagapay-cli` allows getting a token from the command line:

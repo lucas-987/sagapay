@@ -1,5 +1,12 @@
+import os from 'node:os';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { formatAccountingReport } from './accounting-run.mjs';
-import { computePerformance } from './chaos-evidence.mjs';
+import { computePerformance, describeMachine } from './chaos-evidence.mjs';
+import { parseChaosSettings } from './chaos-settings.mjs';
+import { createChaosSteps } from './chaos-steps.mjs';
+import { startCommand } from './compose.mjs';
+import { K6_IMAGE, getDefaultRunDirectory, getWorkloadCommand, prepareLoadStack, reportActiveSettings } from './load-run.mjs';
 
 const POLL_INTERVAL_MS = 500;
 const MILLISECONDS_PER_SECOND = 1000;
@@ -49,11 +56,16 @@ const runOutage = async ({ steps, settings, snapshot, now, wait, getWorkloadFail
   return outage;
 };
 
-const startStack = async ({ steps, run, settings }) => {
+const startStack = async ({ steps, settings }) => {
   try {
-    await steps.start(run, { timeoutSeconds: settings.startupTimeoutSeconds });
+    await steps.startStack({ timeoutSeconds: settings.startupTimeoutSeconds });
   } catch (error) {
-    const unready = await steps.findUnreadyServices();
+    let unready = [];
+    try {
+      unready = await steps.findUnreadyServices();
+    } catch {
+      // The start failure stays the cause; a stack that cannot even be listed did not start.
+    }
     throw new Error(
       unready.length === 0
         ? `the stack did not start: ${error.message}`
@@ -79,47 +91,36 @@ const waitForSettling = async ({ steps, settings, snapshot, now, wait }) => {
   }
 };
 
-const proveRecovery = async ({ steps, run, settings, now, wait, record }) => {
-  await startStack({ steps, run, settings });
-  await steps.report(run);
-  const snapshot = await steps.snapshot(run);
-  let workloadResult = null;
-  const workload = steps.startWorkload(run).then(
-    (result) => {
-      workloadResult = result;
-      return result;
+// The workload runs beside the outage and is bounded by its own setting; it is stopped as soon as the
+// run fails, so that a failed run never waits for it.
+const startWorkload = (steps, run, settings) => {
+  const controller = new AbortController();
+  let result = null;
+  const ended = steps.startWorkload(run, { signal: controller.signal, timeoutSeconds: settings.workloadTimeoutSeconds }).then(
+    (value) => {
+      result = value;
     },
     (error) => {
-      workloadResult = { error };
-      return workloadResult;
+      result = { error };
     },
   );
-  const getWorkloadFailure = () => {
-    if (workloadResult === null) {
+  const getFailure = () => {
+    if (result === null) {
       return null;
     }
-    return workloadResult.error ?? (workloadResult.status === 0 ? null : new Error(`the workload failed with exit status ${workloadResult.status}`));
+    return result.error ?? (result.status === 0 ? null : new Error(`the workload failed with exit status ${result.status}`));
   };
+  return { ended, stop: () => controller.abort(), getFailure, getResult: () => result };
+};
 
-  let outage;
-  try {
-    outage = await runOutage({ steps, settings, snapshot, now, wait, getWorkloadFailure, record });
-  } finally {
-    await workload;
-  }
-  const workloadFailure = getWorkloadFailure();
-  if (workloadFailure !== null) {
-    throw workloadFailure;
-  }
-
-  await waitForSettling({ steps, settings, snapshot, now, wait });
+const recordFinalEvidence = async ({ steps, run, snapshot, now, outage, workload, record }) => {
   const settledAt = now();
   record(
     'performance',
     computePerformance({
       summary: await steps.readSummary(run),
-      workloadStartedAt: workloadResult.startedAt,
-      workloadEndedAt: workloadResult.endedAt,
+      workloadStartedAt: workload.getResult().startedAt,
+      workloadEndedAt: workload.getResult().endedAt,
       settledAt,
       completedTransfers: await steps.countCompleted(snapshot),
       postings: await steps.countPostings(snapshot),
@@ -127,6 +128,30 @@ const proveRecovery = async ({ steps, run, settings, now, wait, record }) => {
   );
   outage.affected = await steps.findAffected(snapshot, { readyAt: outage.readyAt });
   record('outage', outage);
+};
+
+const proveRecovery = async ({ steps, run, settings, now, wait, record }) => {
+  await startStack({ steps, settings });
+  await steps.reportSettings(run);
+  const snapshot = await steps.snapshot(run);
+  const workload = startWorkload(steps, run, settings);
+
+  let outage;
+  try {
+    outage = await runOutage({ steps, settings, snapshot, now, wait, getWorkloadFailure: workload.getFailure, record });
+  } catch (error) {
+    workload.stop();
+    throw error;
+  } finally {
+    await workload.ended;
+  }
+  const workloadFailure = workload.getFailure();
+  if (workloadFailure !== null) {
+    throw workloadFailure;
+  }
+
+  await waitForSettling({ steps, settings, snapshot, now, wait });
+  await recordFinalEvidence({ steps, run, snapshot, now, outage, workload, record });
   if (outage.affected.count === 0) {
     throw new Error('the outage affected no transfer: no transfer created before the ledger was back called it afterwards');
   }
@@ -138,33 +163,87 @@ const proveRecovery = async ({ steps, run, settings, now, wait, record }) => {
   }
 };
 
-// Every step is bounded by a setting; a failure names its cause, is recorded with the evidence of the
-// steps that ran, and leaves the error to the caller. The stack is removed unless asked to keep it, and a
-// failed removal never hides the failure that came first.
+// Every step is bounded by a setting; a failure names its cause and leaves the error to the caller. The
+// stack is removed unless asked to keep it, and a failed removal never hides the failure that came first.
+// The result is recorded last, with the evidence of the steps that ran, so that it says what the command
+// returns: a removal that fails after a pass makes the run fail.
 export const runChaos = async ({ steps, settings, now, wait, warn }) => {
   const run = await steps.prepare();
-  const record = (name, data) => steps.record(run, name, data);
+  const record = (name, data) => steps.recordEvidence(run, name, data);
   let failure = null;
   try {
     record('chaos-settings', getChaosSettings(settings));
     record('machine', steps.describeMachine());
     await proveRecovery({ steps, run, settings, now, wait, record });
-    record('result', { passed: true, reason: null });
-    return 0;
   } catch (error) {
     failure = error;
-    record('result', { passed: false, reason: error.message });
-    throw error;
-  } finally {
-    if (!settings.keep) {
-      try {
-        await steps.stop(run);
-      } catch (stopError) {
-        if (failure === null) {
-          throw stopError;
-        }
+  }
+  if (!settings.keep) {
+    try {
+      await steps.removeStack(run);
+    } catch (stopError) {
+      if (failure === null) {
+        failure = stopError;
+      } else {
         warn(`the stack could not be removed: ${stopError.message}`);
       }
     }
   }
+  try {
+    record('result', failure === null ? { passed: true, reason: null } : { passed: false, reason: failure.message });
+  } catch (recordError) {
+    if (failure === null) {
+      throw recordError;
+    }
+    warn(`the result could not be recorded: ${recordError.message}`);
+  }
+  if (failure !== null) {
+    throw failure;
+  }
+  return 0;
 };
+
+export const reportChaosRun = async ({ execute, runDirectory, writeStdout, writeStderr }) => {
+  try {
+    const exitCode = await execute();
+    writeStdout(`the run passed; its evidence is in ${runDirectory}\n`);
+    return exitCode;
+  } catch (error) {
+    writeStderr(`the run failed: ${error.message}\nits evidence is in ${runDirectory}\n`);
+    return 1;
+  }
+};
+
+const main = async () => {
+  const settings = parseChaosSettings(process.argv.slice(2));
+  const runDirectory = resolve(settings.runDirectory ?? getDefaultRunDirectory());
+  const steps = createChaosSteps({
+    prepareStack: () => prepareLoadStack({ profileName: settings.profile, seed: settings.seed, runDirectory }),
+    getWorkloadCommand,
+    startCommand,
+    reportSettings: reportActiveSettings,
+    describeMachine: () => describeMachine({ os, nodeVersion: process.version, k6Image: K6_IMAGE }),
+    now: () => new Date(),
+  });
+  const writeStderr = (text) => process.stderr.write(text);
+  process.exitCode = await reportChaosRun({
+    execute: () =>
+      runChaos({
+        steps,
+        settings,
+        now: () => new Date(),
+        wait: (milliseconds) => new Promise((resolveWait) => setTimeout(resolveWait, milliseconds)),
+        warn: (message) => writeStderr(`${message}\n`),
+      }),
+    runDirectory,
+    writeStdout: (text) => process.stdout.write(text),
+    writeStderr,
+  });
+};
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 1;
+  });
+}

@@ -11,7 +11,7 @@ import { prepareRunFiles } from './run-files.mjs';
 
 const INFRA_DIRECTORY = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPOSITORY_ROOT = dirname(INFRA_DIRECTORY);
-const K6_IMAGE = process.env.K6_IMAGE ?? 'grafana/k6:2.4.0';
+export const K6_IMAGE = process.env.K6_IMAGE ?? 'grafana/k6:2.4.0';
 const K6_RUN_DIRECTORY = '/run-data';
 const PASSWORD_BYTES = 18;
 const FRAUD_SERVICE = 'fraud-detection-service';

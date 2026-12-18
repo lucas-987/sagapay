@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseManifest } from './manifest.mjs';
-import { generateRealm, renderPasswordEnvironment } from './realm.mjs';
+import { generateRealm, parsePasswordEnvironment, renderPasswordEnvironment } from './realm.mjs';
 
 const infra = (relative) => fileURLToPath(new URL(`../${relative}`, import.meta.url));
 
@@ -81,6 +81,21 @@ describe('renderPasswordEnvironment', () => {
     const identities = [identity(), identity({ id: '00000000-0000-4000-a000-000000000002', handle: 'bob', login: false }), identity({ id: '00000000-0000-4000-a000-000000000003', handle: 'load-3' })];
 
     assert.equal(renderPasswordEnvironment(identities, (handle) => `pw-${handle}`), 'ALICE_PASSWORD=pw-alice\nLOAD_3_PASSWORD=pw-load-3\n');
+  });
+});
+
+describe('parsePasswordEnvironment', () => {
+  it('reads each variable of a rendered environment into a password by handle', () => {
+    const identities = [identity(), identity({ id: '00000000-0000-4000-a000-000000000003', handle: 'load-3' })];
+    const text = renderPasswordEnvironment(identities, (handle) => `p=${handle}==`);
+
+    assert.deepEqual(parsePasswordEnvironment(text, identities), { alice: 'p=alice==', 'load-3': 'p=load-3==' });
+  });
+
+  it('refuses an environment without the variable of an identity that logs in', () => {
+    assert.throws(() => parsePasswordEnvironment('OTHER=1\n', [identity()]), {
+      message: 'the password environment holds no ALICE_PASSWORD',
+    });
   });
 });
 

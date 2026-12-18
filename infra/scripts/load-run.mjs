@@ -84,6 +84,43 @@ const getActiveFraudSettings = (config) =>
     Object.entries(config.services[FRAUD_SERVICE].environment).filter(([name]) => name.startsWith('FRAUD_RULES_')),
   );
 
+export const getDefaultRunDirectory = () => join(tmpdir(), 'sagapay-load', new Date().toISOString().replace(/[^0-9TZ]/g, ''));
+
+// The files of a run and the Compose project that will start its stack; nothing is started yet.
+export const prepareLoadStack = async ({ profileName, seed, runDirectory }) => {
+  const ports = { gateway: await findFreePort(), keycloak: await findFreePort() };
+  const run = prepareRunFiles({
+    profileName,
+    seed,
+    runDirectory: resolve(runDirectory),
+    repositoryRoot: REPOSITORY_ROOT,
+    baseRealm: JSON.parse(readFileSync(join(INFRA_DIRECTORY, 'realm/sagapay-realm.base.json'), 'utf8')),
+    ports,
+    createPassword,
+  });
+  const compose = createComposeProject({
+    project: run.project,
+    infraDirectory: INFRA_DIRECTORY,
+    files: run.files,
+    ports,
+    run: runCommand,
+  });
+  return { run: { ...run, runDirectory: resolve(runDirectory) }, compose };
+};
+
+export const reportActiveSettings = ({ settings, compose }) => {
+  const fraud = getActiveFraudSettings(compose.readConfig());
+  process.stdout.write(`${JSON.stringify({ settings, fraudRules: fraud }, null, 2)}\n`);
+};
+
+export const getWorkloadCommand = (runDirectory) =>
+  buildK6Command({
+    runDirectory,
+    infraDirectory: INFRA_DIRECTORY,
+    image: K6_IMAGE,
+    user: `${process.getuid()}:${process.getgid()}`,
+  });
+
 const main = async () => {
   const { values } = parseArgs({
     options: {
@@ -93,48 +130,24 @@ const main = async () => {
       keep: { type: 'boolean', default: false },
     },
   });
-  const runDirectory =
-    values['run-dir'] ?? join(tmpdir(), 'sagapay-load', new Date().toISOString().replace(/[^0-9TZ]/g, ''));
   let compose;
 
   const steps = {
     prepare: async () => {
-      const ports = { gateway: await findFreePort(), keycloak: await findFreePort() };
-      const run = prepareRunFiles({
+      const prepared = await prepareLoadStack({
         profileName: values.profile,
         seed: Number.parseInt(values.seed, 10),
-        runDirectory: resolve(runDirectory),
-        repositoryRoot: REPOSITORY_ROOT,
-        baseRealm: JSON.parse(readFileSync(join(INFRA_DIRECTORY, 'realm/sagapay-realm.base.json'), 'utf8')),
-        ports,
-        createPassword,
+        runDirectory: values['run-dir'] ?? getDefaultRunDirectory(),
       });
-      compose = createComposeProject({
-        project: run.project,
-        infraDirectory: INFRA_DIRECTORY,
-        files: run.files,
-        ports,
-        run: runCommand,
-      });
-      return { ...run, runDirectory: resolve(runDirectory) };
+      compose = prepared.compose;
+      return prepared.run;
     },
     start: () => compose.up(),
-    report: ({ settings }) => {
-      const fraud = getActiveFraudSettings(compose.readConfig());
-      process.stdout.write(`${JSON.stringify({ settings, fraudRules: fraud }, null, 2)}\n`);
-    },
+    report: ({ settings }) => reportActiveSettings({ settings, compose }),
     snapshot: ({ files }) => {
       takeSnapshot({ compose, file: files.snapshot, now: () => new Date() });
     },
-    workload: ({ runDirectory: directory }) => {
-      const k6Command = buildK6Command({
-        runDirectory: directory,
-        infraDirectory: INFRA_DIRECTORY,
-        image: K6_IMAGE,
-        user: `${process.getuid()}:${process.getgid()}`,
-      });
-      return runWorkload(k6Command, runCommand);
-    },
+    workload: ({ runDirectory }) => runWorkload(getWorkloadCommand(runDirectory), runCommand),
     stop: () => compose.down(),
   };
   process.exitCode = await runLoad({ steps, keep: values.keep });

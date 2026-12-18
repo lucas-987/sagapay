@@ -138,18 +138,29 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 | `PROMETHEUS_HOST_PORT` | host port Prometheus is published on, with `--profile observability` | `9090` |
 | `GRAFANA_HOST_PORT` | host port Grafana is published on, with `--profile observability` | `3000` |
 | `GATEWAY_HOST_PORT` | host port the gateway is published on; the examples below assume the default | `8080` |
+| `SAGAPAY_SEED_MANIFEST` | manifest of the accounts the ledger seeds at startup, mounted read-only into it | `infra/seed/sample-manifest.json` |
+| `KEYCLOAK_REALM_DIR` | directory of the realm file Keycloak imports | `infra/keycloak` |
+| `KEYCLOAK_ENV_FILE` | env file that gives the realm's users their passwords | `infra/keycloak.env` |
 | `MAVEN_MIRROR_URL` | optional Maven mirror used by the image builds | empty |
 
 ### Observability
 
 `docker compose --profile observability up` adds Prometheus, the Kafka exporter and Grafana to the stack; a plain `docker compose up` leaves them out. Prometheus (`http://localhost:9090`) scrapes the four services on their management ports with the scraper credential, and the Kafka exporter, every 15 seconds, and evaluates the alert rules of `infra/observability/prometheus/alerts.yml`: the outbox not draining, a quarantined key and a shortened confirmation window. A service that is down shows as `up == 0` in Prometheus. Grafana (`http://localhost:3000`) provisions its Prometheus data source and five views from `infra/observability/grafana`: services, saga, outbox, Kafka lag and ledger balance. The views are readable without signing in; the admin account is `admin` with `GRAFANA_ADMIN_PASSWORD`. The rules and their tests are checked with `promtool` (`PromtoolRulesTest`).
 
+### Accounts and users: the manifest
+
+The accounts of the local stack are the identities of `infra/seed/sample-manifest.json`: for each one an id, a handle, a display name, a currency, an opening balance and whether it logs in. Under the `local` profile the ledger reads the manifest at the path of `ledger.seed.manifest-path` (`LEDGER_SEED_MANIFEST_PATH`) when it starts and creates the accounts it does not have yet; a missing or malformed manifest stops the startup with its path. Without the `local` profile the seeder does not exist, and no endpoint creates or credits an account.
+
+The users of the realm come from the same file. `infra/keycloak/sagapay-realm.json` is generated: the hand-written rest of the realm (clients and scopes) is `infra/realm/sagapay-realm.base.json`, and each identity that logs in gets a user with its account's id and a password read from the variable `<HANDLE>_PASSWORD` of `infra/keycloak.env`. After a change to the manifest or the base, regenerate the file (a test fails while it differs):
+
+```bash
+node infra/scripts/generate-realm.mjs --manifest infra/seed/sample-manifest.json \
+  --base infra/realm/sagapay-realm.base.json --out infra/keycloak/sagapay-realm.json
+```
+
 ## Getting a token
 
-Compose also starts Keycloak on port 8180 with the `sagapay` realm. Its users `marco`, `ines`,
-`hugo`, `julien` and `gina` have the passwords you set in `infra/keycloak.env` (`MARCO_PASSWORD`,
-`INES_PASSWORD`, `HUGO_PASSWORD`, `JULIEN_PASSWORD` and `GINA_PASSWORD`), and each one's id is the
-id of the sample account with the same handle. The public client `sagapay-cli` allows getting a token from the command line:
+Compose also starts Keycloak on port 8180 with the `sagapay` realm. Its users `marco`, `ines`, `hugo`, `julien` and `gina` have the passwords you set in `infra/keycloak.env` (`MARCO_PASSWORD`, `INES_PASSWORD`, `HUGO_PASSWORD`, `JULIEN_PASSWORD` and `GINA_PASSWORD`), and each one's id is the id of the sample account with the same handle ([the manifest](#accounts-and-users-the-manifest)). The public client `sagapay-cli` allows getting a token from the command line:
 
 ```bash
 set -a; . infra/keycloak.env; set +a    # exports MARCO_PASSWORD

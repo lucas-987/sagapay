@@ -11,6 +11,7 @@ import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.images.builder.ImageFromDockerfile;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.MountableFile;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -29,6 +30,7 @@ import java.util.UUID;
 public final class LedgerContainer {
 
     private static final String KEY_SET_PATH = "/jwks";
+    private static final String SAMPLE_MANIFEST_IN_CONTAINER = "/seed/manifest.json";
 
     /** Started with the first use and kept for the JVM: every ledger container reads the same keys. */
     private static final HttpServer KEY_SET_SERVER = startKeySetServer();
@@ -52,9 +54,13 @@ public final class LedgerContainer {
                 .withNetwork(network)
                 .dependsOn(postgres)
                 .withExposedPorts(8081, 9081, 9091)
+                .withCopyFileToContainer(
+                        MountableFile.forHostPath(repoRoot().resolve("infra/seed/sample-manifest.json")),
+                        SAMPLE_MANIFEST_IN_CONTAINER)
                 .withEnv(Map.ofEntries(
-                        // local seeds the sample accounts.
+                        // local seeds the accounts of the sample manifest.
                         Map.entry("SPRING_PROFILES_ACTIVE", "local"),
+                        Map.entry("LEDGER_SEED_MANIFEST_PATH", SAMPLE_MANIFEST_IN_CONTAINER),
                         Map.entry("SPRING_DATASOURCE_URL", "jdbc:postgresql://ledger-postgres:5432/ledger_svc"),
                         Map.entry("SPRING_DATASOURCE_USERNAME", "ledger_app"),
                         Map.entry("SPRING_DATASOURCE_PASSWORD", "ledger-app-test"),

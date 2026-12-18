@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { parseManifest } from './manifest.mjs';
 import { parsePasswordEnvironment } from './realm.mjs';
-import { prepareRunFiles } from './run-files.mjs';
+import { getProjectName, prepareRunFiles } from './run-files.mjs';
 
 const BASE_REALM = { realm: 'sagapay', users: [], clients: [{ clientId: 'sagapay-cli' }] };
 
@@ -157,5 +157,11 @@ describe('prepareRunFiles', () => {
     assert.throws(() => prepare({ profileName: 'huge' }), {
       message: 'unknown profile huge: use functional or reference',
     });
+  });
+});
+
+describe('getProjectName', () => {
+  it('lowercases the name of the run directory and replaces what a Compose project cannot hold', () => {
+    assert.equal(getProjectName('/tmp/Run 1.A_b-c'), 'sagapay-load-run-1-a_b-c');
   });
 });

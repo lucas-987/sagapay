@@ -104,6 +104,26 @@ class TransferEventOutboxRelayJobTest {
         return id;
     }
 
+    private UUID newUnpublishedRowWithHeaders(UUID senderId, String headers) {
+        UUID id = UUID.randomUUID();
+        jdbcTemplate.update(
+                "insert into outbox (id, aggregate_type, aggregate_id, partition_key, event_type, payload, headers)"
+                        + " values (?, 'Transfer', ?, ?, 'TransferInitiated', cast(? as jsonb), cast(? as jsonb))",
+                id,
+                UUID.randomUUID(),
+                senderId.toString(),
+                "{\"senderId\":\"" + senderId + "\"}",
+                headers);
+        return id;
+    }
+
+    private String publishedTraceparentOf(UUID senderId) {
+        relayJob.drain();
+        List<ConsumerRecord<String, String>> found = pollFor(Set.of(senderId.toString()), Duration.ofSeconds(15));
+        assertThat(found).hasSize(1);
+        return new String(found.get(0).headers().lastHeader("traceparent").value(), StandardCharsets.UTF_8);
+    }
+
     private boolean isPublished(UUID rowId) {
         return jdbcTemplate.queryForObject(
                 "select published_at is not null from outbox where id = ?", Boolean.class, rowId);
@@ -266,5 +286,32 @@ class TransferEventOutboxRelayJobTest {
 
         assertThat(meters.get("outbox.oldest.unpublished.age").gauge().value()).isZero();
         assertThat(meters.get("outbox.quarantined.keys").gauge().value()).isEqualTo(1);
+    }
+
+    @Test
+    void aRowStoredInATraceIsPublishedInAChildSpanOfThatTrace() {
+        UUID senderId = UUID.randomUUID();
+        newUnpublishedRowWithHeaders(
+                senderId, "{\"traceparent\":\"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\"}");
+
+        String traceparent = publishedTraceparentOf(senderId);
+
+        assertThat(traceparent).matches("00-4bf92f3577b34da6a3ce929d0e0e4736-(?!00f067aa0ba902b7)[0-9a-f]{16}-01");
+    }
+
+    @Test
+    void aRowWithoutAStoredTraceIsPublishedInANewTrace() {
+        UUID senderId = UUID.randomUUID();
+        newUnpublishedRowWithHeaders(senderId, "{}");
+
+        assertThat(publishedTraceparentOf(senderId)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
+    }
+
+    @Test
+    void aRowWithAMalformedStoredTraceIsPublishedInANewTrace() {
+        UUID senderId = UUID.randomUUID();
+        newUnpublishedRowWithHeaders(senderId, "{\"traceparent\":\"not-a-traceparent\"}");
+
+        assertThat(publishedTraceparentOf(senderId)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
     }
 }

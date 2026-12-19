@@ -55,7 +55,7 @@ class TransferEventOutboxRelayJobFailureTest {
     }
 
     private static PublishableEvent row(String key, String payload) {
-        return new PublishableEvent(UUID.randomUUID(), UUID.randomUUID(), key, "TransferInitiated", payload);
+        return new PublishableEvent(UUID.randomUUID(), UUID.randomUUID(), key, "TransferInitiated", payload, null);
     }
 
     private static ArgumentMatcher<ProducerRecord<String, String>> keyedBy(String key) {

@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.outbox;
 
 import dev.treyer.sagapay.common.event.CloudEvent;
+import dev.treyer.sagapay.common.trace.Traceparent;
 import dev.treyer.sagapay.orchestrator.config.OutboxProperties;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.TraceContext;
@@ -33,7 +34,7 @@ class TransferEventOutboxRelayJob {
 
     private static final Logger log = LoggerFactory.getLogger(TransferEventOutboxRelayJob.class);
 
-    private static final String TRACEPARENT_VERSION = "00";
+    private static final String PUBLISH_SPAN = "outbox-publish";
 
     private final TransferEventOutboxTable outbox;
     private final KafkaTemplate<String, String> kafkaTemplate;
@@ -93,18 +94,17 @@ class TransferEventOutboxRelayJob {
     private void publish(PublishableEvent row) {
         CloudEvent<JsonNode> event = TransferEvents.cloudEventFromPublishableEvent(row, jsonMapper);
 
-        // A new span per publish: the scheduler thread has no trace to inherit.
-        // The W3C header is built by hand because the auto-configured Propagator
-        // injects no field in this tracing setup.
-        Span span = tracer.nextSpan().name("outbox-publish").start();
+        // The header is built by hand from the span: it continues the trace stored with the row, which
+        // is not the current one on this scheduler thread.
+        Span span = startPublishSpan(row);
         try {
             TraceContext context = span.context();
-            String flags = Boolean.TRUE.equals(context.sampled()) ? "01" : "00";
-            String traceparent = TRACEPARENT_VERSION + "-" + context.traceId() + "-" + context.spanId() + "-" + flags;
+            Traceparent traceparent = Traceparent.newInstance(
+                    context.traceId(), context.spanId(), Boolean.TRUE.equals(context.sampled()));
 
             ProducerRecord<String, String> record =
                     new ProducerRecord<>(topic, row.partitionKey(), jsonMapper.writeValueAsString(event));
-            record.headers().add("traceparent", traceparent.getBytes(StandardCharsets.UTF_8));
+            record.headers().add(Traceparent.HEADER_NAME, traceparent.header().getBytes(StandardCharsets.UTF_8));
             kafkaTemplate.send(record).join();
         } catch (RuntimeException e) {
             span.error(e);
@@ -112,5 +112,22 @@ class TransferEventOutboxRelayJob {
         } finally {
             span.end();
         }
+    }
+
+    /**
+     * A child of the trace stored with the row; a new trace for a row written in none, or with an
+     * unreadable one.
+     */
+    private Span startPublishSpan(PublishableEvent row) {
+        Optional<Traceparent> stored = Traceparent.findInHeader(row.traceparent());
+        if (stored.isEmpty()) {
+            return tracer.nextSpan().name(PUBLISH_SPAN).start();
+        }
+        TraceContext parent = tracer.traceContextBuilder()
+                .traceId(stored.get().traceId())
+                .spanId(stored.get().spanId())
+                .sampled(stored.get().isSampled())
+                .build();
+        return tracer.spanBuilder().setParent(parent).name(PUBLISH_SPAN).start();
     }
 }

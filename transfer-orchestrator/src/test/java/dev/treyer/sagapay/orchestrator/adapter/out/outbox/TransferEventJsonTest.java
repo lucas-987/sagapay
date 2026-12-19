@@ -25,7 +25,8 @@ class TransferEventJsonTest {
         String payload = "{\"transferId\":\"%s\",\"senderId\":\"%s\"}".formatted(transfer, sender);
 
         String json = jsonMapper.writeValueAsString(TransferEvents.cloudEventFromPublishableEvent(
-                new PublishableEvent(rowId, UUID.fromString(transfer), sender, "FundsReserved", payload), jsonMapper));
+                new PublishableEvent(rowId, UUID.fromString(transfer), sender, "FundsReserved", payload, null),
+                jsonMapper));
 
         ObjectNode event = (ObjectNode) jsonMapper.readTree(json);
         assertThat(Instant.parse(event.remove("time").asString())).isNotNull();

@@ -6,6 +6,9 @@ import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent.Tr
 import dev.treyer.sagapay.fraud.domain.FraudCase;
 import dev.treyer.sagapay.fraud.domain.FraudRule;
 import dev.treyer.sagapay.fraud.domain.SenderActivity;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.TraceContext;
+import io.micrometer.tracing.Tracer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -22,6 +25,8 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
@@ -92,7 +97,7 @@ class FraudPostgresAdaptersTest {
 
     @Test
     void aFraudResultIsStoredUnpublishedUnderItsEventWithItsPayload() {
-        new FraudResultPostgresAdapter(jdbc(), jsonMapper)
+        new FraudResultPostgresAdapter(jdbc(), jsonMapper, mock(Tracer.class))
                 .enqueue(new TransferFlagged(
                         TRANSFER,
                         SENDER,
@@ -116,5 +121,47 @@ class FraudPostgresAdaptersTest {
                         + "\"ts\":\"2026-03-01T10:15:30Z\"}"));
         assertThat(row.get("headers")).isEqualTo("{}");
         assertThat(row.get("published_at")).isNull();
+    }
+
+    @Test
+    void aFraudResultWrittenInASpanStoresTheTraceparentOfThatSpan() {
+        Tracer tracer = mock(Tracer.class);
+        Span span = mock(Span.class);
+        TraceContext context = mock(TraceContext.class);
+        when(tracer.currentSpan()).thenReturn(span);
+        when(span.context()).thenReturn(context);
+        when(context.traceId()).thenReturn("4bf92f3577b34da6a3ce929d0e0e4736");
+        when(context.spanId()).thenReturn("00f067aa0ba902b7");
+        when(context.sampled()).thenReturn(true);
+
+        new FraudResultPostgresAdapter(jdbc(), jsonMapper, tracer)
+                .enqueue(new TransferFlagged(
+                        TRANSFER,
+                        SENDER,
+                        new BigDecimal("0.70"),
+                        List.of(FraudRule.NEW_RECIPIENT),
+                        "rules-v1",
+                        Instant.parse("2026-03-01T10:15:30Z")));
+
+        assertThat(jdbcTemplate.queryForObject("select headers ->> 'traceparent' from outbox", String.class))
+                .isEqualTo("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+    }
+
+    @Test
+    void aFraudResultWrittenUnderATracerThatRecordsNothingStoresNoTraceparent() {
+        Tracer tracer = mock(Tracer.class);
+        when(tracer.currentSpan()).thenReturn(Span.NOOP);
+
+        new FraudResultPostgresAdapter(jdbc(), jsonMapper, tracer)
+                .enqueue(new TransferFlagged(
+                        TRANSFER,
+                        SENDER,
+                        new BigDecimal("0.70"),
+                        List.of(FraudRule.NEW_RECIPIENT),
+                        "rules-v1",
+                        Instant.parse("2026-03-01T10:15:30Z")));
+
+        assertThat(jdbcTemplate.queryForObject("select headers::text from outbox", String.class))
+                .isEqualTo("{}");
     }
 }

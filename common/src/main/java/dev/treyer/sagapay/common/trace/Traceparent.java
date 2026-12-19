@@ -10,6 +10,9 @@ import java.util.regex.Pattern;
  */
 public record Traceparent(String traceId, String spanId, int flags) {
 
+    /** The name of the Kafka header, and of the key under which an outbox row stores the value. */
+    public static final String HEADER_NAME = "traceparent";
+
     private static final Pattern FORMAT =
             Pattern.compile("00-(?<trace>[0-9a-f]{32})-(?<span>[0-9a-f]{16})-(?<flags>[0-9a-f]{2})");
     private static final String NO_TRACE_ID = "0".repeat(32);

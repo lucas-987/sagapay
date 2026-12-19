@@ -8,6 +8,7 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.kafka.core.KafkaTemplate;
 import tools.jackson.databind.json.JsonMapper;
@@ -21,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -55,8 +57,8 @@ class FraudResultOutboxRelayJobTraceparentTest {
         when(context.spanId()).thenReturn(SPAN_ID);
         when(outbox.tryLockPublisher()).thenReturn(true);
         when(outbox.listPublishable(100))
-                .thenReturn(
-                        List.of(new PublishableEvent(UUID.randomUUID(), UUID.randomUUID(), "TransferCleared", "{}")));
+                .thenReturn(List.of(
+                        new PublishableEvent(UUID.randomUUID(), UUID.randomUUID(), "TransferCleared", "{}", null)));
     }
 
     @ParameterizedTest(name = "sampled={0}")
@@ -91,5 +93,63 @@ class FraudResultOutboxRelayJobTraceparentTest {
         order.verify(span).error(recorded.capture());
         order.verify(span).end();
         assertThat(recorded.getValue()).hasRootCauseMessage("broker down");
+    }
+
+    @ParameterizedTest(name = "stored sampled={0}")
+    @CsvSource({"true,01", "false,00"})
+    void aRowStoredInATraceIsPublishedInAChildSpanOfThatTrace(String storedSampled, String storedFlags) {
+        TraceContext parent = mock(TraceContext.class);
+        TraceContext.Builder parentBuilder = mock(TraceContext.Builder.class);
+        Span.Builder spanBuilder = mock(Span.Builder.class);
+        when(tracer.traceContextBuilder()).thenReturn(parentBuilder);
+        when(parentBuilder.traceId(TRACE_ID)).thenReturn(parentBuilder);
+        when(parentBuilder.spanId(SPAN_ID)).thenReturn(parentBuilder);
+        when(parentBuilder.sampled(Boolean.valueOf(storedSampled))).thenReturn(parentBuilder);
+        when(parentBuilder.build()).thenReturn(parent);
+        when(tracer.spanBuilder()).thenReturn(spanBuilder);
+        when(spanBuilder.setParent(parent)).thenReturn(spanBuilder);
+        when(spanBuilder.name("outbox-publish")).thenReturn(spanBuilder);
+        when(spanBuilder.start()).thenReturn(span);
+        when(span.context()).thenReturn(context);
+        when(context.traceId()).thenReturn(TRACE_ID);
+        when(context.spanId()).thenReturn("b7ad6b7169203331");
+        when(context.sampled()).thenReturn(Boolean.valueOf(storedSampled));
+        when(outbox.tryLockPublisher()).thenReturn(true);
+        when(outbox.listPublishable(100))
+                .thenReturn(List.of(new PublishableEvent(
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        "TransferCleared",
+                        "{}",
+                        "00-" + TRACE_ID + "-" + SPAN_ID + "-" + storedFlags)));
+        when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null));
+
+        relay.drain();
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<ProducerRecord<String, String>> sent = ArgumentCaptor.forClass(ProducerRecord.class);
+        verify(kafka).send(sent.capture());
+        assertThat(new String(
+                        sent.getValue().headers().lastHeader("traceparent").value(), StandardCharsets.UTF_8))
+                .isEqualTo("00-" + TRACE_ID + "-b7ad6b7169203331-" + storedFlags);
+        verify(span).end();
+        verify(tracer, never()).nextSpan();
+    }
+
+    @ParameterizedTest(name = "stored [{0}]")
+    @ValueSource(strings = {"not-a-traceparent", "00-00000000000000000000000000000000-00f067aa0ba902b7-01"})
+    void aRowStoredWithAnUnreadableTraceIsPublishedInANewSpan(String stored) {
+        oneRowToPublish();
+        when(outbox.listPublishable(100))
+                .thenReturn(List.of(
+                        new PublishableEvent(UUID.randomUUID(), UUID.randomUUID(), "TransferCleared", "{}", stored)));
+        when(context.sampled()).thenReturn(true);
+        when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null));
+
+        relay.drain();
+
+        verify(tracer, never()).spanBuilder();
+        verify(tracer).nextSpan();
+        verify(kafka).send(any(ProducerRecord.class));
     }
 }

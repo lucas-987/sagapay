@@ -106,6 +106,38 @@ class FraudResultOutboxRelayJobTest {
         return id;
     }
 
+    private String publishedTraceparentOf(UUID transfer, String headers) {
+        jdbc.update(
+                "insert into outbox (id, aggregate_type, aggregate_id, event_type, payload, headers)"
+                        + " values (?, 'Transfer', ?, 'TransferCleared', cast(? as jsonb), cast(? as jsonb))",
+                UUID.randomUUID(),
+                transfer,
+                "{\"transferId\":\"" + transfer + "\"}",
+                headers);
+        relay.drain();
+        List<ConsumerRecord<String, String>> records = recordsOf(transfer);
+        assertThat(records).hasSize(1);
+        return new String(records.get(0).headers().lastHeader("traceparent").value(), StandardCharsets.UTF_8);
+    }
+
+    @Test
+    @DisplayName("A result stored in a trace is published in a child span of that trace")
+    void aResultStoredInATraceIsPublishedInAChildSpanOfThatTrace() {
+        String traceparent = publishedTraceparentOf(
+                UUID.randomUUID(), "{\"traceparent\":\"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\"}");
+
+        assertThat(traceparent).matches("00-4bf92f3577b34da6a3ce929d0e0e4736-(?!00f067aa0ba902b7)[0-9a-f]{16}-01");
+    }
+
+    @ParameterizedTest(name = "headers {0}")
+    @CsvSource(
+            delimiter = '|',
+            value = {"{}", "{\"traceparent\":\"not-a-traceparent\"}"})
+    @DisplayName("A result stored without a readable trace is published in a new trace")
+    void aResultStoredWithoutAReadableTraceIsPublishedInANewTrace(String headers) {
+        assertThat(publishedTraceparentOf(UUID.randomUUID(), headers)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
+    }
+
     private List<ConsumerRecord<String, String>> recordsOf(UUID transfer) {
         return FraudResultsTopic.recordsKeyedBy(consumerFactory, transfer.toString());
     }

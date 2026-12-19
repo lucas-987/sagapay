@@ -51,7 +51,7 @@ class FraudResultOutboxRelayJobFailureTest {
     private static final UUID KEY_3 = UUID.randomUUID();
 
     private static PublishableEvent row(UUID key) {
-        return new PublishableEvent(UUID.randomUUID(), key, "TransferCleared", "{}");
+        return new PublishableEvent(UUID.randomUUID(), key, "TransferCleared", "{}", null);
     }
 
     private static ArgumentMatcher<ProducerRecord<String, String>> keyedBy(UUID key) {
@@ -138,7 +138,8 @@ class FraudResultOutboxRelayJobFailureTest {
     @DisplayName("A row that cannot be published blocks only its own key")
     @SuppressWarnings("unchecked")
     void aPayloadThatIsNotJsonQuarantinesItsKeyWithoutSendingIt() {
-        PublishableEvent malformed = new PublishableEvent(UUID.randomUUID(), KEY_1, "TransferCleared", "not json");
+        PublishableEvent malformed =
+                new PublishableEvent(UUID.randomUUID(), KEY_1, "TransferCleared", "not json", null);
         PublishableEvent otherKey = row(KEY_2);
         rows(malformed, otherKey);
 

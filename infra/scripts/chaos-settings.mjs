@@ -1,11 +1,16 @@
 import { parseArgs } from 'node:util';
 
+const PROMETHEUS_SCRAPE_INTERVAL_SECONDS = 15;
+// The `up` series of the ledger shows 0 only if a scrape falls inside the outage: two intervals of
+// Prometheus's scraping, with a margin for a scrape that is late.
+const MINIMUM_OUTAGE_SECONDS = 40;
+
 const DEFAULTS = {
   startupTimeoutSeconds: 600,
   recoveryTimeoutSeconds: 300,
   observeTimeoutSeconds: 120,
   outageAfterCompleted: 10,
-  outageSeconds: 10,
+  outageSeconds: MINIMUM_OUTAGE_SECONDS,
   workloadTimeoutSeconds: 900,
 };
 
@@ -18,6 +23,16 @@ const parseWholeNumber = (option, text, minimum) => {
     );
   }
   return Number.parseInt(text, 10);
+};
+
+const parseOutageSeconds = (text) => {
+  const seconds = parseWholeNumber('outage-seconds', text, 1);
+  if (seconds < MINIMUM_OUTAGE_SECONDS) {
+    throw new RangeError(
+      `--outage-seconds must be at least ${MINIMUM_OUTAGE_SECONDS}, got ${seconds}: Prometheus scrapes every ${PROMETHEUS_SCRAPE_INTERVAL_SECONDS} seconds, and a shorter outage may leave the ledger no failed scrape, so no gap in its up series`,
+    );
+  }
+  return seconds;
 };
 
 export const parseChaosSettings = (argv) => {
@@ -45,7 +60,7 @@ export const parseChaosSettings = (argv) => {
     recoveryTimeoutSeconds: parseWholeNumber('recovery-timeout-seconds', values['recovery-timeout-seconds'], 1),
     observeTimeoutSeconds: parseWholeNumber('observe-timeout-seconds', values['observe-timeout-seconds'], 1),
     outageAfterCompleted: parseWholeNumber('outage-after-completed', values['outage-after-completed'], 1),
-    outageSeconds: parseWholeNumber('outage-seconds', values['outage-seconds'], 1),
+    outageSeconds: parseOutageSeconds(values['outage-seconds']),
     workloadTimeoutSeconds: parseWholeNumber('workload-timeout-seconds', values['workload-timeout-seconds'], 1),
   };
 };

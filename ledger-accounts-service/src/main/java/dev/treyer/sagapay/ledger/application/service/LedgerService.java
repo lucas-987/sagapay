@@ -134,11 +134,13 @@ public class LedgerService
         if (result instanceof ReservationResult.Ok) {
             reservationStore.reserve(
                     new Reservation(reservationId, fromAccountId, toAccountId, transferId, requestedAmount, expiresAt));
+            // As text: an Instant argument makes the log encoder of the deployed service fail on
+            // the whole line, which is then written nowhere.
             log.info(
                     "funds reserved",
                     kv("transfer.id", transferId),
                     kv("reservation.id", reservationId),
-                    kv("reservation.expires_at", expiresAt));
+                    kv("reservation.expires_at", expiresAt.toString()));
         } else {
             log.info("reservation refused, insufficient funds", kv("transfer.id", transferId));
         }

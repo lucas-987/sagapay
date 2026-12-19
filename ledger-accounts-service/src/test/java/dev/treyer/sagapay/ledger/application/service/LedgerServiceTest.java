@@ -662,6 +662,21 @@ class LedgerServiceTest {
     }
 
     @Test
+    void aReservationIsLoggedWithItsExpiryAsText(CapturedOutput output) {
+        Account from = newAccount("EUR", "100.0000");
+        String transferId = UUID.randomUUID().toString();
+
+        ReservationResult result = reserveFundsUseCase.reserveFunds(
+                transferId, from.getId(), RECIPIENT, Money.newInstance("30.00", "EUR"));
+
+        Instant expiresAt = ((ReservationResult.Ok) result).expiresAt();
+        assertThat(output.getOut())
+                .contains("funds reserved")
+                .contains("\"transfer.id\":\"" + transferId + "\"")
+                .contains("\"reservation.expires_at\":\"" + expiresAt + "\"");
+    }
+
+    @Test
     void aPostWithoutItsReservationIsAWarningNamingTheTransfer(CapturedOutput output) {
         Account from = newAccount("EUR", "100.0000");
         Account to = newAccount("EUR", "0.0000");

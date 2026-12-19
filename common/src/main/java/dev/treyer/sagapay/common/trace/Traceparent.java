@@ -20,6 +20,11 @@ public record Traceparent(String traceId, String spanId, int flags) {
         return new Traceparent(traceId, spanId, sampled ? SAMPLED : 0);
     }
 
+    /** Empty when the ids are not those of a span, as a tracer that records nothing hands out. */
+    public static Optional<Traceparent> findFor(String traceId, String spanId, boolean sampled) {
+        return findInHeader(newInstance(traceId, spanId, sampled).header());
+    }
+
     /** Empty for an absent or malformed value: a caller then goes on without a parent trace. */
     public static Optional<Traceparent> findInHeader(String header) {
         if (header == null) {

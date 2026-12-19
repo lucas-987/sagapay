@@ -2,6 +2,7 @@ package dev.treyer.sagapay.common.trace;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -61,5 +62,17 @@ class TraceparentTest {
             })
     void aMalformedTraceparentIsNotRead(String header) {
         assertThat(Traceparent.findInHeader(header)).isEmpty();
+    }
+
+    @Test
+    void theIdsOfASpanMakeATraceparent() {
+        assertThat(Traceparent.findFor(TRACE_ID, SPAN_ID, true))
+                .contains(Traceparent.newInstance(TRACE_ID, SPAN_ID, true));
+    }
+
+    @ParameterizedTest(name = "trace id [{0}], span id [{1}]")
+    @CsvSource(value = {"'', 00f067aa0ba902b7", "4bf92f3577b34da6a3ce929d0e0e4736, ''", "short, 00f067aa0ba902b7"})
+    void idsThatAreNotThoseOfASpanMakeNoTraceparent(String traceId, String spanId) {
+        assertThat(Traceparent.findFor(traceId, spanId, true)).isEmpty();
     }
 }

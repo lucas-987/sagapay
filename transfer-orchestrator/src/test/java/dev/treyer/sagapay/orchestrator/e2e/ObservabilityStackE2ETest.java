@@ -314,16 +314,21 @@ class ObservabilityStackE2ETest {
     }
 
     @Test
-    @DisplayName("A transfer sent through the gateway shows the gateway and the orchestrator spans in one trace")
-    void aTransferShowsTheGatewayAndTheOrchestratorSpansInOneTrace() {
+    @DisplayName(
+            "A transfer sent through the gateway and cleared by the screening shows the four services in one trace")
+    void aTransferShowsTheFourServicesInOneTrace() {
         String traceId = newTraceId();
 
         sendTransferInTrace(traceId);
 
         await().atMost(SHIPPING)
                 .ignoreExceptions()
-                .untilAsserted(() ->
-                        assertThat(servicesOfTrace(traceId)).containsExactly("api-gateway", "transfer-orchestrator"));
+                .untilAsserted(() -> assertThat(servicesOfTrace(traceId))
+                        .containsExactly(
+                                "api-gateway",
+                                "fraud-detection-service",
+                                "ledger-accounts-service",
+                                "transfer-orchestrator"));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -391,8 +396,9 @@ class ObservabilityStackE2ETest {
     }
 
     @Test
-    @DisplayName("The log line of a transfer is found in Loki by its trace id, with its transfer id as a field")
-    void theLogLineOfATransferIsFoundByItsTraceIdWithItsTransferIdAsAField() {
+    @DisplayName(
+            "The log lines of the orchestrator, the ledger and fraud for a transfer are found in Loki by its trace id, with its transfer id as a field")
+    void theLogLinesOfATransferAreFoundByItsTraceIdWithItsTransferIdAsAField() {
         String traceId = newTraceId();
 
         UUID transferId = sendTransferInTrace(traceId);
@@ -401,7 +407,19 @@ class ObservabilityStackE2ETest {
                 .ignoreExceptions()
                 .untilAsserted(() -> assertThat(logLinesOfTrace(traceId))
                         .containsExactly(
-                                List.of("transfer-orchestrator", transferId.toString(), "transfer initiated")));
+                                List.of("fraud-detection-service", transferId.toString(), "fraud decision stored"),
+                                List.of("ledger-accounts-service", transferId.toString(), "funds reserved"),
+                                List.of("ledger-accounts-service", transferId.toString(), "transfer posted"),
+                                List.of(
+                                        "transfer-orchestrator",
+                                        transferId.toString(),
+                                        "funds reserved, transfer in screening"),
+                                List.of(
+                                        "transfer-orchestrator",
+                                        transferId.toString(),
+                                        "transfer cleared by fraud screening"),
+                                List.of("transfer-orchestrator", transferId.toString(), "transfer initiated"),
+                                List.of("transfer-orchestrator", transferId.toString(), "transfer posted")));
     }
 
     /** The lines the four services have written to their log files so far. */

@@ -22,9 +22,12 @@ class DeclaredMetersTest {
                         Map.of(
                                 "confirmation.window.shortened", ExpectedMeter.withoutUnit(),
                                 "outbox.oldest.unpublished.age", ExpectedMeter.measuredIn("seconds"),
-                                "outbox.quarantined.keys", ExpectedMeter.withoutUnit()),
+                                "outbox.quarantined.keys", ExpectedMeter.withoutUnit(),
+                                "transfer.settled", ExpectedMeter.withoutUnit("outcome"),
+                                "transfer.unsettled", ExpectedMeter.withoutUnit("status")),
                         List.of(
                                 "adapter.out.metrics.micrometer.TransferMetricsMicrometerAdapter",
+                                "adapter.out.metrics.micrometer.TransferBacklogMetricsMicrometerAdapter",
                                 "adapter.out.outbox.TransferEventOutboxMetrics"),
                         Mockito::mock))
                 .isEmpty();

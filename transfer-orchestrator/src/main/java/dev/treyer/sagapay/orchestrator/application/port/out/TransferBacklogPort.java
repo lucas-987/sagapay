@@ -1,9 +1,11 @@
 package dev.treyer.sagapay.orchestrator.application.port.out;
 
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /** The transfers left waiting, which the scheduled jobs pick up. */
 public interface TransferBacklogPort {
@@ -26,4 +28,7 @@ public interface TransferBacklogPort {
     /** At most {@code limit} blocked transfers whose confirmation deadline is before {@code now}, the
      * oldest deadline first, then by id. */
     List<Transfer> listTransfersWithOverdueConfirmation(Instant now, int limit);
+
+    /** How many transfers are in each state they leave by settling; a state with none is absent. */
+    Map<TransferStatus, Long> computeUnsettledTransferCountByStatus();
 }

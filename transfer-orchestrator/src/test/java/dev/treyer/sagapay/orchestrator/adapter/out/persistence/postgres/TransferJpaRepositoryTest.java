@@ -19,7 +19,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -421,5 +423,64 @@ class TransferJpaRepositoryTest {
         transfers.transitionBlockedToCleared(id, now, "CONFIRM", "RETRY");
 
         assertThat(transfers.findById(id).orElseThrow().getStatus()).isEqualTo(TransferStatus.CLEARED);
+    }
+
+    private void insertWithStatus(TransferStatus status) {
+        UUID id = UUID.randomUUID();
+        insertRaw(id, UUID.randomUUID(), UUID.randomUUID());
+        jdbcTemplate.update("update transfers set status = ? where id = ?", status.name(), id);
+    }
+
+    private Map<TransferStatus, Long> unsettledCounts() {
+        return transfers.computeUnsettledCountByStatus().stream()
+                .collect(Collectors.toMap(
+                        TransferJpaRepository.StatusCount::getStatus, TransferJpaRepository.StatusCount::getTotal));
+    }
+
+    @Test
+    void theUnsettledTransfersAreCountedByStatusAndTheSettledOnesAreNot() {
+        Map<TransferStatus, Long> before = unsettledCounts();
+        for (TransferStatus status : List.of(
+                TransferStatus.INITIATED,
+                TransferStatus.SCREENING,
+                TransferStatus.SCREENING,
+                TransferStatus.CLEARED,
+                TransferStatus.CLEARED,
+                TransferStatus.CLEARED,
+                TransferStatus.BLOCKED,
+                TransferStatus.POSTED,
+                TransferStatus.FAILED)) {
+            insertWithStatus(status);
+        }
+
+        Map<TransferStatus, Long> after = unsettledCounts();
+
+        assertThat(after.keySet())
+                .containsExactlyInAnyOrder(
+                        TransferStatus.INITIATED,
+                        TransferStatus.SCREENING,
+                        TransferStatus.CLEARED,
+                        TransferStatus.BLOCKED);
+        assertThat(after.get(TransferStatus.INITIATED) - before.getOrDefault(TransferStatus.INITIATED, 0L))
+                .isEqualTo(1);
+        assertThat(after.get(TransferStatus.SCREENING) - before.getOrDefault(TransferStatus.SCREENING, 0L))
+                .isEqualTo(2);
+        assertThat(after.get(TransferStatus.CLEARED) - before.getOrDefault(TransferStatus.CLEARED, 0L))
+                .isEqualTo(3);
+        assertThat(after.get(TransferStatus.BLOCKED) - before.getOrDefault(TransferStatus.BLOCKED, 0L))
+                .isEqualTo(1);
+    }
+
+    // The query lists its statuses as literals so that Postgres can match the partial index predicate:
+    // this keeps that list equal to the statuses the gauge declares.
+    @ParameterizedTest
+    @EnumSource(TransferStatus.class)
+    void aTransferIsCountedAsUnsettledExactlyWhenItsStatusIsNotSettled(TransferStatus status) {
+        long before = unsettledCounts().getOrDefault(status, 0L);
+        insertWithStatus(status);
+
+        long after = unsettledCounts().getOrDefault(status, 0L);
+
+        assertThat(after - before).isEqualTo(status.isSettled() ? 0 : 1);
     }
 }

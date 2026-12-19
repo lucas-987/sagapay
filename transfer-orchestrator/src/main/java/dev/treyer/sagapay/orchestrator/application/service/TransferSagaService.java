@@ -195,6 +195,7 @@ public class TransferSagaService
                     Money.newInstance(transfer.getAmount(), transfer.getCurrency()));
         } catch (LedgerRejectedException e) {
             if (transitionWriter.tryApplyReservationRejected(transferId, transfer, e.getRejection())) {
+                transferMetrics.markTransferFailed();
                 log.warn(
                         "transfer failed, reservation refused by the ledger",
                         kv("transfer.id", transferId),
@@ -212,6 +213,7 @@ public class TransferSagaService
             }
             case TransferReservationResult.InsufficientFunds ignored -> {
                 if (transitionWriter.tryApplyInsufficientFunds(transferId, transfer)) {
+                    transferMetrics.markTransferFailed();
                     log.info("transfer failed, insufficient funds", kv("transfer.id", transferId));
                 }
             }
@@ -249,6 +251,7 @@ public class TransferSagaService
                 transferMetrics.markConfirmationWindowShortened();
             }
             case EXPIRED -> {
+                transferMetrics.markTransferFailed();
                 log.warn(
                         "flagged transfer failed, its reservation leaves no time to confirm",
                         kv("transfer.id", transferId));
@@ -295,6 +298,7 @@ public class TransferSagaService
             // Typically an expired reservation: the ledger will never post it, and
             // a refused postTransfer moved no money, so FAILED is the outcome.
             if (transitionWriter.tryApplyPostingRejected(transferId, transfer, e.getRejection())) {
+                transferMetrics.markTransferFailed();
                 log.warn(
                         "transfer failed, post refused by the ledger",
                         kv("transfer.id", transferId),
@@ -306,6 +310,7 @@ public class TransferSagaService
         }
 
         if (transitionWriter.tryApplyPosted(transferId, transfer)) {
+            transferMetrics.markTransferPosted();
             log.info("transfer posted", kv("transfer.id", transferId));
         }
     }
@@ -385,6 +390,7 @@ public class TransferSagaService
                             continue;
                         }
                         ended++;
+                        transferMetrics.markTransferFailed();
                         log.info(
                                 "overdue transfer failed",
                                 kv("transfer.id", transfer.getId()),

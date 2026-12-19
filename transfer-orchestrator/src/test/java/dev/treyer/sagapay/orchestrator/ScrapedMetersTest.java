@@ -28,12 +28,21 @@ class ScrapedMetersTest {
     void theScrapeNamesTheMetersOfTheServiceAsViewsAndAlertsReadThem() {
         assertThat(registry.scrape()
                         .lines()
-                        .filter(line -> line.startsWith("confirmation_") || line.startsWith("outbox_"))
+                        .filter(line -> line.startsWith("confirmation_")
+                                || line.startsWith("outbox_")
+                                || line.startsWith("transfer_settled")
+                                || line.startsWith("transfer_unsettled"))
                         // The value of a sample depends on the run.
                         .map(line -> line.substring(0, line.lastIndexOf(' '))))
                 .containsExactlyInAnyOrder(
                         "confirmation_window_shortened_total{application=\"transfer-orchestrator\"}",
                         "outbox_oldest_unpublished_age_seconds{application=\"transfer-orchestrator\"}",
-                        "outbox_quarantined_keys{application=\"transfer-orchestrator\"}");
+                        "outbox_quarantined_keys{application=\"transfer-orchestrator\"}",
+                        "transfer_settled_total{application=\"transfer-orchestrator\",outcome=\"failed\"}",
+                        "transfer_settled_total{application=\"transfer-orchestrator\",outcome=\"posted\"}",
+                        "transfer_unsettled{application=\"transfer-orchestrator\",status=\"blocked\"}",
+                        "transfer_unsettled{application=\"transfer-orchestrator\",status=\"cleared\"}",
+                        "transfer_unsettled{application=\"transfer-orchestrator\",status=\"initiated\"}",
+                        "transfer_unsettled{application=\"transfer-orchestrator\",status=\"screening\"}");
     }
 }

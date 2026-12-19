@@ -15,8 +15,10 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Component
 class TransferPostgresAdapter
@@ -109,6 +111,13 @@ class TransferPostgresAdapter
             int maxRows) {
         return repository.findPageForUser(
                 userId, includeSent, includeReceived, status, afterCreatedAt, afterId, PageRequest.ofSize(maxRows));
+    }
+
+    @Override
+    public Map<TransferStatus, Long> computeUnsettledTransferCountByStatus() {
+        return repository.computeUnsettledCountByStatus().stream()
+                .collect(Collectors.toMap(
+                        TransferJpaRepository.StatusCount::getStatus, TransferJpaRepository.StatusCount::getTotal));
     }
 
     @Override

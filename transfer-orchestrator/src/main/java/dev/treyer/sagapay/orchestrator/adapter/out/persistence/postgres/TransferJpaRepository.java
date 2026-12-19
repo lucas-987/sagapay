@@ -45,6 +45,19 @@ public interface TransferJpaRepository extends JpaRepository<Transfer, UUID> {
             @Param("afterId") UUID afterId,
             Pageable pageable);
 
+    /** One row per status that has transfers. The statuses are the ones of the partial index of the
+     * transfers still in flight, so the count reads that index and not the table, which keeps growing
+     * with the settled transfers. */
+    @Query("select t.status as status, count(t) as total from Transfer t "
+            + "where t.status in ('INITIATED', 'SCREENING', 'BLOCKED', 'CLEARED') group by t.status")
+    List<StatusCount> computeUnsettledCountByStatus();
+
+    interface StatusCount {
+        TransferStatus getStatus();
+
+        long getTotal();
+    }
+
     /** The deadline is the one of the transfer's open wait of the given step: at most one, since a
      * transfer waits once for each kind of answer. Oldest deadline first, then by id, so the order
      * is the same on every call. */

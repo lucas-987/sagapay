@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.orchestrator.config;
 
+import dev.treyer.sagapay.orchestrator.adapter.in.rest.LoggingAuthenticationEntryPoint;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,7 +26,8 @@ public class ResourceServerSecurityConfig {
                         .authenticated()
                         .anyRequest()
                         .denyAll())
-                .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))
+                .oauth2ResourceServer(oauth2 -> oauth2.authenticationEntryPoint(new LoggingAuthenticationEntryPoint())
+                        .jwt(Customizer.withDefaults()))
                 .build();
     }
 }

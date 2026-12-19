@@ -10,12 +10,16 @@ import dev.treyer.sagapay.orchestrator.security.TestTokens;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,6 +30,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -41,6 +46,7 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import({TestcontainersConfiguration.class, TestJwtConfiguration.class})
 class ResourceServerSecurityTest {
@@ -199,6 +205,57 @@ class ResourceServerSecurityTest {
                 .hasValueSatisfying(challenge -> assertThat(challenge).matches(challengePattern(bad.errorDescription)));
         assertThat(transferCount()).isEqualTo(before);
         verify(ledgerFunds, never()).reserveFunds(any(), any(), any(), any(Money.class));
+    }
+
+    /** A call without a token, whatever its method and path, inside the API or not. */
+    static Stream<Arguments> callsWithoutToken() {
+        return Stream.of(
+                Arguments.of("GET", "/v1/transfers?pageToken=secret-cursor", "/v1/transfers"),
+                Arguments.of("POST", "/v1/transfers?pageToken=secret-cursor", "/v1/transfers"),
+                Arguments.of("GET", "/unknown?pageToken=secret-cursor", "/unknown"));
+    }
+
+    @ParameterizedTest(name = "{0} {2} without a token is logged once")
+    @MethodSource("callsWithoutToken")
+    void aCallWithoutATokenIsLoggedOnceWithItsMethodAndPathAndNoErrorType(
+            String method, String pathAndQuery, String path, CapturedOutput output) throws Exception {
+        HttpResponse<String> response = send(method, pathAndQuery, null, null);
+
+        assertThat(response.statusCode()).isEqualTo(401);
+        Map<?, ?> refusal = theOnlyRefusalLogged(output);
+        assertThat(refusal.get("level")).isEqualTo("WARN");
+        assertThat(refusal.get("http.request.method")).isEqualTo(method);
+        // The query is left out of the path: it can carry what the caller typed.
+        assertThat(refusal.get("url.path")).isEqualTo(path);
+        assertThat(refusal.containsKey("error.type")).isFalse();
+    }
+
+    @ParameterizedTest(name = "{0} is logged once, with its bearer error and never itself")
+    @EnumSource(
+            value = BadToken.class,
+            names = {"EXPIRED", "BAD_SIGNATURE"})
+    void aRefusedTokenIsLoggedOnceWithItsBearerErrorButNeverTheToken(BadToken bad, CapturedOutput output)
+            throws Exception {
+        String token = bad.token.apply(OWNER);
+
+        HttpResponse<String> response = send("GET", "/v1/transfers?pageToken=secret-cursor", token, null);
+
+        assertThat(response.statusCode()).isEqualTo(401);
+        Map<?, ?> refusal = theOnlyRefusalLogged(output);
+        assertThat(refusal.get("level")).isEqualTo("WARN");
+        assertThat(refusal.get("http.request.method")).isEqualTo("GET");
+        assertThat(refusal.get("url.path")).isEqualTo("/v1/transfers");
+        assertThat(refusal.get("error.type")).isEqualTo("invalid_token");
+        assertThat(output.getOut()).doesNotContain(token);
+    }
+
+    private static Map<?, ?> theOnlyRefusalLogged(CapturedOutput output) {
+        List<Map<?, ?>> refusals = Arrays.stream(output.getOut().split("\n"))
+                .filter(line -> line.contains("request refused, no valid bearer token"))
+                .<Map<?, ?>>map(line -> JSON.readValue(line, Map.class))
+                .toList();
+        assertThat(refusals).hasSize(1);
+        return refusals.get(0);
     }
 
     @Test

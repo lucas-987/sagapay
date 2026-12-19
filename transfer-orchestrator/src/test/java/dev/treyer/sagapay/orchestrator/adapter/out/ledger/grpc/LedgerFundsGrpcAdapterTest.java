@@ -18,6 +18,7 @@ import io.grpc.Status;
 import io.grpc.inprocess.InProcessChannelBuilder;
 import io.grpc.inprocess.InProcessServerBuilder;
 import io.grpc.stub.StreamObserver;
+import io.micrometer.tracing.Tracer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -62,7 +63,8 @@ class LedgerFundsGrpcAdapterTest {
         adapter = new LedgerFundsGrpcAdapter(
                 channel,
                 new LedgerProperties(new LedgerProperties.Grpc(5000)),
-                FixedLedgerTokenProvider.acceptedByTheLedger());
+                FixedLedgerTokenProvider.acceptedByTheLedger(),
+                new LedgerRejectedCallTracer(Tracer.NOOP));
 
         bobAccountId = lookupAccountId("bob");
         tomaszAccountId = lookupAccountId("tomasz");
@@ -113,7 +115,8 @@ class LedgerFundsGrpcAdapterTest {
             LedgerFundsGrpcAdapter adapterOfAnOldLedger = new LedgerFundsGrpcAdapter(
                     inProcess,
                     new LedgerProperties(new LedgerProperties.Grpc(5000)),
-                    new FixedLedgerTokenProvider("service-token"));
+                    new FixedLedgerTokenProvider("service-token"),
+                    new LedgerRejectedCallTracer(Tracer.NOOP));
 
             assertThatThrownBy(() -> adapterOfAnOldLedger.reserveFunds(
                             UUID.randomUUID().toString(),
@@ -152,7 +155,8 @@ class LedgerFundsGrpcAdapterTest {
             LedgerFundsGrpcAdapter adapterOfAnUnknownLedger = new LedgerFundsGrpcAdapter(
                     inProcess,
                     new LedgerProperties(new LedgerProperties.Grpc(5000)),
-                    new FixedLedgerTokenProvider("service-token"));
+                    new FixedLedgerTokenProvider("service-token"),
+                    new LedgerRejectedCallTracer(Tracer.NOOP));
 
             assertThatThrownBy(() -> adapterOfAnUnknownLedger.reserveFunds(
                             UUID.randomUUID().toString(),
@@ -223,7 +227,8 @@ class LedgerFundsGrpcAdapterTest {
             LedgerFundsGrpcAdapter refusing = new LedgerFundsGrpcAdapter(
                     inProcess,
                     new LedgerProperties(new LedgerProperties.Grpc(5000)),
-                    new FixedLedgerTokenProvider("service-token"));
+                    new FixedLedgerTokenProvider("service-token"),
+                    new LedgerRejectedCallTracer(Tracer.NOOP));
 
             assertThatThrownBy(
                             () -> refusing.releaseReservation(UUID.randomUUID().toString(), UUID.randomUUID()))

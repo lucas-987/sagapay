@@ -27,6 +27,7 @@ import io.grpc.StatusRuntimeException;
 import io.grpc.inprocess.InProcessChannelBuilder;
 import io.grpc.inprocess.InProcessServerBuilder;
 import io.grpc.stub.StreamObserver;
+import io.micrometer.tracing.Tracer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -166,7 +167,11 @@ class LedgerServiceCredentialsTest {
     }
 
     private LedgerFundsGrpcAdapter adapterWith(LedgerTokenProvider tokens, long deadlineMs) {
-        return new LedgerFundsGrpcAdapter(channel, new LedgerProperties(new LedgerProperties.Grpc(deadlineMs)), tokens);
+        return new LedgerFundsGrpcAdapter(
+                channel,
+                new LedgerProperties(new LedgerProperties.Grpc(deadlineMs)),
+                tokens,
+                new LedgerRejectedCallTracer(Tracer.NOOP));
     }
 
     private static LedgerTokenProvider fixed(String token) {

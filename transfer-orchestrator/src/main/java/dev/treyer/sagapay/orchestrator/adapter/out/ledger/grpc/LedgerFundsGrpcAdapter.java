@@ -13,9 +13,11 @@ import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableExc
 import dev.treyer.sagapay.orchestrator.config.LedgerProperties;
 import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.grpc.Channel;
 import io.grpc.Metadata;
+import io.grpc.MethodDescriptor;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.MetadataUtils;
@@ -52,11 +54,17 @@ public class LedgerFundsGrpcAdapter implements LedgerFundsPort {
     private final LedgerServiceGrpc.LedgerServiceBlockingStub stub;
     private final long deadlineMs;
     private final LedgerTokenProvider tokens;
+    private final LedgerRejectedCallTracer rejectedCalls;
 
-    public LedgerFundsGrpcAdapter(Channel ledgerChannel, LedgerProperties properties, LedgerTokenProvider tokens) {
+    public LedgerFundsGrpcAdapter(
+            Channel ledgerChannel,
+            LedgerProperties properties,
+            LedgerTokenProvider tokens,
+            LedgerRejectedCallTracer rejectedCalls) {
         this.stub = LedgerServiceGrpc.newBlockingStub(ledgerChannel);
         this.deadlineMs = properties.grpc().deadlineMs();
         this.tokens = tokens;
+        this.rejectedCalls = rejectedCalls;
     }
 
     /**
@@ -116,7 +124,7 @@ public class LedgerFundsGrpcAdapter implements LedgerFundsPort {
     @SuppressWarnings("unused")
     private TransferReservationResult reserveFundsFallback(
             String transferId, UUID fromAccountId, UUID toAccountId, Money amount, Throwable t) {
-        throw fallbackExceptionFromThrowable(t);
+        throw fallbackExceptionFromThrowable(LedgerServiceGrpc.getReserveFundsMethod(), t);
     }
 
     @Override
@@ -138,7 +146,7 @@ public class LedgerFundsGrpcAdapter implements LedgerFundsPort {
     @SuppressWarnings("unused")
     private void postTransferFallback(
             String transferId, UUID fromAccountId, UUID toAccountId, Money amount, Throwable t) {
-        throw fallbackExceptionFromThrowable(t);
+        throw fallbackExceptionFromThrowable(LedgerServiceGrpc.getPostTransferMethod(), t);
     }
 
     @Override
@@ -157,7 +165,7 @@ public class LedgerFundsGrpcAdapter implements LedgerFundsPort {
 
     @SuppressWarnings("unused")
     private void releaseReservationFallback(String transferId, UUID reservationId, Throwable t) {
-        throw fallbackExceptionFromThrowable(t);
+        throw fallbackExceptionFromThrowable(LedgerServiceGrpc.getReleaseReservationMethod(), t);
     }
 
     private RuntimeException classify(StatusRuntimeException e) {
@@ -176,7 +184,10 @@ public class LedgerFundsGrpcAdapter implements LedgerFundsPort {
         return new LedgerUnavailableException(e);
     }
 
-    private static RuntimeException fallbackExceptionFromThrowable(Throwable t) {
+    private RuntimeException fallbackExceptionFromThrowable(MethodDescriptor<?, ?> method, Throwable t) {
+        if (t instanceof CallNotPermittedException rejection) {
+            rejectedCalls.traceRejectedCall(method, rejection);
+        }
         if (t instanceof LedgerRejectedException || t instanceof LedgerUnavailableException) {
             return (RuntimeException) t;
         }

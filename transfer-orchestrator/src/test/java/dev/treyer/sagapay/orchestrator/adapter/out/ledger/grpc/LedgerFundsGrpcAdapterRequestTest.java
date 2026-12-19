@@ -11,6 +11,7 @@ import io.grpc.Server;
 import io.grpc.inprocess.InProcessChannelBuilder;
 import io.grpc.inprocess.InProcessServerBuilder;
 import io.grpc.stub.StreamObserver;
+import io.micrometer.tracing.Tracer;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -53,7 +54,8 @@ class LedgerFundsGrpcAdapterRequestTest {
             new LedgerFundsGrpcAdapter(
                             channel,
                             new LedgerProperties(new LedgerProperties.Grpc(5000)),
-                            new FixedLedgerTokenProvider("service-token"))
+                            new FixedLedgerTokenProvider("service-token"),
+                            new LedgerRejectedCallTracer(Tracer.NOOP))
                     .reserveFunds("t-1", from, to, Money.newInstance("12.50", "EUR"));
         } finally {
             channel.shutdownNow();

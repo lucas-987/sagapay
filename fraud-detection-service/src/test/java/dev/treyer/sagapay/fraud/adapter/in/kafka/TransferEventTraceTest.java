@@ -1,0 +1,136 @@
+package dev.treyer.sagapay.fraud.adapter.in.kafka;
+
+import dev.treyer.sagapay.fraud.TestcontainersConfiguration;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+/**
+ * The screening of a transfer event writes its result to the outbox in the trace it runs in, so the
+ * trace stored with that row is the trace the listener continued.
+ */
+@AutoConfigureTracing
+@Import(TestcontainersConfiguration.class)
+@SpringBootTest
+class TransferEventTraceTest {
+
+    private static final String TRANSFERS_TOPIC = "payments.transfers";
+    private static final String DEAD_LETTER_TOPIC = "payments.transfers.DLT";
+    private static final Duration PATIENCE = Duration.ofSeconds(60);
+    private static final String TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
+
+    @Autowired
+    private KafkaTemplate<String, String> kafka;
+
+    @Autowired
+    private ConsumerFactory<?, ?> consumerFactory;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private final UUID sender = UUID.randomUUID();
+
+    private UUID sendReserved(String traceparent) {
+        UUID transfer = UUID.randomUUID();
+        String event = """
+                {"id":"%s","source":"transfer-orchestrator","type":"FundsReserved.v1","time":"2026-03-01T10:15:30Z",\
+                "subject":"%s","traceparent":null,"data":{"eventType":"FundsReserved","transferId":"%s",\
+                "senderId":"%s","recipientId":"%s","amount":"20.00","currency":"EUR"}}""".formatted(UUID.randomUUID(), transfer, transfer, sender, UUID.randomUUID());
+        ProducerRecord<String, String> record = new ProducerRecord<>(TRANSFERS_TOPIC, sender.toString(), event);
+        if (traceparent != null) {
+            record.headers().add("traceparent", traceparent.getBytes(StandardCharsets.UTF_8));
+        }
+        kafka.send(record).join();
+        return transfer;
+    }
+
+    /** The trace stored with the one result row of the transfer, once the transfer is screened. */
+    private String storedTraceparentOf(UUID transfer) {
+        await().atMost(PATIENCE)
+                .untilAsserted(() -> assertThat(jdbc.queryForObject(
+                                "select count(*) from outbox where aggregate_id = ?", Integer.class, transfer))
+                        .isEqualTo(1));
+        return jdbc.queryForObject(
+                "select headers ->> 'traceparent' from outbox where aggregate_id = ?", String.class, transfer);
+    }
+
+    /** Held over a window after the first result: a redelivery comes after the first processing. */
+    private void assertScreenedOnceAndNotDeadLettered(UUID transfer) {
+        await().during(Duration.ofSeconds(3)).atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            assertThat(jdbc.queryForObject(
+                            "select count(*) from outbox where aggregate_id = ?", Integer.class, transfer))
+                    .isEqualTo(1);
+            assertThat(deadLetteredKeys()).doesNotContain(sender.toString());
+        });
+    }
+
+    private List<String> deadLetteredKeys() {
+        Map<String, Object> props = new HashMap<>(consumerFactory.getConfigurationProperties());
+        props.put(ConsumerConfig.GROUP_ID_CONFIG, "test-" + UUID.randomUUID());
+        List<String> keys = new ArrayList<>();
+        try (KafkaConsumer<String, String> consumer =
+                new KafkaConsumer<>(props, new StringDeserializer(), new StringDeserializer())) {
+            List<TopicPartition> partitions = consumer.partitionsFor(DEAD_LETTER_TOPIC).stream()
+                    .map(info -> new TopicPartition(DEAD_LETTER_TOPIC, info.partition()))
+                    .toList();
+            consumer.assign(partitions);
+            consumer.seekToBeginning(partitions);
+            Map<TopicPartition, Long> end = consumer.endOffsets(partitions);
+            while (partitions.stream().anyMatch(p -> consumer.position(p) < end.get(p))) {
+                for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(200))) {
+                    keys.add(record.key());
+                }
+            }
+        }
+        return keys;
+    }
+
+    @Test
+    @DisplayName("A transfer event is screened in the trace of its traceparent header")
+    void aTransferEventIsScreenedInTheTraceOfItsHeader() {
+        UUID transfer = sendReserved("00-" + TRACE_ID + "-00f067aa0ba902b7-01");
+
+        assertThat(storedTraceparentOf(transfer)).startsWith("00-" + TRACE_ID + "-");
+    }
+
+    @Test
+    @DisplayName("A transfer event without a traceparent header is screened once, in a new trace")
+    void aTransferEventWithoutAHeaderIsScreenedOnceInANewTrace() {
+        UUID transfer = sendReserved(null);
+
+        assertThat(storedTraceparentOf(transfer)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
+        assertScreenedOnceAndNotDeadLettered(transfer);
+    }
+
+    @Test
+    @DisplayName("A transfer event with a malformed traceparent header is screened once, in a new trace")
+    void aTransferEventWithAMalformedHeaderIsScreenedOnceInANewTrace() {
+        UUID transfer = sendReserved("not-a-traceparent");
+
+        assertThat(storedTraceparentOf(transfer)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
+        assertScreenedOnceAndNotDeadLettered(transfer);
+    }
+}

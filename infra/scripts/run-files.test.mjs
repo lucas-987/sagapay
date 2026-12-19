@@ -89,6 +89,21 @@ describe('prepareRunFiles', () => {
     );
   });
 
+  it('gives the Grafana admin account a password of its own when the stack runs the observability profile', () => {
+    const { runDirectory } = prepare({ observability: true });
+
+    assert.equal(
+      readFileSync(join(runDirectory, 'compose.env'), 'utf8').split('\n').at(-2),
+      'GRAFANA_ADMIN_PASSWORD=password-9',
+    );
+  });
+
+  it('gives no Grafana password to a stack without the observability profile', () => {
+    const { runDirectory } = prepare();
+
+    assert.doesNotMatch(readFileSync(join(runDirectory, 'compose.env'), 'utf8'), /GRAFANA/);
+  });
+
   it('lets only the owner enter the run directory and read the files that hold secrets', () => {
     const runDirectory = join(mkdtempSync(join(tmpdir(), 'run-')), 'new', 'run');
     prepareRunFiles({

@@ -35,7 +35,7 @@ const isInside = (directory, parent) => {
 // Each submission can come from one sender at most, so one identity holds enough for all of them.
 const computeOpeningBalance = (profile) => (getSubmissionCount(profile) * Math.max(...AMOUNTS.map(Number))).toFixed(2);
 
-export const prepareRunFiles = ({ profileName, seed, runDirectory, repositoryRoot, baseRealm, ports, createPassword }) => {
+export const prepareRunFiles = ({ profileName, seed, runDirectory, repositoryRoot, baseRealm, ports, createPassword, observability = false }) => {
   const profile = PROFILES[profileName];
   if (profile === undefined) {
     throw new RangeError(`unknown profile ${profileName}: use ${Object.keys(PROFILES).join(' or ')}`);
@@ -63,6 +63,7 @@ export const prepareRunFiles = ({ profileName, seed, runDirectory, repositoryRoo
     `ORCHESTRATOR_CLIENT_ID=${ORCHESTRATOR_CLIENT_ID}`,
     `ORCHESTRATOR_CLIENT_SECRET=${createPassword()}`,
     `SAGAPAY_FRAUD_VERIFICATION_CODE=${createPassword()}`,
+    ...(observability ? [`GRAFANA_ADMIN_PASSWORD=${createPassword()}`] : []),
   ];
   const settings = {
     profile: profileName,

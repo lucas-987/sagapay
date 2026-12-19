@@ -9,13 +9,14 @@ const FILES = {
   composeEnvironment: '/run/compose.env',
 };
 
-const project = (answer = { status: 0, stdout: '' }) => {
+const project = (answer = { status: 0, stdout: '' }, observability = undefined) => {
   const calls = [];
   const compose = createComposeProject({
     project: 'sagapay-load-x',
     infraDirectory: '/repo/infra',
     files: FILES,
     ports: { gateway: 18080, keycloak: 18180 },
+    observability,
     run: (command, args, environment, timeoutMs) => {
       calls.push({ command, args, environment, timeoutMs });
       return answer;
@@ -77,6 +78,35 @@ describe('createComposeProject', () => {
     const { compose } = project({ status: 3, stdout: '', stderr: 'no daemon' });
 
     assert.throws(() => compose.up(), { message: 'docker compose up failed with status 3: no daemon' });
+  });
+});
+
+describe('createComposeProject with the observability profile', () => {
+  const OBSERVABILITY = { prometheusPort: 19090, grafanaPort: 13000 };
+
+  it('selects the profile in every call, so that what it starts is also killed and removed', () => {
+    const { compose, calls } = project({ status: 0, stdout: '' }, OBSERVABILITY);
+
+    compose.up();
+    compose.kill('ledger-accounts-service');
+    compose.down();
+
+    assert.deepEqual(
+      calls.map(({ args }) => args),
+      [
+        [...BASE, '--profile', 'observability', 'up', '--build', '--detach', '--wait'],
+        [...BASE, '--profile', 'observability', 'kill', 'ledger-accounts-service'],
+        [...BASE, '--profile', 'observability', 'down', '--volumes', '--remove-orphans'],
+      ],
+    );
+  });
+
+  it('publishes Prometheus and Grafana on the host ports it is given', () => {
+    const { compose, calls } = project({ status: 0, stdout: '' }, OBSERVABILITY);
+
+    compose.up();
+
+    assert.deepEqual(calls[0].environment, { ...ENVIRONMENT, PROMETHEUS_HOST_PORT: '19090', GRAFANA_HOST_PORT: '13000' });
   });
 });
 

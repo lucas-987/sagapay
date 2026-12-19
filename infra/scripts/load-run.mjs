@@ -86,9 +86,11 @@ const getActiveFraudSettings = (config) =>
 
 export const getDefaultRunDirectory = () => join(tmpdir(), 'sagapay-load', new Date().toISOString().replace(/[^0-9TZ]/g, ''));
 
-// The files of a run and the Compose project that will start its stack; nothing is started yet.
-export const prepareLoadStack = async ({ profileName, seed, runDirectory }) => {
-  const ports = { gateway: await findFreePort(), keycloak: await findFreePort() };
+// The files of a run and the Compose project that will start its stack; nothing is started yet. With
+// observability, Prometheus and Grafana are published on free loopback ports like the gateway.
+export const prepareLoadStack = async ({ profileName, seed, runDirectory, observability = false, findPort = findFreePort, run: runDocker = runCommand }) => {
+  const ports = { gateway: await findPort(), keycloak: await findPort() };
+  const observabilityPorts = observability ? { prometheusPort: await findPort(), grafanaPort: await findPort() } : undefined;
   const run = prepareRunFiles({
     profileName,
     seed,
@@ -97,15 +99,18 @@ export const prepareLoadStack = async ({ profileName, seed, runDirectory }) => {
     baseRealm: JSON.parse(readFileSync(join(INFRA_DIRECTORY, 'realm/sagapay-realm.base.json'), 'utf8')),
     ports,
     createPassword,
+    observability,
   });
   const compose = createComposeProject({
     project: run.project,
     infraDirectory: INFRA_DIRECTORY,
     files: run.files,
     ports,
-    run: runCommand,
+    observability: observabilityPorts,
+    run: runDocker,
   });
-  return { run: { ...run, runDirectory: resolve(runDirectory) }, compose };
+  const grafanaUrl = observability ? `http://127.0.0.1:${observabilityPorts.grafanaPort}` : undefined;
+  return { run: { ...run, runDirectory: resolve(runDirectory) }, compose, grafanaUrl };
 };
 
 export const reportActiveSettings = ({ settings, compose }) => {

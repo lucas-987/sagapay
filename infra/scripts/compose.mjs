@@ -63,13 +63,18 @@ const parseContainers = (text) => {
   return trimmed.startsWith('[') ? JSON.parse(trimmed) : trimmed.split('\n').map((line) => JSON.parse(line));
 };
 
-export const createComposeProject = ({ project, infraDirectory, files, ports, run }) => {
+const OBSERVABILITY_PROFILE = 'observability';
+
+// With the observability profile, every call selects it: a call without it would leave out the
+// services of the profile, and `down` would not remove them.
+export const createComposeProject = ({ project, infraDirectory, files, ports, observability, run }) => {
   const base = [
     'compose',
     '-p', project,
     '--env-file', files.composeEnvironment,
     '-f', join(infraDirectory, 'docker-compose.yml'),
     '-f', join(infraDirectory, 'docker-compose.load.yml'),
+    ...(observability === undefined ? [] : ['--profile', OBSERVABILITY_PROFILE]),
   ];
   const environment = {
     SAGAPAY_SEED_MANIFEST: files.manifest,
@@ -77,6 +82,9 @@ export const createComposeProject = ({ project, infraDirectory, files, ports, ru
     KEYCLOAK_ENV_FILE: files.keycloakEnvironment,
     LOAD_GATEWAY_PORT: String(ports.gateway),
     LOAD_KEYCLOAK_PORT: String(ports.keycloak),
+    ...(observability === undefined
+      ? {}
+      : { PROMETHEUS_HOST_PORT: String(observability.prometheusPort), GRAFANA_HOST_PORT: String(observability.grafanaPort) }),
   };
 
   const composeWithin = (timeoutSeconds, ...args) => {

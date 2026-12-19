@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { buildK6Command, runLoad, runWorkload } from './load-run.mjs';
+import { buildK6Command, prepareLoadStack, runLoad, runWorkload } from './load-run.mjs';
 
 const harness = ({ failAt } = {}) => {
   const directory = mkdtempSync(join(tmpdir(), 'load-'));
@@ -135,5 +135,46 @@ describe('runWorkload', () => {
     assert.throws(() => runWorkload(k6Command, run), {
       message: 'k6 did not finish: docker run --rm grafana/k6:1.0.0; stderr: spawnSync docker ENOENT',
     });
+  });
+});
+
+describe('prepareLoadStack', () => {
+  const prepare = async (options) => {
+    const ports = [4001, 4002, 4003, 4004];
+    const calls = [];
+    const run = (command, args, environment) => {
+      calls.push({ args, environment });
+      return { status: 0, stdout: '{}', stderr: '', timedOut: false };
+    };
+    const prepared = await prepareLoadStack({
+      profileName: 'functional',
+      seed: 1,
+      runDirectory: mkdtempSync(join(tmpdir(), 'prepare-')),
+      findPort: async () => ports.shift(),
+      run,
+      ...options,
+    });
+    prepared.compose.readConfig();
+    return { prepared, call: calls[0] };
+  };
+
+  it('publishes Prometheus and Grafana on the ports found after the gateway and Keycloak, and gives the address of Grafana', async () => {
+    const { prepared, call } = await prepare({ observability: true });
+
+    assert.equal(prepared.grafanaUrl, 'http://127.0.0.1:4004');
+    assert.equal(call.environment.LOAD_GATEWAY_PORT, '4001');
+    assert.equal(call.environment.LOAD_KEYCLOAK_PORT, '4002');
+    assert.equal(call.environment.PROMETHEUS_HOST_PORT, '4003');
+    assert.equal(call.environment.GRAFANA_HOST_PORT, '4004');
+    assert.equal(call.args.join(' ').includes('--profile observability'), true);
+  });
+
+  it('publishes no observability port and gives no address of Grafana without observability', async () => {
+    const { prepared, call } = await prepare({ observability: false });
+
+    assert.equal(prepared.grafanaUrl, undefined);
+    assert.equal('PROMETHEUS_HOST_PORT' in call.environment, false);
+    assert.equal('GRAFANA_HOST_PORT' in call.environment, false);
+    assert.equal(call.args.includes('--profile'), false);
   });
 });

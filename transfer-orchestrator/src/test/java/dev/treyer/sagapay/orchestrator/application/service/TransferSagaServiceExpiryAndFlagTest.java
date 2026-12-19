@@ -14,6 +14,7 @@ import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferResumptionTracingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.application.service.TransferSagaTransitionWriter.FlagOutcome;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
@@ -28,6 +29,7 @@ import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -55,6 +57,7 @@ class TransferSagaServiceExpiryAndFlagTest {
     private final LedgerFundsPort ledgerFunds = mock(LedgerFundsPort.class);
     private final TransferSagaTransitionWriter writer = mock(TransferSagaTransitionWriter.class);
     private final TransferMetricsPort transferMetrics = mock(TransferMetricsPort.class);
+    private final RecordingResumptionTracing resumptionTracing = new RecordingResumptionTracing();
     private final TransferSagaService service = new TransferSagaService(
             mock(TransferInitiationPort.class),
             transferLookup,
@@ -64,6 +67,7 @@ class TransferSagaServiceExpiryAndFlagTest {
             ledgerFunds,
             writer,
             transferMetrics,
+            resumptionTracing,
             Clock.systemUTC(),
             new TransferSagaSettings(5000, 10000, 120000, 5000, 100, RESUMPTION_BATCH_SIZE),
             "code");
@@ -71,6 +75,25 @@ class TransferSagaServiceExpiryAndFlagTest {
     // Attached to the service's logger: without a Spring context the JSON format is not
     // configured, and which test starts one first is not something a unit test may rely on.
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
+    /** What the service did with the trace of each transfer it retried, in order. */
+    private static final class RecordingResumptionTracing implements TransferResumptionTracingPort {
+
+        private final List<String> events = new ArrayList<>();
+
+        @Override
+        public void resumeInOwnTrace(UUID transferId, Runnable resumption) {
+            events.add("opened " + transferId);
+            try {
+                resumption.run();
+            } catch (RuntimeException e) {
+                events.add("failed " + transferId + " by " + e.getClass().getSimpleName());
+                throw e;
+            } finally {
+                events.add("closed " + transferId);
+            }
+        }
+    }
+
     private final Logger serviceLogger = (Logger) LoggerFactory.getLogger(TransferSagaService.class);
 
     @BeforeEach
@@ -116,6 +139,13 @@ class TransferSagaServiceExpiryAndFlagTest {
         assertThat(service.resumeStuckTransfers()).isEqualTo(1);
 
         verify(writer).tryApplyPosted(eq(healthy), any());
+        assertThat(resumptionTracing.events)
+                .containsExactly(
+                        "opened " + broken,
+                        "failed " + broken + " by IllegalStateException",
+                        "closed " + broken,
+                        "opened " + healthy,
+                        "closed " + healthy);
     }
 
     @Test
@@ -132,6 +162,13 @@ class TransferSagaServiceExpiryAndFlagTest {
         assertThat(service.resumeStuckTransfers()).isEqualTo(1);
 
         verify(transferBacklog, never()).listFailedTransfersWithPendingRelease(any(), anyInt());
+        assertThat(resumptionTracing.events)
+                .containsExactly(
+                        "opened " + first,
+                        "closed " + first,
+                        "opened " + second,
+                        "failed " + second + " by LedgerUnavailableException",
+                        "closed " + second);
     }
 
     @Test

@@ -9,6 +9,7 @@ import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferResumptionTracingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -37,6 +38,7 @@ class TransferSagaServiceBoundsTest {
             mock(LedgerFundsPort.class),
             mock(TransferSagaTransitionWriter.class),
             mock(TransferMetricsPort.class),
+            mock(TransferResumptionTracingPort.class),
             Clock.systemUTC(),
             new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100),
             "code");

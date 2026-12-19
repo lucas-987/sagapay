@@ -21,6 +21,7 @@ import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferResumptionTracingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
@@ -85,6 +86,7 @@ public class TransferSagaService
     private final LedgerFundsPort ledgerFunds;
     private final TransferSagaTransitionWriter transitionWriter;
     private final TransferMetricsPort transferMetrics;
+    private final TransferResumptionTracingPort transferResumptionTracing;
     private final Clock clock;
     private final long resumptionGracePeriodMs;
     private final int overdueBatchSize;
@@ -100,6 +102,7 @@ public class TransferSagaService
             LedgerFundsPort ledgerFunds,
             TransferSagaTransitionWriter transitionWriter,
             TransferMetricsPort transferMetrics,
+            TransferResumptionTracingPort transferResumptionTracing,
             Clock clock,
             TransferSagaSettings settings,
             @Value("${sagapay.fraud.verification-code}") String verificationCode) {
@@ -114,6 +117,7 @@ public class TransferSagaService
         this.ledgerFunds = ledgerFunds;
         this.transitionWriter = transitionWriter;
         this.transferMetrics = transferMetrics;
+        this.transferResumptionTracing = transferResumptionTracing;
         this.clock = clock;
         this.resumptionGracePeriodMs = settings.resumptionGracePeriodMs();
         this.overdueBatchSize = settings.overdueBatchSize();
@@ -323,14 +327,8 @@ public class TransferSagaService
         try {
             for (Resumption resumption : resumptions) {
                 for (Transfer transfer : resumption.stuck().get()) {
-                    try {
-                        resumption.resume().accept(transfer);
+                    if (tryResumeLoggingFailure(transfer, resumption.resume())) {
                         resumed++;
-                    } catch (LedgerUnavailableException e) {
-                        throw e;
-                    } catch (RuntimeException e) {
-                        // One bad transfer must not keep the others stuck.
-                        log.error("stuck transfer could not be resumed", kv("transfer.id", transfer.getId()), e);
                     }
                 }
             }
@@ -339,6 +337,31 @@ public class TransferSagaService
             log.warn("ledger unavailable, resumption run stopped early", kv("transfer.resumed.count", resumed), e);
         }
         return resumed;
+    }
+
+    /**
+     * Whether the retry succeeded. The failure is logged inside the trace, where the operator coming
+     * from the transfer's logs finds it; one bad transfer must not keep the others stuck, so only an
+     * unavailable ledger leaves this method.
+     */
+    private boolean tryResumeLoggingFailure(Transfer transfer, Consumer<Transfer> resume) {
+        try {
+            transferResumptionTracing.resumeInOwnTrace(transfer.getId(), () -> {
+                try {
+                    resume.accept(transfer);
+                } catch (LedgerUnavailableException e) {
+                    throw e;
+                } catch (RuntimeException e) {
+                    log.error("stuck transfer could not be resumed", kv("transfer.id", transfer.getId()), e);
+                    throw e;
+                }
+            });
+            return true;
+        } catch (LedgerUnavailableException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     @Override

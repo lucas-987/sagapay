@@ -10,11 +10,11 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /** Keeps every span as it ends, so a test reads it without waiting for an exporter. */
-final class RecordingSpanProcessor implements SpanProcessor {
+public final class RecordingSpanProcessor implements SpanProcessor {
 
     private final List<SpanData> ended = new CopyOnWriteArrayList<>();
 
-    List<SpanData> endedSpans() {
+    public List<SpanData> endedSpans() {
         return List.copyOf(ended);
     }
 

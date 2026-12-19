@@ -7,6 +7,7 @@ import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferResumptionTracingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
@@ -56,6 +57,7 @@ class TransferSagaServiceConfirmTest {
             ledgerFunds,
             writer,
             mock(TransferMetricsPort.class),
+            mock(TransferResumptionTracingPort.class),
             Clock.systemUTC(),
             SETTINGS,
             CODE);
@@ -231,6 +233,7 @@ class TransferSagaServiceConfirmTest {
                         ledgerFunds,
                         writer,
                         mock(TransferMetricsPort.class),
+                        mock(TransferResumptionTracingPort.class),
                         Clock.systemUTC(),
                         SETTINGS,
                         blank))

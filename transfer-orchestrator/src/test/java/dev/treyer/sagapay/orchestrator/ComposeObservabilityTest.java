@@ -467,12 +467,14 @@ class ComposeObservabilityTest {
     }
 
     @Test
-    void theSagaViewShowsShortenedWindowsAndTheOrchestratorRequestsByStatusAndAverageDuration() throws IOException {
+    void theSagaViewShowsShortenedWindowsTheOrchestratorRequestsAndTheTransfersWaitingAndSettled() throws IOException {
         assertThat(expressionsOf("saga"))
                 .containsExactly(
                         "increase(confirmation_window_shortened_total[15m])",
                         "sum by (status) (rate(http_server_requests_seconds_count{application=\"transfer-orchestrator\"}[1m]))",
-                        "sum(rate(http_server_requests_seconds_sum{application=\"transfer-orchestrator\"}[1m])) / sum(rate(http_server_requests_seconds_count{application=\"transfer-orchestrator\"}[1m]))");
+                        "sum(rate(http_server_requests_seconds_sum{application=\"transfer-orchestrator\"}[1m])) / sum(rate(http_server_requests_seconds_count{application=\"transfer-orchestrator\"}[1m]))",
+                        "max by (status) (transfer_unsettled{application=\"transfer-orchestrator\"})",
+                        "sum by (outcome) (rate(transfer_settled_total{application=\"transfer-orchestrator\"}[1m]))");
     }
 
     @Test

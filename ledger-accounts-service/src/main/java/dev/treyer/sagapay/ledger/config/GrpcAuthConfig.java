@@ -40,7 +40,8 @@ class GrpcAuthConfig {
                 new AuthorizationDecision(authentication.get() instanceof JwtAuthenticationToken token
                         && token.getToken().getAudience() != null
                         && token.getToken().getAudience().contains(properties.audience()));
-        return grpc.authorizeRequests(
+        return grpc.authenticationExtractor(new EmptyBearerTokenExtractor())
+                .authorizeRequests(
                         requests -> requests.allRequests().access(AuthorizationManagers.allOf(scope, audience)))
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(withDefaults()))
                 .build();

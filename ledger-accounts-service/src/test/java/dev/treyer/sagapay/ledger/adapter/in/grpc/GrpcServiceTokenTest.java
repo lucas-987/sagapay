@@ -165,25 +165,26 @@ class GrpcServiceTokenTest {
                 .isEqualByComparingTo("0");
     }
 
-    /**
-     * Spring gRPC builds a token object from the header and refuses an empty value with an
-     * {@code IllegalArgumentException}, which no handler of the ledger maps: the status
-     * is not the one of an authentication failure, so only the refusal is asserted.
-     */
-    @ParameterizedTest(name = "a bearer scheme with {0} is refused and nothing is written")
+    @ParameterizedTest(name = "a bearer scheme with {0} is refused as unauthenticated and nothing is written")
     @MethodSource("emptyBearerTokens")
-    void anEmptyBearerTokenIsRefusedBeforeTheRpc(String ignoredName, String authorization) {
+    void anEmptyBearerTokenIsRefusedAsUnauthenticatedBeforeTheRpc(String ignoredName, String authorization) {
         UUID accountId = newAccount();
         String transferId = UUID.randomUUID().toString();
 
         assertThatThrownBy(() -> reserve(transferId, accountId, authorization))
-                .isInstanceOf(StatusRuntimeException.class);
+                .isInstanceOfSatisfying(StatusRuntimeException.class, e -> {
+                    assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.UNAUTHENTICATED);
+                    assertThat(e.getStatus().getDescription()).isEqualTo("Authentication failed");
+                });
 
         assertThat(reservations.findByTransferId(transferId)).isEmpty();
     }
 
     static Stream<Arguments> emptyBearerTokens() {
-        return Stream.of(Arguments.of("no token", "Bearer "), Arguments.of("a blank token", "Bearer    "));
+        return Stream.of(
+                Arguments.of("no token", "Bearer "),
+                Arguments.of("a blank token", "Bearer    "),
+                Arguments.of("no token, the scheme in lower case", "bearer "));
     }
 
     static Stream<Arguments> acceptedCalls() {

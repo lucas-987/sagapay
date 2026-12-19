@@ -10,12 +10,15 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -28,6 +31,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -41,6 +45,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * data. The key set comes from a local server, so that what is checked is the decoder Spring
  * Boot builds from the settings, not a mock of it.
  */
+@ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestcontainersConfiguration.class)
 @TestPropertySource(properties = "spring.grpc.server.port=0")
@@ -198,6 +203,65 @@ class RestTokenAuthenticationTest {
         assertThat(response.headers().firstValue("WWW-Authenticate"))
                 .hasValueSatisfying(challenge -> assertThat(challenge).matches(challengePattern(errorDescription)));
         assertHasNoBody(response);
+    }
+
+    /** A call without a token, whatever its method and path, inside the API or not. */
+    static Stream<Arguments> callsWithoutToken() {
+        return Stream.of(
+                Arguments.of("GET", "/v1/accounts:lookup?handle=secret-handle", "/v1/accounts:lookup"),
+                Arguments.of("POST", "/v1/accounts?handle=secret-handle", "/v1/accounts"),
+                Arguments.of("GET", "/unknown?handle=secret-handle", "/unknown"));
+    }
+
+    @ParameterizedTest(name = "{0} {2} without a token is logged once")
+    @MethodSource("callsWithoutToken")
+    void aCallWithoutATokenIsLoggedOnceWithItsMethodAndPathAndNoErrorType(
+            String method, String pathAndQuery, String path, CapturedOutput output) throws Exception {
+        HttpResponse<String> response = call(method, pathAndQuery, null);
+
+        assertThat(response.statusCode()).isEqualTo(401);
+        Map<?, ?> refusal = theOnlyRefusalLogged(output);
+        assertThat(refusal.get("level")).isEqualTo("WARN");
+        assertThat(refusal.get("http.request.method")).isEqualTo(method);
+        // The query is left out of the path: it can carry what the caller typed.
+        assertThat(refusal.get("url.path")).isEqualTo(path);
+        assertThat(refusal.containsKey("error.type")).isFalse();
+    }
+
+    /** A token the realm refuses, each kind built on its own. */
+    static Stream<Arguments> refusedTokens() {
+        String account = UUID.randomUUID().toString();
+        return Stream.of(
+                Arguments.of(
+                        "an expired token",
+                        TestTokens.token().subject(account).expired().build()),
+                Arguments.of(
+                        "a forged token",
+                        TestTokens.token().subject(account).signedByAnotherKey().build()));
+    }
+
+    @ParameterizedTest(name = "{0} is logged once, with its bearer error and never itself")
+    @MethodSource("refusedTokens")
+    void aRefusedTokenIsLoggedOnceWithItsBearerErrorButNeverTheToken(String kind, String token, CapturedOutput output)
+            throws Exception {
+        HttpResponse<String> response = get("/v1/accounts:lookup?handle=secret-handle", token);
+
+        assertThat(response.statusCode()).isEqualTo(401);
+        Map<?, ?> refusal = theOnlyRefusalLogged(output);
+        assertThat(refusal.get("level")).isEqualTo("WARN");
+        assertThat(refusal.get("http.request.method")).isEqualTo("GET");
+        assertThat(refusal.get("url.path")).isEqualTo("/v1/accounts:lookup");
+        assertThat(refusal.get("error.type")).isEqualTo("invalid_token");
+        assertThat(output.getOut()).doesNotContain(token);
+    }
+
+    private static Map<?, ?> theOnlyRefusalLogged(CapturedOutput output) {
+        List<Map<?, ?>> refusals = Arrays.stream(output.getOut().split("\n"))
+                .filter(line -> line.contains("request refused, no valid bearer token"))
+                .<Map<?, ?>>map(line -> JsonMapper.builder().build().readValue(line, Map.class))
+                .toList();
+        assertThat(refusals).hasSize(1);
+        return refusals.get(0);
     }
 
     /** The challenge Spring's bearer entry point writes: with the error of the token when there is one. */

@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.ledger.config;
 
+import dev.treyer.sagapay.ledger.adapter.in.rest.LoggingAuthenticationEntryPoint;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -24,8 +25,8 @@ class ResourceServerSecurityConfig {
                         .authenticated()
                         .anyRequest()
                         .denyAll())
-                .oauth2ResourceServer(
-                        oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(new AccountSubjectJwtConverter())))
+                .oauth2ResourceServer(oauth2 -> oauth2.authenticationEntryPoint(new LoggingAuthenticationEntryPoint())
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(new AccountSubjectJwtConverter())))
                 .build();
     }
 }

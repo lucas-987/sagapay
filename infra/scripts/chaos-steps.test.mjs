@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 import { createChaosSteps } from './chaos-steps.mjs';
 
 const harness = ({ workloadResult = { status: 0, stdout: '', stderr: '', timedOut: false }, execOutput = '7' } = {}) => {
+  const requested = [];
   const runDirectory = mkdtempSync(join(tmpdir(), 'chaos-steps-'));
   const calls = [];
   const times = [new Date('2026-01-01T10:00:00.000Z'), new Date('2026-01-01T10:00:07.000Z')];
@@ -22,7 +23,11 @@ const harness = ({ workloadResult = { status: 0, stdout: '', stderr: '', timedOu
   };
   const run = { runDirectory, files: { snapshot: join(runDirectory, 'snapshot.json') }, settings: { profile: 'functional' } };
   const steps = createChaosSteps({
-    prepareStack: async () => ({ run, compose }),
+    prepareStack: async () => ({ run, compose, grafanaUrl: 'http://127.0.0.1:3000' }),
+    fetchJson: async (url) => {
+      requested.push(new URL(url));
+      return { ok: true, json: async () => ({ answered: true, traces: [], data: { result: [] } }) };
+    },
     getWorkloadCommand: (directory) => ({ command: 'docker', args: ['run', directory] }),
     startCommand: async (command, args, environment, options) => {
       calls.push(['startCommand', command, args, environment, options]);
@@ -32,10 +37,49 @@ const harness = ({ workloadResult = { status: 0, stdout: '', stderr: '', timedOu
     describeMachine: () => ({ cpuCount: 2 }),
     reportSettings: (arguments_) => calls.push(['reportSettings', arguments_.settings, arguments_.compose === compose]),
   });
-  return { steps, run, runDirectory, calls };
+  return { steps, run, runDirectory, calls, requested };
 };
 
 const signal = new AbortController().signal;
+
+describe('createChaosSteps, the telemetry', () => {
+  const SNAPSHOT = { takenAt: '2026-01-01T09:59:00.000Z' };
+
+  it('reads the logs of the submission trace and the logs of the transfer through Grafana, from the opening of the run to now', async () => {
+    const { steps, requested } = harness();
+    await steps.prepare();
+
+    const logs = await steps.readFollowedTransferLogs(SNAPSHOT, { transferId: 'transfer-1', submission: { traceId: 'trace-1' } });
+
+    assert.deepEqual(Object.keys(logs), ['traceLogs', 'transferLogs']);
+    assert.equal(requested.length, 2);
+    assert.ok(requested.every((url) => url.origin + url.pathname === 'http://127.0.0.1:3000/api/datasources/proxy/uid/loki/loki/api/v1/query_range'));
+    assert.deepEqual(
+      requested.map((url) => ['query', 'start', 'end'].map((name) => url.searchParams.get(name))),
+      [
+        ['{service_name=~".+"} | trace_id="trace-1"', '1767261540000000000', '1767261600000000000'],
+        ['{service_name=~".+"} | transfer_id="transfer-1"', '1767261540000000000', '1767261600000000000'],
+      ],
+    );
+  });
+
+  it('reads the telemetry of an outage through Grafana, from the opening of the run', async () => {
+    const { steps, requested } = harness();
+    await steps.prepare();
+    const outage = {
+      killedAt: '2026-01-01T10:00:10.000Z',
+      restartedAt: '2026-01-01T10:00:30.000Z',
+      readyAt: '2026-01-01T10:00:40.000Z',
+      affected: { count: 1, transfers: [{ id: 'transfer-1', status: 'POSTED' }] },
+    };
+
+    const telemetry = await steps.readOutageTelemetry(SNAPSHOT, outage);
+
+    assert.deepEqual(Object.keys(telemetry), ['up', 'balance', 'unsettled', 'settled', 'transfers']);
+    assert.ok(requested.every((url) => url.origin === 'http://127.0.0.1:3000' && url.pathname.startsWith('/api/datasources/proxy/uid/')));
+    assert.equal(requested.find((url) => url.searchParams.get('query')?.includes('transfer initiated')).searchParams.get('start'), '1767261540000000000');
+  });
+});
 
 describe('createChaosSteps', () => {
   it('prepares the stack once and hands its run over', async () => {

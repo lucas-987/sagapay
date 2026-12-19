@@ -2,14 +2,18 @@ import os from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatAccountingReport } from './accounting-run.mjs';
+import { describeFollowedTransfer, diagnoseOutage, followTransfer } from './chaos-diagnosis.mjs';
 import { computePerformance, describeMachine } from './chaos-evidence.mjs';
 import { parseChaosSettings } from './chaos-settings.mjs';
 import { createChaosSteps } from './chaos-steps.mjs';
 import { startCommand } from './compose.mjs';
 import { K6_IMAGE, getDefaultRunDirectory, getWorkloadCommand, prepareLoadStack, reportActiveSettings } from './load-run.mjs';
+import { MILLISECONDS_PER_SECOND } from './time-units.mjs';
 
 const POLL_INTERVAL_MS = 500;
-const MILLISECONDS_PER_SECOND = 1000;
+// Grafana shows what happened a scrape, or a batch of spans and logs, after it happened.
+const TELEMETRY_SETTLING_SECONDS = 60;
+const TELEMETRY_POLL_INTERVAL_MS = 5000;
 
 const toDeadline = (now, seconds) => now().getTime() + seconds * MILLISECONDS_PER_SECOND;
 
@@ -18,6 +22,11 @@ const describeTransfers = ({ count, transfers }) =>
     .join('');
 
 const formatChecks = (results) => results.map(({ name, violations }) => ({ name, passed: violations.length === 0, violations }));
+
+const formatDiagnosisReport = (broken) =>
+  broken
+    .map(({ name, violations }) => [`FAIL ${name}: ${violations.length} violation(s)`, ...violations.map((violation) => `  ${violation}`)].join('\n'))
+    .join('\n');
 
 const getChaosSettings = ({ runDirectory, keep, ...settings }) => settings;
 
@@ -130,6 +139,33 @@ const recordFinalEvidence = async ({ steps, run, snapshot, now, outage, workload
   record('outage', outage);
 };
 
+const readDiagnosis = async ({ steps, snapshot, outage }) => {
+  const telemetry = await steps.readOutageTelemetry(snapshot, outage);
+  const followed = followTransfer(telemetry.transfers);
+  const logs = followed === null ? null : await steps.readFollowedTransferLogs(snapshot, followed);
+  return {
+    transfer: describeFollowedTransfer(followed),
+    checks: diagnoseOutage({ outage, telemetry, followed, logs }),
+  };
+};
+
+// A check that does not hold is read again until the telemetry has had time to reach Grafana.
+const proveDiagnosis = async ({ steps, snapshot, outage, now, wait, record }) => {
+  const deadline = toDeadline(now, TELEMETRY_SETTLING_SECONDS);
+  for (;;) {
+    const { transfer, checks } = await readDiagnosis({ steps, snapshot, outage });
+    const broken = checks.filter(({ violations }) => violations.length > 0);
+    if (broken.length === 0 || now().getTime() >= deadline) {
+      record('diagnosis', { transfer, checks: formatChecks(checks) });
+      if (broken.length > 0) {
+        throw new Error(`a diagnosis check does not hold\n${formatDiagnosisReport(broken)}`);
+      }
+      return;
+    }
+    await wait(TELEMETRY_POLL_INTERVAL_MS);
+  }
+};
+
 const proveRecovery = async ({ steps, run, settings, now, wait, record }) => {
   await startStack({ steps, settings });
   await steps.reportSettings(run);
@@ -161,6 +197,7 @@ const proveRecovery = async ({ steps, run, settings, now, wait, record }) => {
   if (broken.length > 0) {
     throw new Error(`an accounting check does not hold\n${formatAccountingReport(broken)}`);
   }
+  await proveDiagnosis({ steps, snapshot, outage, now, wait, record });
 };
 
 // Every step is bounded by a setting; a failure names its cause and leaves the error to the caller. The
@@ -218,7 +255,7 @@ const main = async () => {
   const settings = parseChaosSettings(process.argv.slice(2));
   const runDirectory = resolve(settings.runDirectory ?? getDefaultRunDirectory());
   const steps = createChaosSteps({
-    prepareStack: () => prepareLoadStack({ profileName: settings.profile, seed: settings.seed, runDirectory }),
+    prepareStack: () => prepareLoadStack({ profileName: settings.profile, seed: settings.seed, runDirectory, observability: true }),
     getWorkloadCommand,
     startCommand,
     reportSettings: reportActiveSettings,

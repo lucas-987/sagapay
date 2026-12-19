@@ -33,6 +33,65 @@ const SUMMARY = {
 };
 const PASSING_CHECKS = ['balance-totals', 'posting-totals'].map((name) => ({ name, violations: [] }));
 const NONE = { count: 0, transfers: [] };
+
+// The telemetry of the harness's run, whose ledger is stopped at 10:00:00 and started again and ready at 10:00:10.
+const epoch = (second) => at(second).getTime() / 1000;
+const matrix = (values) => ({ data: { result: [{ values: values.map(([second, value]) => [epoch(second), String(value)]) }] } });
+const lokiLine = (service, second, message, labels) => ({
+  stream: { service_name: service, ...labels },
+  values: [[String(BigInt(at(second).getTime()) * 1_000_000n), message]],
+});
+const span = (service, name, kind, extra = {}) => ({
+  resource: { attributes: [{ key: 'service.name', value: { stringValue: service } }] },
+  scopeSpans: [{ spans: [{ name, kind, status: {}, attributes: [], ...extra }] }],
+});
+const FAILED_CALL = {
+  status: { code: 'STATUS_CODE_ERROR' },
+  attributes: [{ key: 'grpc.status_code', value: { stringValue: 'UNAVAILABLE' } }],
+};
+const SUBMISSION_TRACE = {
+  batches: [
+    span('api-gateway', 'http post', 'SPAN_KIND_SERVER'),
+    span('transfer-orchestrator', 'sagapay.ledger.v1.LedgerService/PostTransfer', 'SPAN_KIND_CLIENT', FAILED_CALL),
+  ],
+};
+const recoveryTrace = (method) => ({
+  batches: [span('transfer-orchestrator', `sagapay.ledger.v1.LedgerService/${method}`, 'SPAN_KIND_CLIENT')],
+});
+const DIAGNOSIS_NAMES = [
+  'the ledger outage is signalled with its start and its end',
+  "the trace of an affected transfer's submission shows the ledger call that failed",
+  'the logs of an affected transfer are found from its trace and by its transfer id',
+  'the recovery of the run is visible after the outage',
+];
+const TRANSFER = { transferId: 't-affected', submissionTraceId: 'trace-1', recoveryTraceId: 'trace-2', stage: 'posting' };
+const submissionLogs = [lokiLine('transfer-orchestrator', -5, 'ledger unavailable', { trace_id: 'trace-1', transfer_id: 't-affected' })];
+const affectedTransfer = (transferId, { submissionTraceId, recoveryTraceId, recoveryMethod }) => ({
+  transferId,
+  submission: { traceId: submissionTraceId, trace: SUBMISSION_TRACE },
+  recoveries: [{ traceId: recoveryTraceId, trace: recoveryTrace(recoveryMethod) }],
+});
+const AT_POSTING = affectedTransfer('t-affected', { submissionTraceId: 'trace-1', recoveryTraceId: 'trace-2', recoveryMethod: 'PostTransfer' });
+const PASSING_TELEMETRY = {
+  up: matrix([[0, 1], [5, 0], [10, 0], [15, 1]]),
+  balance: matrix([[-5, 5], [0, 5], [15, 5], [20, 5]]),
+  unsettled: matrix([[0, 0], [5, 2], [10, 2], [15, 0]]),
+  settled: matrix([[0, 5], [5, 5], [10, 5], [15, 8]]),
+  transfers: [AT_POSTING],
+};
+const PASSING_TRANSFER_LOGS = {
+  traceLogs: { data: { result: submissionLogs } },
+  transferLogs: {
+    data: {
+      result: [
+        lokiLine('transfer-orchestrator', -8, 'transfer initiated', { transfer_id: 't-affected' }),
+        lokiLine('ledger-accounts-service', -7, 'funds reserved', { transfer_id: 't-affected' }),
+        lokiLine('transfer-orchestrator', 30, 'transfer posted', { transfer_id: 't-affected' }),
+        lokiLine('ledger-accounts-service', 30, 'transfer posted', { transfer_id: 't-affected' }),
+      ],
+    },
+  },
+};
 const ONE_AFFECTED = { count: 1, transfers: [{ id: 't-affected', status: 'FAILED' }] };
 
 // The clock moves only when the run waits, so every time of the evidence is known in advance.
@@ -44,6 +103,8 @@ const harness = (overrides = {}) => {
   const received = [];
   const stoppedWorkload = { value: false };
   const waits = [];
+  const outageSeen = [];
+  const telemetryAnswers = [...(overrides.telemetryAnswers ?? [PASSING_TELEMETRY])];
   const unsettledAnswers = [...(overrides.unsettledAnswers ?? [NONE])];
   const completedAnswers = [...(overrides.completedAnswers ?? [10])];
   const note = (name) => events.push(name);
@@ -127,6 +188,21 @@ const harness = (overrides = {}) => {
       note('runChecks');
       return overrides.checks ?? PASSING_CHECKS;
     },
+    readOutageTelemetry: (snapshot, outage) => {
+      received.push(['readOutageTelemetry', snapshot]);
+      note('readOutageTelemetry');
+      outageSeen.push(structuredClone(outage));
+      const [first, ...later] = telemetryAnswers;
+      if (later.length > 0) {
+        telemetryAnswers.shift();
+      }
+      return first;
+    },
+    readFollowedTransferLogs: (snapshot, followed) => {
+      received.push(['readFollowedTransferLogs', snapshot]);
+      note(`readFollowedTransferLogs ${followed.transferId}`);
+      return PASSING_TRANSFER_LOGS;
+    },
     removeStack: async () => {
       note('stop');
       if (overrides.stopError !== undefined) {
@@ -145,7 +221,7 @@ const harness = (overrides = {}) => {
       },
       warn: (message) => events.push(`warn ${message}`),
     });
-  return { execute, events, recorded, waits, files, received, stoppedWorkload };
+  return { execute, events, recorded, waits, files, received, stoppedWorkload, outageSeen };
 };
 
 const settle = async (promise) => {
@@ -194,21 +270,28 @@ describe('runChaos', () => {
         consumerLag: null,
       },
       checks: PASSING_CHECKS.map(({ name }) => ({ name, passed: true, violations: [] })),
+      diagnosis: {
+        transfer: TRANSFER,
+        checks: DIAGNOSIS_NAMES.map((name) => ({ name, passed: true, violations: [] })),
+      },
       result: { passed: true, reason: null },
     });
     assert.deepEqual([...new Set(files)].sort(), [
-      'chaos-settings.json', 'checks.json', 'machine.json', 'outage.json', 'performance.json',
+      'chaos-settings.json', 'checks.json', 'diagnosis.json', 'machine.json', 'outage.json', 'performance.json',
       'result.json', 'snapshot.json', 'summary.json',
     ]);
     assert.deepEqual(
       received.map(([step]) => step).sort(),
-      ['countCompleted', 'countCompleted', 'countPostings', 'findAffected', 'findUnsettled', 'findUnsettled', 'readSummary', 'runChecks'],
+      [
+        'countCompleted', 'countCompleted', 'countPostings', 'findAffected', 'findUnsettled', 'findUnsettled',
+        'readFollowedTransferLogs', 'readOutageTelemetry', 'readSummary', 'runChecks',
+      ],
     );
-    assert.deepEqual(received.filter(([step]) => step !== 'readSummary').map(([, snapshot]) => snapshot === SNAPSHOT), Array(7).fill(true));
+    assert.deepEqual(received.filter(([step]) => step !== 'readSummary').map(([, snapshot]) => snapshot === SNAPSHOT), Array(9).fill(true));
     assert.deepEqual(received.find(([step]) => step === 'readSummary')[1], RUN);
   });
 
-  it('runs the steps in order: stack, snapshot, workload, outage, settling, affected transfer, checks, removal', async () => {
+  it('runs the steps in order: stack, snapshot, workload, outage, settling, affected transfer, checks, diagnosis, removal', async () => {
     const { execute, events } = harness({ unsettledAnswers: [{ count: 2, transfers: [] }, NONE] });
 
     await execute();
@@ -234,6 +317,9 @@ describe('runChaos', () => {
       'record outage',
       'runChecks',
       'record checks',
+      'readOutageTelemetry',
+      'readFollowedTransferLogs t-affected',
+      'record diagnosis',
       'stop',
       'record result',
     ]);
@@ -294,6 +380,15 @@ describe('runChaos', () => {
           '  {"accountId":"acc-1","opening":"10.0000","closing":"12.0000"}',
         kept: ['chaos-settings', 'machine', 'outage', 'performance', 'checks', 'result'],
       },
+      {
+        cause: 'a diagnosis check does not hold',
+        overrides: { telemetryAnswers: [{ ...PASSING_TELEMETRY, up: matrix([[0, 1], [5, 1], [10, 1], [15, 1]]) }] },
+        reason:
+          'a diagnosis check does not hold\n' +
+          'FAIL the ledger outage is signalled with its start and its end: 1 violation(s)\n' +
+          '  the up series of the ledger never shows 0 after it was stopped',
+        kept: ['chaos-settings', 'machine', 'outage', 'performance', 'checks', 'diagnosis', 'result'],
+      },
     ];
 
     for (const { cause, overrides, reason, kept } of failing) {
@@ -343,6 +438,62 @@ describe('runChaos', () => {
 
       assert.deepEqual(waits, [10000, 500, 500, 500, 500]);
       assert.equal(events.filter((event) => event === 'findUnsettled').length, 5);
+    });
+  });
+
+  describe('the diagnosis waits for the telemetry to reach Grafana', () => {
+    const BROKEN = { ...PASSING_TELEMETRY, up: matrix([[0, 1], [5, 1], [10, 1], [15, 1]]) };
+
+    it('reads the telemetry again, every 5 seconds, until every check holds', async () => {
+      const { execute, waits, events } = harness({ telemetryAnswers: [BROKEN, BROKEN, PASSING_TELEMETRY] });
+
+      assert.equal(await execute(), 0);
+      assert.deepEqual(waits.slice(-2), [5000, 5000]);
+      assert.equal(events.filter((event) => event === 'readOutageTelemetry').length, 3);
+    });
+
+    it('gives up 60 seconds after the first reading, reporting the last one', async () => {
+      const { execute, waits, events } = harness({ telemetryAnswers: [BROKEN] });
+
+      await settle(execute());
+
+      assert.deepEqual(waits.slice(-12), Array(12).fill(5000));
+      assert.equal(events.filter((event) => event === 'readOutageTelemetry').length, 13);
+    });
+
+    it('reads the telemetry of the outage the run recorded, with its affected transfers', async () => {
+      const { execute, outageSeen } = harness();
+
+      await execute();
+
+      assert.deepEqual(outageSeen[0].affected, ONE_AFFECTED);
+      assert.equal(outageSeen[0].readyAt, at(10).toISOString());
+    });
+
+    it('records the transfer followed, its two traces and the stage the outage caught it at', async () => {
+      const atReservation = affectedTransfer('t-reserved', { submissionTraceId: 'trace-3', recoveryTraceId: 'trace-4', recoveryMethod: 'ReserveFunds' });
+      const { execute, recorded } = harness({ telemetryAnswers: [{ ...PASSING_TELEMETRY, transfers: [AT_POSTING, atReservation] }] });
+
+      await settle(execute());
+
+      assert.deepEqual(recorded.diagnosis.transfer, { transferId: 't-reserved', submissionTraceId: 'trace-3', recoveryTraceId: 'trace-4', stage: 'reservation' });
+    });
+
+    it('records no transfer when none of the affected transfers shows a failed ledger call', async () => {
+      const { execute, recorded, events } = harness({ telemetryAnswers: [{ ...PASSING_TELEMETRY, transfers: [{ ...AT_POSTING, submission: null }] }] });
+
+      await settle(execute());
+
+      assert.equal(recorded.diagnosis.transfer, null);
+      assert.equal(events.some((event) => event.startsWith('readFollowedTransferLogs')), false);
+    });
+
+    it('proves nothing of the diagnosis when an accounting check fails first', async () => {
+      const { execute, events } = harness({ checks: [{ name: 'balance-totals', violations: [{ accountId: 'a' }] }] });
+
+      await settle(execute());
+
+      assert.equal(events.includes('readOutageTelemetry'), false);
     });
   });
 

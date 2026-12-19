@@ -3,21 +3,23 @@ import { join } from 'node:path';
 import { runAccountingChecks } from './accounting-run.mjs';
 import { countCompletedTransfers, countRunPostings, findAffectedTransfers, findUnsettledTransfers } from './chaos-facts.mjs';
 import { LEDGER_SERVICE, SUMMARY_FILE } from './chaos-names.mjs';
+import { readOutageTelemetry, readTraceLogs, readTransferLogs } from './chaos-telemetry.mjs';
 import { takeSnapshot } from './snapshot.mjs';
-
-const MILLISECONDS_PER_SECOND = 1000;
+import { MILLISECONDS_PER_SECOND } from './time-units.mjs';
 
 const formatWorkloadFailure = ({ command, args }, result) =>
   `k6 did not finish: ${command} ${args.join(' ')}; stderr: ${result.stderr}`;
 
-// The steps of a chaos run on a real stack. The Compose project exists once the stack is prepared, so
-// every step that needs it reads it from there.
-export const createChaosSteps = ({ prepareStack, getWorkloadCommand, startCommand, reportSettings, describeMachine, now }) => {
+// The steps of a chaos run on a real stack. The Compose project and the address of Grafana exist once the
+// stack is prepared, so every step that needs them reads them from there.
+export const createChaosSteps = ({ prepareStack, getWorkloadCommand, startCommand, reportSettings, describeMachine, now, fetchJson }) => {
   let compose;
+  let grafanaUrl;
   return {
     prepare: async () => {
       const prepared = await prepareStack();
       compose = prepared.compose;
+      grafanaUrl = prepared.grafanaUrl;
       return prepared.run;
     },
     recordEvidence: (run, name, data) => {
@@ -55,6 +57,15 @@ export const createChaosSteps = ({ prepareStack, getWorkloadCommand, startComman
     countPostings: (snapshot) => countRunPostings({ compose, runStart: snapshot.takenAt }),
     findUnsettled: (snapshot) => findUnsettledTransfers({ compose, runStart: snapshot.takenAt }),
     findAffected: (snapshot, { readyAt }) => findAffectedTransfers({ compose, runStart: snapshot.takenAt, readyAt }),
+    readOutageTelemetry: (snapshot, outage) =>
+      readOutageTelemetry({ grafanaUrl, runStart: new Date(snapshot.takenAt), outage, now, fetchJson }),
+    readFollowedTransferLogs: async (snapshot, { transferId, submission }) => {
+      const reading = { grafanaUrl, from: new Date(snapshot.takenAt), to: now(), fetchJson };
+      return {
+        traceLogs: await readTraceLogs({ ...reading, traceId: submission.traceId }),
+        transferLogs: await readTransferLogs({ ...reading, transferId }),
+      };
+    },
     killLedger: () => compose.kill(LEDGER_SERVICE),
     startLedger: ({ timeoutSeconds }) => compose.startService(LEDGER_SERVICE, { timeoutSeconds }),
     runChecks: (snapshot) => runAccountingChecks({ compose, snapshot }),

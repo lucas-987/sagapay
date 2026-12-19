@@ -350,7 +350,7 @@ class LedgerServiceCredentialsTest {
     @ParameterizedTest(name = "{0} is an outage that keeps the token")
     @EnumSource(
             value = Status.Code.class,
-            names = {"UNAVAILABLE", "DEADLINE_EXCEEDED", "INTERNAL"})
+            names = {"UNAVAILABLE", "DEADLINE_EXCEEDED", "UNKNOWN"})
     void anyOtherStatusIsAnOutageThatKeepsTheToken(Status.Code code) {
         LedgerFundsGrpcAdapter adapter = adapterWith(providerFetching("t1"));
         answer = code.toStatus();

@@ -43,9 +43,12 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
 @Component
 public class LedgerFundsGrpcAdapter implements LedgerFundsPort {
 
-    /** Codes the ledger uses when the request itself is at fault. */
-    private static final Set<Status.Code> REJECTION_CODES =
-            Set.of(Status.Code.NOT_FOUND, Status.Code.INVALID_ARGUMENT, Status.Code.ALREADY_EXISTS);
+    /**
+     * Codes the ledger uses when the request is at fault, or when its own code failed in a way no
+     * other attempt would change ({@code INTERNAL}, a bug rather than a state that passes).
+     */
+    private static final Set<Status.Code> REJECTION_CODES = Set.of(
+            Status.Code.NOT_FOUND, Status.Code.INVALID_ARGUMENT, Status.Code.ALREADY_EXISTS, Status.Code.INTERNAL);
 
     private static final Logger log = LoggerFactory.getLogger(LedgerFundsGrpcAdapter.class);
     private static final Metadata.Key<String> AUTHORIZATION =

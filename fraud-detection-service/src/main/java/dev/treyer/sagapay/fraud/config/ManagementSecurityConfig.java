@@ -20,8 +20,7 @@ import org.springframework.security.web.SecurityFilterChain;
 
 /**
  * Actuator answers on the management port only: health to anyone, the metrics to the scraper,
- * nothing else exposed. The application port refuses every request, since this service has no
- * REST API.
+ * nothing else exposed.
  */
 @Configuration
 @EnableConfigurationProperties(ScraperProperties.class)
@@ -60,14 +59,5 @@ class ManagementSecurityConfig {
             HttpServletRequest request, HttpServletResponse response, AuthenticationException failure) {
         response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"" + METRICS_REALM + "\"");
         response.setStatus(HttpStatus.UNAUTHORIZED.value());
-    }
-
-    @Bean
-    @Order(2)
-    SecurityFilterChain applicationPort(HttpSecurity http) throws Exception {
-        return http.csrf(AbstractHttpConfigurer::disable)
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
-                .build();
     }
 }

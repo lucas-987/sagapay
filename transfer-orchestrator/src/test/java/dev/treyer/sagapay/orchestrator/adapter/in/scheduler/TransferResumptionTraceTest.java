@@ -160,6 +160,8 @@ class TransferResumptionTraceTest {
                 .isNotEqualTo(ofSecond.getTraceId())
                 .isNotEqualTo(run.context().traceId());
         assertThat(ofSecond.getTraceId()).isNotEqualTo(run.context().traceId());
+        assertThat(ofFirst.getName()).isEqualTo("transfer-resumption");
+        assertThat(ofSecond.getName()).isEqualTo("transfer-resumption");
         assertThat(ofFirst.getParentSpanContext().isValid()).isFalse();
         assertThat(ofSecond.getParentSpanContext().isValid()).isFalse();
         assertThat(ofFirst.getStatus().getStatusCode()).isEqualTo(StatusCode.OK);

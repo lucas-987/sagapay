@@ -22,7 +22,8 @@ import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferResumptionTracingPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferFollowUp;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferTracingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
@@ -89,7 +90,7 @@ public class TransferSagaService
     private final LedgerFundsPort ledgerFunds;
     private final TransferSagaTransitionWriter transitionWriter;
     private final TransferMetricsPort transferMetrics;
-    private final TransferResumptionTracingPort transferResumptionTracing;
+    private final TransferTracingPort transferTracing;
     private final Clock clock;
     private final long resumptionGracePeriodMs;
     private final int overdueBatchSize;
@@ -105,7 +106,7 @@ public class TransferSagaService
             LedgerFundsPort ledgerFunds,
             TransferSagaTransitionWriter transitionWriter,
             TransferMetricsPort transferMetrics,
-            TransferResumptionTracingPort transferResumptionTracing,
+            TransferTracingPort transferTracing,
             Clock clock,
             TransferSagaSettings settings,
             @Value("${sagapay.fraud.verification-code}") String verificationCode) {
@@ -120,7 +121,7 @@ public class TransferSagaService
         this.ledgerFunds = ledgerFunds;
         this.transitionWriter = transitionWriter;
         this.transferMetrics = transferMetrics;
-        this.transferResumptionTracing = transferResumptionTracing;
+        this.transferTracing = transferTracing;
         this.clock = clock;
         this.resumptionGracePeriodMs = settings.resumptionGracePeriodMs();
         this.overdueBatchSize = settings.overdueBatchSize();
@@ -354,7 +355,7 @@ public class TransferSagaService
      */
     private boolean tryResumeLoggingFailure(Transfer transfer, Consumer<Transfer> resume) {
         try {
-            transferResumptionTracing.resumeInOwnTrace(transfer.getId(), () -> {
+            transferTracing.runInOwnTrace(TransferFollowUp.RESUMPTION, transfer.getId(), () -> {
                 try {
                     resume.accept(transfer);
                 } catch (LedgerUnavailableException e) {

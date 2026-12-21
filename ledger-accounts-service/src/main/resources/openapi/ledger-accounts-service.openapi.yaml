@@ -42,6 +42,7 @@ paths:
                   - $ref: '#/components/schemas/Problem'
                   - properties:
                       code: { enum: [ACCOUNT_NOT_FOUND] }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/InternalError' }
 
   /v1/wallet/postings:
@@ -92,6 +93,7 @@ paths:
                   - $ref: '#/components/schemas/Problem'
                   - properties:
                       code: { enum: [ACCOUNT_NOT_FOUND] }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/InternalError' }
 
   /v1/accounts:lookup:
@@ -135,6 +137,7 @@ paths:
                   - $ref: '#/components/schemas/Problem'
                   - properties:
                       code: { enum: [RECIPIENT_NOT_FOUND] }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/InternalError' }
 
   /v1/accounts:lookupNames:
@@ -181,6 +184,7 @@ paths:
                   - properties:
                       code: { enum: [INVALID_ACCOUNT_IDS] }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/InternalError' }
 
 components:
@@ -196,6 +200,21 @@ components:
       headers:
         WWW-Authenticate:
           schema: { type: string }
+    ServiceUnavailable:
+      description: >-
+        the gateway's circuit breaker on this service is open: the gateway answers without calling
+        the service, which may be asked again after Retry-After seconds (code SERVICE_UNAVAILABLE)
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  status: { const: 503 }
+                  code: { enum: [SERVICE_UNAVAILABLE] }
     InternalError:
       description: >-
         an unexpected failure (code INTERNAL_ERROR); the status is fixed at 500 so that no other

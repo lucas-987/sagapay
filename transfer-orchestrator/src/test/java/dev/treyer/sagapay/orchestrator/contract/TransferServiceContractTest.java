@@ -15,8 +15,8 @@ class TransferServiceContractTest {
     private static final String DOCUMENT = "openapi/transfer-service.openapi.yaml";
 
     @Test
-    void sendingATransferDeclaresNeither409Nor503() {
-        assertThat(sendResponses().keySet()).containsExactly("202", "400", "401", "422", "default");
+    void sendingATransferDeclaresNo409() {
+        assertThat(sendResponses().keySet()).containsExactly("202", "400", "401", "422", "503", "default");
     }
 
     @Test

@@ -10,11 +10,14 @@ import org.yaml.snakeyaml.Yaml;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -68,12 +71,63 @@ class TransferContractTest {
         declared.addAll(ProblemContractRules.listDeclaredCodes(contract(ACTIVITY_STREAM_DOCUMENT)));
 
         assertThat(declared)
-                .isEqualTo(Arrays.stream(AppErrorCode.values())
-                        // Answered to calls no operation receives, so no contract declares them.
-                        .filter(code -> code != AppErrorCode.RESOURCE_NOT_FOUND)
-                        .filter(code -> code != AppErrorCode.METHOD_NOT_ALLOWED)
-                        .map(AppErrorCode::name)
+                .isEqualTo(Stream.concat(
+                                Arrays.stream(AppErrorCode.values())
+                                        // Answered to calls no operation receives, so no contract declares them.
+                                        .filter(code -> code != AppErrorCode.RESOURCE_NOT_FOUND)
+                                        .filter(code -> code != AppErrorCode.METHOD_NOT_ALLOWED)
+                                        .map(AppErrorCode::name),
+                                // Answered by the gateway on the service's behalf, so the service has no such code.
+                                Stream.of("SERVICE_UNAVAILABLE"))
                         .collect(Collectors.toCollection(TreeSet::new)));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("Every operation declares the 503 the gateway answers while its breaker is open")
+    void everyOperationDeclaresTheGatewaysUnavailable() throws IOException {
+        Map<String, Object> contract = contract(TRANSFER_DOCUMENT);
+        Map<String, Object> declared = new TreeMap<>();
+        ((Map<String, Map<String, Object>>) contract.get("paths"))
+                .forEach((path, item) -> item.forEach((method, operation) -> {
+                    if (!"parameters".equals(method)) {
+                        Map<String, Object> responses =
+                                (Map<String, Object>) ((Map<String, Object>) operation).get("responses");
+                        declared.put(method + " " + path, responses.get("503"));
+                    }
+                }));
+        Map<String, Object> unavailable = Map.of("$ref", "#/components/responses/ServiceUnavailable");
+
+        assertThat(declared)
+                .isEqualTo(Map.of(
+                        "post /v1/transfers", unavailable,
+                        "get /v1/transfers", unavailable,
+                        "get /v1/transfers/{id}", unavailable,
+                        "post /v1/transfers/{id}:confirm", unavailable));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("The gateway's 503 is a problem document with its code and the delay before a retry")
+    void theGatewaysUnavailableCarriesItsCodeAndRetryAfter() throws IOException {
+        Map<String, Object> components = (Map<String, Object>) (contract(TRANSFER_DOCUMENT)).get("components");
+        Map<String, Object> response = new HashMap<>(
+                (Map<String, Object>) ((Map<String, Object>) components.get("responses")).get("ServiceUnavailable"));
+        response.remove("description");
+
+        assertThat(response).isEqualTo(new Yaml().load("""
+                headers:
+                  Retry-After:
+                    schema: {type: integer}
+                content:
+                  application/problem+json:
+                    schema:
+                      allOf:
+                        - {$ref: '#/components/schemas/Problem'}
+                        - properties:
+                            status: {const: 503}
+                            code: {enum: [SERVICE_UNAVAILABLE]}
+                """));
     }
 
     /** The smallest contract the rules accept: one secured operation with its 401 and its default. */

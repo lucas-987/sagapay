@@ -23,10 +23,10 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
  */
 @Component
 @GlobalServerInterceptor
-@Order(GrpcServerInterceptorConfig.UNEXPECTED_FAILURE_LOGGING_ORDER)
-class UnexpectedFailureLoggingInterceptor implements ServerInterceptor {
+@Order(GrpcServerInterceptorConfig.OUTCOME_LOGGING_ORDER)
+class RpcOutcomeLoggingInterceptor implements ServerInterceptor {
 
-    private static final Logger log = LoggerFactory.getLogger(UnexpectedFailureLoggingInterceptor.class);
+    private static final Logger log = LoggerFactory.getLogger(RpcOutcomeLoggingInterceptor.class);
 
     @Override
     public <ReqT, RespT> ServerCall.Listener<ReqT> interceptCall(

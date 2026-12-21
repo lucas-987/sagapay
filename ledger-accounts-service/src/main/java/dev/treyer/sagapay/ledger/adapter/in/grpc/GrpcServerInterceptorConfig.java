@@ -20,7 +20,7 @@ import java.util.List;
 @Configuration
 class GrpcServerInterceptorConfig {
 
-    static final int UNEXPECTED_FAILURE_LOGGING_ORDER = 10;
+    static final int OUTCOME_LOGGING_ORDER = 10;
 
     static final int EXCEPTION_HANDLER_ORDER = 20;
 

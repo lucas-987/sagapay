@@ -79,7 +79,7 @@ public class TransferSagaService
     private record Deadline(
             Supplier<List<Transfer>> overdue, Predicate<Transfer> tryFail, TransferFailureReason failureReason) {}
 
-    private record Resumption(Supplier<List<Transfer>> stuck, Consumer<Transfer> resume) {}
+    private record StuckTransferResumption(Supplier<List<Transfer>> stuck, Consumer<Transfer> resume) {}
 
     private final TransferInitiationPort transferInitiation;
     private final TransferLookupPort transferLookup;
@@ -321,19 +321,19 @@ public class TransferSagaService
     @Override
     public int resumeStuckTransfers() {
         Instant cutoff = clock.instant().minusMillis(resumptionGracePeriodMs);
-        List<Resumption> resumptions = List.of(
-                new Resumption(
+        List<StuckTransferResumption> resumptions = List.of(
+                new StuckTransferResumption(
                         () -> transferBacklog.listStuckInitiatedTransfers(cutoff, resumptionBatchSize),
                         transfer -> reserveFunds(transfer.getId())),
-                new Resumption(
+                new StuckTransferResumption(
                         () -> transferBacklog.listStuckClearedTransfers(cutoff, resumptionBatchSize),
                         transfer -> postTransfer(transfer.getId())),
-                new Resumption(
+                new StuckTransferResumption(
                         () -> transferBacklog.listFailedTransfersWithPendingRelease(cutoff, resumptionBatchSize),
                         this::releaseReservation));
         int resumed = 0;
         try {
-            for (Resumption resumption : resumptions) {
+            for (StuckTransferResumption resumption : resumptions) {
                 for (Transfer transfer : resumption.stuck().get()) {
                     if (tryResumeLoggingFailure(transfer, resumption.resume())) {
                         resumed++;

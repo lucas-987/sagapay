@@ -10,12 +10,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
@@ -23,6 +26,8 @@ import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.test.context.TestPropertySource;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -414,6 +419,35 @@ class CircuitBreakerTest extends GatewayTestBase {
                 .isInstanceOf(ConfigurationNotFoundException.class)
                 .hasMessage("Configuration with name 'payments' does not exist");
         assertThat(circuitBreakers.find("payments")).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"ledger", "added-after-startup"})
+    @ExtendWith(OutputCaptureExtension.class)
+    void aBreakerThatChangesStateIsLoggedAsAWarning(String breaker, CapturedOutput output) {
+        // The reset before each test may have logged a change of its own, already captured.
+        int writtenBefore = output.getOut().length();
+
+        circuitBreakers.circuitBreaker(breaker).transitionToOpenState();
+        if (!"ledger".equals(breaker)) {
+            // The other tests read the meters of the route breakers alone.
+            circuitBreakers.remove(breaker);
+        }
+
+        List<JsonNode> changes = output.getOut()
+                .substring(writtenBefore)
+                .lines()
+                .filter(line -> line.startsWith("{"))
+                .map(line -> JsonMapper.builder().build().readTree(line))
+                .filter(line -> line.path("message").asString().equals("circuit breaker state changed"))
+                .toList();
+
+        assertThat(changes).singleElement().satisfies(line -> {
+            assertThat(line.path("level").asString()).isEqualTo("WARN");
+            assertThat(line.path("circuit_breaker.name").asString()).isEqualTo(breaker);
+            assertThat(line.path("circuit_breaker.state.from").asString()).isEqualTo("CLOSED");
+            assertThat(line.path("circuit_breaker.state.to").asString()).isEqualTo("OPEN");
+        });
     }
 
     @Test

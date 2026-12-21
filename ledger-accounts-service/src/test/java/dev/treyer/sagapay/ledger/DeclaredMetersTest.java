@@ -20,7 +20,7 @@ class DeclaredMetersTest {
                         "dev.treyer.sagapay.ledger",
                         Vocabulary.read(Path.of("../common"), Path.of("")),
                         Map.of("balance.accounts", ExpectedMeter.withoutUnit()),
-                        List.of("adapter.out.metrics.micrometer.BalanceMetricsMicrometerAdapter"),
+                        List.of("adapter.in.metrics.micrometer.BalanceMetricsMicrometerAdapter"),
                         Mockito::mock))
                 .isEmpty();
     }

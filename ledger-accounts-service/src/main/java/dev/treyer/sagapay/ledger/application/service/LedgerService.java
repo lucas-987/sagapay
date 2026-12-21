@@ -3,6 +3,7 @@ package dev.treyer.sagapay.ledger.application.service;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
+import dev.treyer.sagapay.ledger.application.port.in.ComputeTotalBalanceQuery;
 import dev.treyer.sagapay.ledger.application.port.in.ExpireOverdueReservationsUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.GetBalanceQuery;
 import dev.treyer.sagapay.ledger.application.port.in.GetWalletQuery;
@@ -59,7 +60,8 @@ public class LedgerService
                 ListPostingsQuery,
                 LookupAccountQuery,
                 LookupAccountNamesQuery,
-                ExpireOverdueReservationsUseCase {
+                ExpireOverdueReservationsUseCase,
+                ComputeTotalBalanceQuery {
 
     private static final Logger log = LoggerFactory.getLogger(LedgerService.class);
 
@@ -255,6 +257,12 @@ public class LedgerService
     public AccountLookup lookupAccount(String handle) {
         Account account = accountStore.lookupByHandle(handle).orElseThrow(() -> new HandleUnknownException(handle));
         return new AccountLookup(account.getId(), account.getDisplayName());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public BigDecimal computeTotalBalance() {
+        return accountStore.computeTotalBalance();
     }
 
     @Override

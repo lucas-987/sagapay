@@ -7,19 +7,27 @@ import io.grpc.ServerCall;
 import io.grpc.ServerCallHandler;
 import io.grpc.ServerInterceptor;
 import io.grpc.Status;
+import net.logstash.logback.argument.StructuredArgument;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.annotation.Order;
 import org.springframework.grpc.server.GlobalServerInterceptor;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.server.resource.BearerTokenErrorCodes;
 import org.springframework.stereotype.Component;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import static net.logstash.logback.argument.StructuredArguments.kv;
 
 /**
- * Writes the one ERROR line of a call closed {@code INTERNAL} with a cause (see
- * {@link LedgerGrpcExceptionAdvice}). It sits outside the exception handling, whose status it reads,
- * and inside the observation, so the line carries the call's trace (see
- * {@link GrpcServerInterceptorConfig}).
+ * Writes the one line of a call whose outcome an operator has to see: ERROR for a call closed
+ * {@code INTERNAL} with a cause, WARN for a call refused for its token, without the token or
+ * anything it claims. It sits outside the exception handling, whose status and cause it reads (see
+ * {@link LedgerGrpcExceptionAdvice}), and inside the observation, so the line carries the call's
+ * trace (see {@link GrpcServerInterceptorConfig}).
  */
 @Component
 @GlobalServerInterceptor
@@ -28,6 +36,11 @@ class RpcOutcomeLoggingInterceptor implements ServerInterceptor {
 
     private static final Logger log = LoggerFactory.getLogger(RpcOutcomeLoggingInterceptor.class);
 
+    private static final String UNEXPECTED_FAILURE_MESSAGE = "rpc failed unexpectedly";
+    private static final String UNAUTHENTICATED_MESSAGE = "rpc refused, no valid service token";
+    private static final String PERMISSION_DENIED_MESSAGE = "rpc refused, token lacks the required access";
+    private static final String ERROR_TYPE_FIELD = "error.type";
+
     @Override
     public <ReqT, RespT> ServerCall.Listener<ReqT> interceptCall(
             ServerCall<ReqT, RespT> call, Metadata headers, ServerCallHandler<ReqT, RespT> next) {
@@ -35,19 +48,48 @@ class RpcOutcomeLoggingInterceptor implements ServerInterceptor {
                 new SimpleForwardingServerCall<>(call) {
                     @Override
                     public void close(Status status, Metadata trailers) {
-                        if (status.getCode() == Status.Code.INTERNAL && status.getCause() != null) {
-                            MethodDescriptor<ReqT, RespT> method = call.getMethodDescriptor();
-                            log.error(
-                                    "rpc failed unexpectedly",
-                                    kv(
-                                            "rpc.service",
-                                            MethodDescriptor.extractFullServiceName(method.getFullMethodName())),
-                                    kv("rpc.method", method.getBareMethodName()),
-                                    status.getCause());
-                        }
+                        logOutcome(call.getMethodDescriptor(), status);
                         super.close(status, trailers);
                     }
                 },
                 headers);
+    }
+
+    private static void logOutcome(MethodDescriptor<?, ?> method, Status status) {
+        switch (status.getCode()) {
+            case INTERNAL -> logUnexpectedFailure(method, status.getCause());
+            case UNAUTHENTICATED -> logRefusal(UNAUTHENTICATED_MESSAGE, method, status);
+            case PERMISSION_DENIED -> logRefusal(PERMISSION_DENIED_MESSAGE, method, status);
+            default -> {
+                // Every other outcome is an answer the caller reads in the status.
+            }
+        }
+    }
+
+    private static void logUnexpectedFailure(MethodDescriptor<?, ?> method, Throwable cause) {
+        if (cause != null) {
+            List<Object> arguments = new ArrayList<>(getRpcFields(method));
+            arguments.add(cause);
+            log.error(UNEXPECTED_FAILURE_MESSAGE, arguments.toArray());
+        }
+    }
+
+    private static void logRefusal(String message, MethodDescriptor<?, ?> method, Status status) {
+        List<StructuredArgument> fields = getRpcFields(method);
+        fields.add(kv("rpc.grpc.status_code", status.getCode().value()));
+        if (status.getCause() instanceof OAuth2AuthenticationException tokenFailure) {
+            fields.add(kv(ERROR_TYPE_FIELD, tokenFailure.getError().getErrorCode()));
+        } else if (status.getCause() instanceof BadCredentialsException) {
+            // A missing or empty token is refused before anything reads it as a bearer token.
+            fields.add(kv(ERROR_TYPE_FIELD, BearerTokenErrorCodes.INVALID_TOKEN));
+        }
+        log.warn(message, fields.toArray());
+    }
+
+    private static List<StructuredArgument> getRpcFields(MethodDescriptor<?, ?> method) {
+        List<StructuredArgument> fields = new ArrayList<>();
+        fields.add(kv("rpc.service", MethodDescriptor.extractFullServiceName(method.getFullMethodName())));
+        fields.add(kv("rpc.method", method.getBareMethodName()));
+        return fields;
     }
 }

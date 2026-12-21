@@ -12,10 +12,10 @@ import java.util.List;
 
 /**
  * Orders the global interceptors of the gRPC server, from the outside in: the observation Spring
- * Boot configures (order 0) opens the call's span, the unexpected-failure line is written, then
- * Spring gRPC turns an exception into a status. Spring gRPC's own exception handler comes first of
- * all, outside the observation, where the status it sets reaches neither the span nor the trace of
- * the log line: this one replaces it, inside the observation.
+ * Boot configures (order 0) opens the call's span, the line of a failed or refused call is written,
+ * then Spring gRPC turns an exception into a status. Spring gRPC's own exception handler comes first
+ * of all, outside the observation, where the status it sets reaches neither the span nor the trace
+ * of the log line: this one replaces it, inside the observation.
  */
 @Configuration
 class GrpcServerInterceptorConfig {

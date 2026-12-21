@@ -88,8 +88,6 @@ class TransferEventOutboxRelayJobFailureTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    @Tag("M3-S55")
-    @DisplayName("Only one instance publishes at a time")
     void aRunWithoutTheLockReadsAndSendsNothing() {
         when(outbox.tryLockPublisher()).thenReturn(false);
 
@@ -100,8 +98,8 @@ class TransferEventOutboxRelayJobFailureTest {
     }
 
     @Test
-    @Tag("M3-S53")
-    @DisplayName("A Kafka outage quarantines nothing and keeps the order")
+    @Tag("M3-S57")
+    @DisplayName("A Kafka outage quarantines nothing in the transfer orchestrator and keeps the order")
     void aTemporaryFailureStopsTheRunKeepsWhatWasSentAndQuarantinesNothing() {
         PublishableEvent sent = row(KEY_1);
         PublishableEvent failing = row(KEY_2);
@@ -116,11 +114,18 @@ class TransferEventOutboxRelayJobFailureTest {
         verify(outbox, never()).markPublished(idOf(after));
         verify(outbox, never()).quarantine(any(), any(), any());
         verify(kafka, never()).send(argThat(keyedBy(KEY_3)));
+
+        sendsSucceed();
+        rows(failing, after);
+        relayJob.drain();
+
+        verify(outbox).markPublished(idOf(failing));
+        verify(outbox).markPublished(idOf(after));
     }
 
     @Test
-    @Tag("M3-S52")
-    @DisplayName("A row that cannot be published blocks only its own key")
+    @Tag("M3-S56")
+    @DisplayName("A row the transfer orchestrator cannot publish blocks only its own key")
     void aMessageTooLargeQuarantinesItsKeyAndTheOtherKeysGoOn() {
         PublishableEvent tooLarge = row(KEY_1);
         PublishableEvent sameKey = row(KEY_1);
@@ -138,8 +143,6 @@ class TransferEventOutboxRelayJobFailureTest {
     }
 
     @Test
-    @Tag("M3-S52")
-    @DisplayName("A row that cannot be published blocks only its own key")
     @SuppressWarnings("unchecked")
     void aPayloadThatIsNotJsonQuarantinesItsKeyWithoutSendingIt() {
         PublishableEvent malformed = row(KEY_1, "not json");

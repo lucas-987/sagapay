@@ -244,8 +244,8 @@ class TransferEventOutboxRelayJobTest {
     }
 
     @Test
-    @Tag("M3-S55")
-    @DisplayName("Only one instance publishes at a time")
+    @Tag("M3-S58")
+    @DisplayName("Only one transfer orchestrator instance publishes at a time")
     void nothingIsPublishedWhileAnotherInstanceHoldsThePublisherLock() throws Exception {
         UUID senderId = UUID.randomUUID();
         UUID rowId;

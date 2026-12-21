@@ -84,8 +84,6 @@ class FraudResultOutboxRelayJobFailureTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    @Tag("M3-S55")
-    @DisplayName("Only one instance publishes at a time")
     void aRunWithoutTheLockReadsAndSendsNothing() {
         when(outbox.tryLockPublisher()).thenReturn(false);
 
@@ -96,8 +94,6 @@ class FraudResultOutboxRelayJobFailureTest {
     }
 
     @Test
-    @Tag("M3-S53")
-    @DisplayName("A Kafka outage quarantines nothing and keeps the order")
     void aTemporaryFailureStopsTheRunKeepsWhatWasSentAndQuarantinesNothing() {
         PublishableEvent sent = row(KEY_1);
         PublishableEvent failing = row(KEY_2);
@@ -116,7 +112,7 @@ class FraudResultOutboxRelayJobFailureTest {
 
     @Test
     @Tag("M3-S52")
-    @DisplayName("A row that cannot be published blocks only its own key")
+    @DisplayName("A row the fraud service cannot publish blocks only its own key")
     void aMessageTooLargeQuarantinesItsKeyAndTheOtherKeysGoOn() {
         PublishableEvent tooLarge = row(KEY_1);
         PublishableEvent sameKey = row(KEY_1);
@@ -134,8 +130,6 @@ class FraudResultOutboxRelayJobFailureTest {
     }
 
     @Test
-    @Tag("M3-S52")
-    @DisplayName("A row that cannot be published blocks only its own key")
     @SuppressWarnings("unchecked")
     void aPayloadThatIsNotJsonQuarantinesItsKeyWithoutSendingIt() {
         PublishableEvent malformed =

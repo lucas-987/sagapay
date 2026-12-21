@@ -271,7 +271,7 @@ class FraudResultOutboxRelayJobTest {
 
     @Test
     @Tag("M3-S53")
-    @DisplayName("A Kafka outage quarantines nothing and keeps the order")
+    @DisplayName("A Kafka outage quarantines nothing in the fraud service and keeps the order")
     void aFailedSendKeepsTheRowsAlreadySentAndTheNextDrainResumesAtTheFailedOne() {
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
@@ -297,8 +297,6 @@ class FraudResultOutboxRelayJobTest {
     }
 
     @Test
-    @Tag("M3-S52")
-    @DisplayName("A row that cannot be published blocks only its own key")
     void aQuarantinedKeyStaysOutOfTheQueriesAndTheMetricsCountIt() {
         UUID stuck = UUID.randomUUID();
         UUID other = UUID.randomUUID();
@@ -351,7 +349,7 @@ class FraudResultOutboxRelayJobTest {
 
     @Test
     @Tag("M3-S55")
-    @DisplayName("Only one instance publishes at a time")
+    @DisplayName("Only one fraud service instance publishes at a time")
     void aDrainWhileAnotherOnePublishesLeavesEverythingToItWithoutWaiting() throws Exception {
         UUID[] transfers = {UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()};
         for (int i = 0; i < transfers.length; i++) {

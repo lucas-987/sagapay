@@ -22,8 +22,8 @@ import java.net.http.HttpResponse;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
-            "spring.cloud.gateway.server.webflux.httpclient.response-timeout=" + GatewayTestBase.RESPONSE_TIMEOUT_MILLIS
-                    + "ms"
+            "gateway.ledger-timeout-ms=" + GatewayTestBase.RESPONSE_TIMEOUT_MILLIS,
+            "gateway.transfers-timeout-ms=" + GatewayTestBase.RESPONSE_TIMEOUT_MILLIS
         })
 abstract class GatewayTestBase {
 

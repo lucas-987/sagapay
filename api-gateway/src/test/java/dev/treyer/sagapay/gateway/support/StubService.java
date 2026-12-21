@@ -15,9 +15,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * A downstream service in the test JVM: it records each call it receives and answers with its own
- * name, unless the test installs another answer.
+ * name, unless the test installs another answer. It is not closeable: JUnit closes a closeable
+ * argument of a parameterized test, which would stop a stub that later tests share.
  */
-public final class StubService implements AutoCloseable {
+public final class StubService {
 
     public record Received(String method, String uri, Map<String, String> headers, String body) {
 
@@ -77,11 +78,6 @@ public final class StubService implements AutoCloseable {
     public void reset() {
         received.clear();
         answer = this::nameOnly;
-    }
-
-    @Override
-    public void close() {
-        server.disposeNow();
     }
 
     private Publisher<Void> nameOnly(HttpServerRequest request, HttpServerResponse response) {

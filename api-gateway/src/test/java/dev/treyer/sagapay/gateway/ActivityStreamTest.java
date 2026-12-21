@@ -26,8 +26,8 @@ class ActivityStreamTest extends GatewayTestBase {
     @Test
     void eachEventReachesTheClientAsItIsSentAndAfterAnyResponseTimeoutOfTheOtherRoutes() throws Exception {
         Sinks.Many<String> laterEvents = Sinks.many().unicast().onBackpressureBuffer();
-        // The service answers after a pause longer than the timeout: only the route's own setting
-        // keeps the gateway from ending the call with a gateway timeout.
+        // The service answers after a pause longer than the other routes wait: the stream route has
+        // neither a response timeout nor a breaker to end the call with a gateway timeout.
         TRANSFERS.answerWith((request, response) -> Mono.delay(PAUSE_LONGER_THAN_THE_RESPONSE_TIMEOUT)
                 .then(Mono.from(response.header("Content-Type", "text/event-stream")
                         .sendString(Flux.concat(Mono.just("data: first\n\n"), laterEvents.asFlux())))));

@@ -21,6 +21,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -482,5 +483,25 @@ class TransferJpaRepositoryTest {
         long after = unsettledCounts().getOrDefault(status, 0L);
 
         assertThat(after - before).isEqualTo(status.isSettled() ? 0 : 1);
+    }
+
+    // The index's predicate lists its statuses as literals too, in a migration: this keeps that list
+    // equal to the statuses that are not settled, so the count's query keeps matching it.
+    @Test
+    void theInFlightIndexHoldsExactlyTheStatusesThatAreNotSettled() {
+        String definition = jdbcTemplate.queryForObject(
+                "select indexdef from pg_indexes where indexname = 'idx_transfers_in_flight'", String.class);
+
+        List<String> indexedStatuses = Pattern.compile("'([A-Z_]+)'")
+                .matcher(definition)
+                .results()
+                .map(match -> match.group(1))
+                .toList();
+
+        assertThat(indexedStatuses)
+                .containsExactlyInAnyOrderElementsOf(Stream.of(TransferStatus.values())
+                        .filter(status -> !status.isSettled())
+                        .map(TransferStatus::name)
+                        .toList());
     }
 }

@@ -47,7 +47,9 @@ public interface TransferJpaRepository extends JpaRepository<Transfer, UUID> {
 
     /** One row per status that has transfers. The statuses are the ones of the partial index of the
      * transfers still in flight, so the count reads that index and not the table, which keeps growing
-     * with the settled transfers. */
+     * with the settled transfers. They are literals because Postgres matches a partial index only to a
+     * condition whose values it knows while planning: bound as a parameter, they lose the index under a
+     * generic plan. */
     @Query("select t.status as status, count(t) as total from Transfer t "
             + "where t.status in ('INITIATED', 'SCREENING', 'BLOCKED', 'CLEARED') group by t.status")
     List<StatusCount> computeUnsettledCountByStatus();

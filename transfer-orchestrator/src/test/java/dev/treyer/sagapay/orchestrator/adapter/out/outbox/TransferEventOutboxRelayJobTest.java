@@ -200,6 +200,8 @@ class TransferEventOutboxRelayJobTest {
         assertThat(record.value()).doesNotContain("\"data\":{\"traceparent\"");
     }
 
+    @Tag("M3-S20")
+    @DisplayName("A transfer event republished after a crash keeps its identity")
     @Test
     void aRowPublishedTwiceCarriesTheSameCloudEventIdEqualToTheRowId() {
         UUID senderId = UUID.randomUUID();

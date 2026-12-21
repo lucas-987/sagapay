@@ -1,6 +1,8 @@
 package dev.treyer.sagapay.fraud.domain;
 
 import dev.treyer.sagapay.common.domain.Money;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -24,6 +26,8 @@ class FraudRuleTest {
         return new SenderActivity(inLastHour, recipients);
     }
 
+    @Tag("M3-S07")
+    @DisplayName("The velocity rule fires from the seventh transfer of the hour")
     @ParameterizedTest
     @CsvSource({"0,false", "5,false", "6,true", "50,true"})
     void velocityFiresOnlyAboveTheMaximumPerHour(int inLastHour, boolean fires) {
@@ -47,6 +51,8 @@ class FraudRuleTest {
                 .isTrue();
     }
 
+    @Tag("M3-S08")
+    @DisplayName("The round-amount rule fires on multiples of 100 from the threshold")
     @ParameterizedTest
     @CsvSource({
         "499.99,false",

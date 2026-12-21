@@ -203,6 +203,8 @@ class TransferResumptionJobTest {
         assertThat(fakeLedgerFundsPort.releaseCallCount()).isEqualTo(1);
     }
 
+    @Tag("M3-S35")
+    @DisplayName("A release interrupted by a ledger outage is retried until done")
     @Test
     void resumptionKeepsRetryingTheReleaseWhileTheLedgerIsUnavailable() {
         UUID transferId = forceFailedTransferWithRelease("RETRY");

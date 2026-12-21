@@ -68,6 +68,11 @@
 			<scope>runtime</scope>
 		</dependency>
 		<dependency>
+			<groupId>dev.treyer.sagapay</groupId>
+			<artifactId>build-rules</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-micrometer-tracing-test</artifactId>
 			<scope>test</scope>

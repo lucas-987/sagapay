@@ -38,6 +38,7 @@ import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 /**
  * Each screening outcome against a real ledger: the reservation ends consumed by one posting or
@@ -153,6 +154,12 @@ class FraudSagaE2ETest {
                         "select status from reservations where transfer_id = ?", String.class, transferId.toString());
     }
 
+    // A failed transfer's status commits before the ledger is called to release its hold.
+    private void waitForReservationStatus(UUID transferId, String status) {
+        await().atMost(WAIT)
+                .untilAsserted(() -> assertThat(reservationStatus(transferId)).isEqualTo(status));
+    }
+
     private int postingCount(UUID transferId) {
         return ledgerDb()
                 .queryForObject(
@@ -215,7 +222,7 @@ class FraudSagaE2ETest {
         Map<?, ?> failed = failedTransfer(transferId, senderId);
 
         assertThat(failed.get("failureReason")).isEqualTo("VERIFICATION_EXPIRED");
-        assertThat(reservationStatus(transferId)).isEqualTo("RELEASED");
+        waitForReservationStatus(transferId, "RELEASED");
         assertUntouched(senderId, recipientId, before);
         assertThat(postingCount(transferId)).isZero();
         assertThatThrownBy(() -> confirm(transferId, senderId))
@@ -239,7 +246,7 @@ class FraudSagaE2ETest {
         Map<?, ?> failed = failedTransfer(transferId, senderId);
 
         assertThat(failed.get("failureReason")).isEqualTo("SCREENING_TIMEOUT");
-        assertThat(reservationStatus(transferId)).isEqualTo("RELEASED");
+        waitForReservationStatus(transferId, "RELEASED");
         assertUntouched(senderId, recipientId, before);
         assertThat(postingCount(transferId)).isZero();
         assertThat(sumOfAllBalances()).isEqualByComparingTo(sumBefore);

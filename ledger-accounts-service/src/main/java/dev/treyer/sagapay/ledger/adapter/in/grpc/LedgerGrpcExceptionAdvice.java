@@ -90,14 +90,15 @@ public class LedgerGrpcExceptionAdvice {
     /**
      * {@code INTERNAL}, with no message and the cause on the status for the logging interceptor.
      * Any {@code Throwable}: an {@code Error} would end {@code UNKNOWN}, retried and unlogged.
-     * Found before Spring gRPC's security handler, so it hands those exceptions back to it.
+     * Found before Spring gRPC's security handler, so it answers in that handler's place, adding
+     * the cause, which the client never receives and which says why a call was refused.
      * A status exception thrown by ledger code would also need handing back; none is.
      */
     @GrpcExceptionHandler(Throwable.class)
     public Status statusFromThrowable(Throwable e) {
         StatusException refusal = SECURITY_EXCEPTIONS.handleException(e);
         if (refusal != null) {
-            return refusal.getStatus();
+            return refusal.getStatus().withCause(e);
         }
         return Status.INTERNAL.withCause(e);
     }

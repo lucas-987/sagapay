@@ -27,15 +27,34 @@ describe('parseManifest', () => {
     });
   });
 
-  it('refuses a document without an identities list', () => {
-    assert.throws(() => parseManifest('{}', 'm.json'), {
-      message: 'manifest m.json must hold an "identities" list',
+  for (const [description, document] of [
+    ['a document without an identities list', '{}'],
+    ['identities that are not a list', '{"identities": {}}'],
+    ['an empty list of identities', text()],
+    ['a document that is not an object', '[]'],
+  ]) {
+    it(`refuses ${description}`, () => {
+      assert.throws(() => parseManifest(document, 'm.json'), {
+        message: 'manifest m.json: identities must be a list of at least one identity',
+      });
+    });
+  }
+
+  it('refuses a field the manifest does not define', () => {
+    assert.throws(() => parseManifest(JSON.stringify({ identities: [identity()], accounts: [] }), 'm.json'), {
+      message: 'manifest m.json: accounts is not a field of the manifest',
     });
   });
 
-  it('refuses an empty list of identities', () => {
-    assert.throws(() => parseManifest(text(), 'm.json'), {
-      message: 'manifest m.json must hold at least one identity',
+  it('refuses an identity that is not an object', () => {
+    assert.throws(() => parseManifest('{"identities": ["alice"]}', 'm.json'), {
+      message: 'manifest m.json, identity 0: an identity must be an object',
+    });
+  });
+
+  it('refuses a field an identity does not define', () => {
+    assert.throws(() => parseManifest(text(identity({ email: 'alice@example.com' })), 'm.json'), {
+      message: 'manifest m.json, identity 0: email is not a field of an identity',
     });
   });
 

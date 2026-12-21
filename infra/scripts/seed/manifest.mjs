@@ -1,30 +1,49 @@
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const CURRENCY_PATTERN = /^[A-Z]{3}$/;
-const BALANCE_PATTERN = /^\d+(\.\d{1,4})?$/;
+import { readFileSync } from 'node:fs';
+import Ajv2020 from 'ajv/dist/2020.js';
+
+// The ledger reads the same schema when it seeds, so a manifest both accept is one contract.
+const SCHEMA = JSON.parse(
+  readFileSync(
+    new URL('../../../ledger-accounts-service/src/main/resources/seed/manifest.schema.json', import.meta.url),
+    'utf8',
+  ),
+);
+const IDENTITY_SCHEMA = SCHEMA.$defs.identity;
+const validate = new Ajv2020().compile(SCHEMA);
 
 const LOAD_ID_PREFIX = '00000000-0000-4000-b000-';
 const LOAD_NUMBER_WIDTH = 6;
 const LOAD_ID_NUMBER_WIDTH = 12;
 
-const isNonEmptyString = (value) => typeof value === 'string' && value.length > 0;
-
-const FIELD_RULES = [
-  ['id', (value) => typeof value === 'string' && UUID_PATTERN.test(value), 'id must be a UUID'],
-  ['handle', isNonEmptyString, 'handle must be a non-empty string'],
-  ['displayName', isNonEmptyString, 'displayName must be a non-empty string'],
-  ['currency', (value) => typeof value === 'string' && CURRENCY_PATTERN.test(value), 'currency must be three capital letters'],
-  [
-    'openingBalance',
-    (value) => typeof value === 'string' && BALANCE_PATTERN.test(value),
-    'openingBalance must be a decimal string with at most four decimals, zero or more',
-  ],
-  ['login', (value) => typeof value === 'boolean', 'login must be true or false'],
-];
-
 export class ManifestError extends Error {}
 
 const refuse = (path, position, reason) => {
   throw new ManifestError(`manifest ${path}, identity ${position}: ${reason}`);
+};
+
+// The reason of a refusal is the description the schema gives the property at fault.
+const reasonOf = ({ instancePath, keyword, params }) => {
+  // A JSON pointer: '', '/identities', '/identities/<n>' or '/identities/<n>/<field>'.
+  const [, index, field] = instancePath.split('/').slice(1);
+  if (index === undefined) {
+    return {
+      reason:
+        keyword === 'additionalProperties'
+          ? `${params.additionalProperty} is not a field of the manifest`
+          : SCHEMA.properties.identities.description,
+    };
+  }
+  const position = Number(index);
+  if (field !== undefined) {
+    return { position, reason: IDENTITY_SCHEMA.properties[field].description };
+  }
+  if (keyword === 'additionalProperties') {
+    return { position, reason: `${params.additionalProperty} is not a field of an identity` };
+  }
+  if (keyword === 'required') {
+    return { position, reason: IDENTITY_SCHEMA.properties[params.missingProperty].description };
+  }
+  return { position, reason: IDENTITY_SCHEMA.description };
 };
 
 export const parseManifest = (text, path) => {
@@ -34,31 +53,26 @@ export const parseManifest = (text, path) => {
   } catch (error) {
     throw new ManifestError(`manifest ${path} is not valid JSON: ${error.message}`);
   }
-  if (document === null || !Array.isArray(document.identities)) {
-    throw new ManifestError(`manifest ${path} must hold an "identities" list`);
-  }
-  if (document.identities.length === 0) {
-    throw new ManifestError(`manifest ${path} must hold at least one identity`);
+  if (!validate(document)) {
+    const { position, reason } = reasonOf(validate.errors[0]);
+    if (position === undefined) {
+      throw new ManifestError(`manifest ${path}: ${reason}`);
+    }
+    refuse(path, position, reason);
   }
   const ids = new Set();
   const handles = new Set();
-  return document.identities.map((raw, position) => {
-    for (const [field, isValid, reason] of FIELD_RULES) {
-      if (!isValid(raw?.[field])) {
-        refuse(path, position, reason);
-      }
+  document.identities.forEach(({ id, handle }, position) => {
+    if (ids.has(id)) {
+      refuse(path, position, `id ${id} is used twice`);
     }
-    if (ids.has(raw.id)) {
-      refuse(path, position, `id ${raw.id} is used twice`);
+    if (handles.has(handle)) {
+      refuse(path, position, `handle ${handle} is used twice`);
     }
-    if (handles.has(raw.handle)) {
-      refuse(path, position, `handle ${raw.handle} is used twice`);
-    }
-    ids.add(raw.id);
-    handles.add(raw.handle);
-    const { id, handle, displayName, currency, openingBalance, login } = raw;
-    return { id, handle, displayName, currency, openingBalance, login };
+    ids.add(id);
+    handles.add(handle);
   });
+  return document.identities;
 };
 
 export const passwordVariableName = (handle) => `${handle.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_PASSWORD`;

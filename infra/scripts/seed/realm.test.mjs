@@ -151,7 +151,7 @@ describe('generate-realm.mjs', () => {
           '--base', join(directory, 'base.json'),
           '--out', join(directory, 'realm.json'),
         ], { stdio: 'pipe' }),
-      (error) => error.status === 1 && error.stderr.toString() === `manifest ${join(directory, 'manifest.json')} must hold an "identities" list\n`,
+      (error) => error.status === 1 && error.stderr.toString() === `manifest ${join(directory, 'manifest.json')}: identities must be a list of at least one identity\n`,
     );
   });
 });

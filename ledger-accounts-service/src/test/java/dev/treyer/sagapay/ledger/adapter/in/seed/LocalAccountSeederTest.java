@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -181,7 +182,7 @@ class LocalAccountSeederTest {
 
         assertThatThrownBy(() -> seederOf(file).run())
                 .isInstanceOf(SeedManifestException.class)
-                .hasMessage("seed manifest " + file + " must hold an \"identities\" list");
+                .hasMessage("seed manifest " + file + ": identities must be a list of at least one identity");
     }
 
     @Test
@@ -256,7 +257,7 @@ class LocalAccountSeederTest {
 
         assertThatThrownBy(() -> seederOf(file).run())
                 .isInstanceOf(SeedManifestException.class)
-                .hasMessage("seed manifest " + file + " must hold an \"identities\" list");
+                .hasMessage("seed manifest " + file + ": identities must be a list of at least one identity");
     }
 
     @Test
@@ -266,7 +267,51 @@ class LocalAccountSeederTest {
 
         assertThatThrownBy(() -> seederOf(file).run())
                 .isInstanceOf(SeedManifestException.class)
-                .hasMessage("seed manifest " + file + " must hold at least one identity");
+                .hasMessage("seed manifest " + file + ": identities must be a list of at least one identity");
+    }
+
+    @Test
+    @DisplayName("A field the manifest does not define stops the seed")
+    void aFieldTheManifestDoesNotDefineStopsTheSeed() throws IOException {
+        Path file = directory.resolve("manifest.json");
+        Files.writeString(
+                file,
+                JsonMapper.builder()
+                        .build()
+                        .writeValueAsString(Map.of(
+                                "identities",
+                                List.of(identity("00000000-0000-4000-a000-000000000001", "alice", "EUR", "1.00")),
+                                "accounts",
+                                List.of())));
+
+        assertThatThrownBy(() -> seederOf(file).run())
+                .isInstanceOf(SeedManifestException.class)
+                .hasMessage("seed manifest " + file + ": accounts is not a field of the manifest");
+    }
+
+    @Test
+    @DisplayName("A field an identity does not define stops the seed")
+    @SuppressWarnings("unchecked")
+    void aFieldAnIdentityDoesNotDefineStopsTheSeed() throws IOException {
+        Map<String, Object> identity =
+                new HashMap<>(identity("00000000-0000-4000-a000-000000000001", "alice", "EUR", "1.00"));
+        identity.put("email", "alice@example.com");
+        Path file = manifest(identity);
+
+        assertThatThrownBy(() -> seederOf(file).run())
+                .isInstanceOf(SeedManifestException.class)
+                .hasMessage("seed manifest " + file + ", identity 0: email is not a field of an identity");
+    }
+
+    @Test
+    @DisplayName("An identity that is not an object stops the seed")
+    void anIdentityThatIsNotAnObjectStopsTheSeed() throws IOException {
+        Path file = directory.resolve("manifest.json");
+        Files.writeString(file, "{\"identities\": [\"alice\"]}");
+
+        assertThatThrownBy(() -> seederOf(file).run())
+                .isInstanceOf(SeedManifestException.class)
+                .hasMessage("seed manifest " + file + ", identity 0: an identity must be an object");
     }
 
     @Test

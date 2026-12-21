@@ -6,6 +6,7 @@ import dev.treyer.sagapay.orchestrator.adapter.out.persistence.postgres.Transfer
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
@@ -48,6 +49,9 @@ class TransferResumptionJobTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private TransferSagaStepStorePort transferSagaStepStore;
 
     @Autowired
     private FakeLedgerFundsPort fakeLedgerFundsPort;
@@ -220,6 +224,8 @@ class TransferResumptionJobTest {
         assertThat(releaseOutcomes(transferId)).containsExactly("RETRY", "COMPENSATED");
     }
 
+    @Tag("M3-S36")
+    @DisplayName("A release the ledger refuses is not retried")
     @Test
     void resumptionDoesNotRetryAReleaseTheLedgerRefused() {
         UUID transferId = forceFailedTransferWithRelease("RETRY");
@@ -231,6 +237,12 @@ class TransferResumptionJobTest {
 
         assertThat(fakeLedgerFundsPort.releaseCallCount()).isEqualTo(1);
         assertThat(releaseOutcomes(transferId)).containsExactly("RETRY", "FAILED");
+        assertThat(transferSagaStepStore.listStepsOfTransfer(transferId))
+                .last()
+                .isInstanceOfSatisfying(
+                        TransferSagaStep.Release.Rejected.class,
+                        step -> assertThat(step.rejection())
+                                .isEqualTo(new TransferSagaStep.Rejection("INVALID_ARGUMENT", "bad id")));
     }
 
     @Test

@@ -29,6 +29,9 @@ import dev.treyer.sagapay.ledger.domain.ReservationStatus;
 import dev.treyer.sagapay.ledger.domain.TransferIdempotencyConflictException;
 import dev.treyer.sagapay.ledger.domain.WalletSnapshot;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -548,37 +551,45 @@ class LedgerServiceTest {
         releaseReservationUseCase.releaseReservation(transferId, reservationId);
     }
 
-    @Test
-    void releaseReservationOnAnAlreadyReleasedReservationChangesNothing() {
-        Account account = newAccount("EUR", "100.0000");
-        String transferId = UUID.randomUUID().toString();
-        UUID reservationId = reserve(transferId, account, RECIPIENT, "40.00");
-        releaseReservationUseCase.releaseReservation(transferId, reservationId);
+    @Nested
+    @Tag("M3-S37")
+    @DisplayName("Releasing a reservation no longer held changes nothing")
+    class ReleasingAReservationNoLongerHeld {
 
-        assertReleaseChangesNothing(transferId, reservationId, account, ReservationStatus.RELEASED);
-    }
+        @Test
+        void releaseReservationOnAnAlreadyReleasedReservationChangesNothing() {
+            Account account = newAccount("EUR", "100.0000");
+            String transferId = UUID.randomUUID().toString();
+            UUID reservationId = reserve(transferId, account, RECIPIENT, "40.00");
+            releaseReservationUseCase.releaseReservation(transferId, reservationId);
 
-    @Test
-    void releaseReservationOnAnExpiredReservationChangesNothing() {
-        Account account = newAccount("EUR", "100.0000");
-        String transferId = UUID.randomUUID().toString();
-        UUID reservationId = reserve(transferId, account, RECIPIENT, "40.00");
-        jdbcTemplate.update(
-                "UPDATE reservations SET expires_at = now() - interval '1 minute' WHERE transfer_id = ?", transferId);
-        expireOverdueReservationsUseCase.expireOverdueReservations();
+            assertReleaseChangesNothing(transferId, reservationId, account, ReservationStatus.RELEASED);
+        }
 
-        assertReleaseChangesNothing(transferId, reservationId, account, ReservationStatus.EXPIRED);
-    }
+        @Test
+        void releaseReservationOnAnExpiredReservationChangesNothing() {
+            Account account = newAccount("EUR", "100.0000");
+            String transferId = UUID.randomUUID().toString();
+            UUID reservationId = reserve(transferId, account, RECIPIENT, "40.00");
+            jdbcTemplate.update(
+                    "UPDATE reservations SET expires_at = now() - interval '1 minute' WHERE transfer_id = ?",
+                    transferId);
+            expireOverdueReservationsUseCase.expireOverdueReservations();
 
-    @Test
-    void releaseReservationOnAConsumedReservationChangesNothing() {
-        Account account = newAccount("EUR", "100.0000");
-        Account to = newAccount("EUR", "0.0000");
-        String transferId = UUID.randomUUID().toString();
-        UUID reservationId = reserve(transferId, account, to.getId(), "40.00");
-        postTransferUseCase.postTransfer(transferId, account.getId(), to.getId(), Money.newInstance("40.00", "EUR"));
+            assertReleaseChangesNothing(transferId, reservationId, account, ReservationStatus.EXPIRED);
+        }
 
-        assertReleaseChangesNothing(transferId, reservationId, account, ReservationStatus.CONSUMED);
+        @Test
+        void releaseReservationOnAConsumedReservationChangesNothing() {
+            Account account = newAccount("EUR", "100.0000");
+            Account to = newAccount("EUR", "0.0000");
+            String transferId = UUID.randomUUID().toString();
+            UUID reservationId = reserve(transferId, account, to.getId(), "40.00");
+            postTransferUseCase.postTransfer(
+                    transferId, account.getId(), to.getId(), Money.newInstance("40.00", "EUR"));
+
+            assertReleaseChangesNothing(transferId, reservationId, account, ReservationStatus.CONSUMED);
+        }
     }
 
     private UUID reserve(String transferId, Account account, UUID recipient, String amount) {

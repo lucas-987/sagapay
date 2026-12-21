@@ -2,6 +2,7 @@ package dev.treyer.sagapay.fraud.domain;
 
 import dev.treyer.sagapay.common.domain.Money;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -36,19 +37,26 @@ class FraudRuleTest {
                 .isEqualTo(fires);
     }
 
-    @Test
-    void newRecipientIsSilentWhenTheRecipientIsInTheRecentSet() {
-        assertThat(FraudRule.NEW_RECIPIENT.isTriggeredBy(transferOf("10.00"), activity(0, Set.of(RECIPIENT)), SETTINGS))
-                .isFalse();
-    }
+    @Nested
+    @Tag("M3-S09")
+    @DisplayName("The new-recipient rule fires for a recipient the sender has not paid recently")
+    class NewRecipientRule {
 
-    @Test
-    void newRecipientFiresWhenTheRecipientIsAbsentFromTheRecentSet() {
-        assertThat(FraudRule.NEW_RECIPIENT.isTriggeredBy(
-                        transferOf("10.00"), activity(0, Set.of(UUID.randomUUID())), SETTINGS))
-                .isTrue();
-        assertThat(FraudRule.NEW_RECIPIENT.isTriggeredBy(transferOf("10.00"), activity(0, Set.of()), SETTINGS))
-                .isTrue();
+        @Test
+        void newRecipientIsSilentWhenTheRecipientIsInTheRecentSet() {
+            assertThat(FraudRule.NEW_RECIPIENT.isTriggeredBy(
+                            transferOf("10.00"), activity(0, Set.of(RECIPIENT)), SETTINGS))
+                    .isFalse();
+        }
+
+        @Test
+        void newRecipientFiresWhenTheRecipientIsAbsentFromTheRecentSet() {
+            assertThat(FraudRule.NEW_RECIPIENT.isTriggeredBy(
+                            transferOf("10.00"), activity(0, Set.of(UUID.randomUUID())), SETTINGS))
+                    .isTrue();
+            assertThat(FraudRule.NEW_RECIPIENT.isTriggeredBy(transferOf("10.00"), activity(0, Set.of()), SETTINGS))
+                    .isTrue();
+        }
     }
 
     @Tag("M3-S08")

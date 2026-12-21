@@ -73,8 +73,7 @@ class TransferEventTraceTest {
                 .untilAsserted(() -> assertThat(jdbc.queryForObject(
                                 "select count(*) from outbox where aggregate_id = ?", Integer.class, transfer))
                         .isEqualTo(1));
-        return jdbc.queryForObject(
-                "select headers ->> 'traceparent' from outbox where aggregate_id = ?", String.class, transfer);
+        return jdbc.queryForObject("select traceparent from outbox where aggregate_id = ?", String.class, transfer);
     }
 
     /** Held over a window after the first result: a redelivery comes after the first processing. */

@@ -109,23 +109,22 @@ class TransferEventOutboxRowTest {
     }
 
     @Test
-    @DisplayName("The traceparent current when the event is written is stored in the headers of its row")
-    void theCurrentTraceparentIsStoredInTheHeaders() {
+    @DisplayName("The traceparent current when the event is written is stored in its row")
+    void theCurrentTraceparentIsStoredInTheRow() {
         Traceparent current = Traceparent.newInstance("4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7", true);
 
         TransferEventOutboxRow row = TransferEventOutboxRow.fromOutgoingTransferEvent(
                 new OutgoingTransferEvent.FundsReserved(TRANSFER, AT), JSON, Optional.of(current));
 
-        assertThat(row.getHeaders())
-                .isEqualTo("{\"traceparent\":\"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\"}");
+        assertThat(row.getTraceparent()).isEqualTo("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
     }
 
     @Test
-    @DisplayName("An event written outside any trace has empty headers")
-    void anEventWrittenOutsideAnyTraceHasEmptyHeaders() {
+    @DisplayName("An event written outside any trace stores no traceparent")
+    void anEventWrittenOutsideAnyTraceStoresNoTraceparent() {
         TransferEventOutboxRow row = TransferEventOutboxRow.fromOutgoingTransferEvent(
                 new OutgoingTransferEvent.FundsReserved(TRANSFER, AT), JSON, Optional.empty());
 
-        assertThat(row.getHeaders()).isEqualTo("{}");
+        assertThat(row.getTraceparent()).isNull();
     }
 }

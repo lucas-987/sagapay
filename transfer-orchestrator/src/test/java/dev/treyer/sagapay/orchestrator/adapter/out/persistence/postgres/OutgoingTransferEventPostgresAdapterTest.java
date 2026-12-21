@@ -71,8 +71,8 @@ class OutgoingTransferEventPostgresAdapterTest {
 
         adapter.enqueue(new OutgoingTransferEvent.FundsReserved(TRANSFER, AT));
 
-        assertThat(savedRow().getHeaders())
-                .isEqualTo("{\"traceparent\":\"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-" + flags + "\"}");
+        assertThat(savedRow().getTraceparent())
+                .isEqualTo("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-" + flags);
     }
 
     @Test
@@ -82,7 +82,7 @@ class OutgoingTransferEventPostgresAdapterTest {
 
         adapter.enqueue(new OutgoingTransferEvent.FundsReserved(TRANSFER, AT));
 
-        assertThat(savedRow().getHeaders()).isEqualTo("{}");
+        assertThat(savedRow().getTraceparent()).isNull();
     }
 
     @Test
@@ -92,7 +92,7 @@ class OutgoingTransferEventPostgresAdapterTest {
 
         adapter.enqueue(new OutgoingTransferEvent.FundsReserved(TRANSFER, AT));
 
-        assertThat(savedRow().getHeaders()).isEqualTo("{}");
+        assertThat(savedRow().getTraceparent()).isNull();
     }
 
     private TransferEventOutboxRow savedRow() {

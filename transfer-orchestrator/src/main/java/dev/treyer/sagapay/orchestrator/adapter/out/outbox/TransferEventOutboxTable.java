@@ -35,7 +35,7 @@ class TransferEventOutboxTable {
     List<PublishableEvent> listPublishable(int limit) {
         return jdbc.sql("""
                         select o.id, o.aggregate_id, o.partition_key, o.event_type, o.payload::text as payload,
-                               o.headers ->> 'traceparent' as traceparent
+                               o.traceparent
                         from outbox o
                         where o.published_at is null
                           and not exists (select 1 from outbox_quarantine q where q.partition_key = o.partition_key)

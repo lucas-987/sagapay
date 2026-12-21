@@ -81,26 +81,25 @@ class FraudResultOutboxRowTest {
     }
 
     @Test
-    @DisplayName("The traceparent current when the result is written is stored in the headers of its row")
-    void theCurrentTraceparentIsStoredInTheHeaders() {
+    @DisplayName("The traceparent current when the result is written is stored in its row")
+    void theCurrentTraceparentIsStoredInTheRow() {
         OutgoingFraudResultEvent event = new OutgoingFraudResultEvent.TransferCleared(
                 TRANSFER, SENDER, BigDecimal.ZERO, List.of(), "rules-v1", AT);
         Traceparent current = Traceparent.newInstance("4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7", true);
 
         FraudResultOutboxRow row = FraudResultOutboxRow.fromOutgoingFraudResultEvent(event, JSON, Optional.of(current));
 
-        assertThat(row.getHeaders())
-                .isEqualTo("{\"traceparent\":\"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\"}");
+        assertThat(row.getTraceparent()).isEqualTo("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
     }
 
     @Test
-    @DisplayName("A result written outside any trace has empty headers")
-    void aResultWrittenOutsideAnyTraceHasEmptyHeaders() {
+    @DisplayName("A result written outside any trace stores no traceparent")
+    void aResultWrittenOutsideAnyTraceStoresNoTraceparent() {
         OutgoingFraudResultEvent event = new OutgoingFraudResultEvent.TransferCleared(
                 TRANSFER, SENDER, BigDecimal.ZERO, List.of(), "rules-v1", AT);
 
         assertThat(FraudResultOutboxRow.fromOutgoingFraudResultEvent(event, JSON, Optional.empty())
-                        .getHeaders())
-                .isEqualTo("{}");
+                        .getTraceparent())
+                .isNull();
     }
 }

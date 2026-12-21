@@ -2,17 +2,17 @@ package dev.treyer.sagapay.fraud.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.common.trace.Traceparent;
 import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
  * A row of {@code outbox}, built only from the event it records: the payload column holds that
- * event's payload record and nothing else. The headers column holds the trace current when the event
- * was written, which the relay continues when it publishes.
+ * event's payload record and nothing else. The traceparent column holds the trace current when the
+ * event was written, which the relay continues when it publishes, and is null when there was none.
  */
 final class FraudResultOutboxRow {
 
@@ -23,16 +23,21 @@ final class FraudResultOutboxRow {
     private final UUID aggregateId;
     private final String eventType;
     private final String payload;
-    private final String headers;
+    private final @Nullable String traceparent;
 
     private FraudResultOutboxRow(
-            UUID id, String aggregateType, UUID aggregateId, String eventType, String payload, String headers) {
+            UUID id,
+            String aggregateType,
+            UUID aggregateId,
+            String eventType,
+            String payload,
+            @Nullable String traceparent) {
         this.id = Objects.requireNonNull(id, "id");
         this.aggregateType = Objects.requireNonNull(aggregateType, "aggregateType");
         this.aggregateId = Objects.requireNonNull(aggregateId, "aggregateId");
         this.eventType = Objects.requireNonNull(eventType, "eventType");
         this.payload = Objects.requireNonNull(payload, "payload");
-        this.headers = Objects.requireNonNull(headers, "headers");
+        this.traceparent = traceparent;
     }
 
     /** The id is the CloudEvent {@code id} of the publication, so a row republished after a crash keeps it. */
@@ -45,9 +50,7 @@ final class FraudResultOutboxRow {
                 event.transferId(),
                 payload.eventType().wireName(),
                 jsonMapper.writeValueAsString(payload),
-                jsonMapper.writeValueAsString(traceparent
-                        .map(current -> Map.of(Traceparent.HEADER_NAME, current.header()))
-                        .orElse(Map.of())));
+                traceparent.map(Traceparent::header).orElse(null));
     }
 
     UUID getId() {
@@ -70,7 +73,8 @@ final class FraudResultOutboxRow {
         return payload;
     }
 
-    String getHeaders() {
-        return headers;
+    @Nullable
+    String getTraceparent() {
+        return traceparent;
     }
 }

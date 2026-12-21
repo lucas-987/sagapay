@@ -103,7 +103,7 @@ class FraudResultTraceTest {
                                 "select status::text from transfers where id = ?", String.class, transferId))
                         .isEqualTo("POSTED"));
         return jdbcTemplate.queryForObject(
-                "select headers ->> 'traceparent' from outbox where aggregate_id = ? and event_type = 'TransferPosted'",
+                "select traceparent from outbox where aggregate_id = ? and event_type = 'TransferPosted'",
                 String.class,
                 transferId);
     }

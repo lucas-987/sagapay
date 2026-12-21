@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.sql.Types;
 import java.util.Optional;
 
 @Component
@@ -30,16 +31,15 @@ class FraudResultPostgresAdapter implements FraudResultPublishingPort {
         FraudResultOutboxRow row =
                 FraudResultOutboxRow.fromOutgoingFraudResultEvent(result, jsonMapper, findCurrentTraceparent());
         jdbc.sql("""
-                        insert into outbox (id, aggregate_type, aggregate_id, event_type, payload, headers)
-                        values (:id, :aggregateType, :aggregateId, :eventType, cast(:payload as jsonb),
-                                cast(:headers as jsonb))
+                        insert into outbox (id, aggregate_type, aggregate_id, event_type, payload, traceparent)
+                        values (:id, :aggregateType, :aggregateId, :eventType, cast(:payload as jsonb), :traceparent)
                         """)
                 .param("id", row.getId())
                 .param("aggregateType", row.getAggregateType())
                 .param("aggregateId", row.getAggregateId())
                 .param("eventType", row.getEventType())
                 .param("payload", row.getPayload())
-                .param("headers", row.getHeaders())
+                .param("traceparent", row.getTraceparent(), Types.VARCHAR)
                 .update();
     }
 

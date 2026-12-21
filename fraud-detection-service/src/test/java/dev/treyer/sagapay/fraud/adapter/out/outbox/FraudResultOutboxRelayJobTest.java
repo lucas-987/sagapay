@@ -6,6 +6,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.errors.RecordTooLargeException;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -16,6 +17,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -37,6 +39,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
@@ -106,14 +109,18 @@ class FraudResultOutboxRelayJobTest {
         return id;
     }
 
-    private String publishedTraceparentOf(UUID transfer, String headers) {
+    private void insertResult(UUID transfer, @Nullable String traceparent) {
         jdbc.update(
-                "insert into outbox (id, aggregate_type, aggregate_id, event_type, payload, headers)"
-                        + " values (?, 'Transfer', ?, 'TransferCleared', cast(? as jsonb), cast(? as jsonb))",
+                "insert into outbox (id, aggregate_type, aggregate_id, event_type, payload, traceparent)"
+                        + " values (?, 'Transfer', ?, 'TransferCleared', cast(? as jsonb), ?)",
                 UUID.randomUUID(),
                 transfer,
                 "{\"transferId\":\"" + transfer + "\"}",
-                headers);
+                traceparent);
+    }
+
+    private String publishedTraceparentOf(UUID transfer, @Nullable String traceparent) {
+        insertResult(transfer, traceparent);
         relay.drain();
         List<ConsumerRecord<String, String>> records = recordsOf(transfer);
         assertThat(records).hasSize(1);
@@ -123,19 +130,23 @@ class FraudResultOutboxRelayJobTest {
     @Test
     @DisplayName("A result stored in a trace is published in a child span of that trace")
     void aResultStoredInATraceIsPublishedInAChildSpanOfThatTrace() {
-        String traceparent = publishedTraceparentOf(
-                UUID.randomUUID(), "{\"traceparent\":\"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\"}");
+        String traceparent =
+                publishedTraceparentOf(UUID.randomUUID(), "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
 
         assertThat(traceparent).matches("00-4bf92f3577b34da6a3ce929d0e0e4736-(?!00f067aa0ba902b7)[0-9a-f]{16}-01");
     }
 
-    @ParameterizedTest(name = "headers {0}")
-    @CsvSource(
-            delimiter = '|',
-            value = {"{}", "{\"traceparent\":\"not-a-traceparent\"}"})
-    @DisplayName("A result stored without a readable trace is published in a new trace")
-    void aResultStoredWithoutAReadableTraceIsPublishedInANewTrace(String headers) {
-        assertThat(publishedTraceparentOf(UUID.randomUUID(), headers)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
+    @Test
+    @DisplayName("A result stored without a trace is published in a new trace")
+    void aResultStoredWithoutATraceIsPublishedInANewTrace() {
+        assertThat(publishedTraceparentOf(UUID.randomUUID(), null)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
+    }
+
+    @Test
+    @DisplayName("The table refuses a malformed traceparent")
+    void theTableRefusesAMalformedTraceparent() {
+        assertThatThrownBy(() -> insertResult(UUID.randomUUID(), "not-a-traceparent"))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     private List<ConsumerRecord<String, String>> recordsOf(UUID transfer) {

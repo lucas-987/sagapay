@@ -8,18 +8,18 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
  * A row of {@code outbox}, built only from the event it records: the payload column holds that
- * event's payload record and nothing else. The headers column holds the trace current when the event
- * was written, which the relay continues when it publishes.
+ * event's payload record and nothing else. The traceparent column holds the trace current when the
+ * event was written, which the relay continues when it publishes, and is null when there was none.
  */
 @Entity
 @Table(name = "outbox")
@@ -47,9 +47,8 @@ class TransferEventOutboxRow {
     @Column(name = "payload", nullable = false, updatable = false, columnDefinition = "jsonb")
     private String payload;
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "headers", nullable = false, updatable = false, columnDefinition = "jsonb")
-    private String headers;
+    @Column(name = "traceparent", updatable = false, length = 55)
+    private @Nullable String traceparent;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -63,7 +62,7 @@ class TransferEventOutboxRow {
             String partitionKey,
             String eventType,
             String payload,
-            String headers,
+            @Nullable String traceparent,
             Instant createdAt) {
         this.id = Objects.requireNonNull(id, "id");
         this.aggregateType = Objects.requireNonNull(aggregateType, "aggregateType");
@@ -71,7 +70,7 @@ class TransferEventOutboxRow {
         this.partitionKey = Objects.requireNonNull(partitionKey, "partitionKey");
         this.eventType = Objects.requireNonNull(eventType, "eventType");
         this.payload = Objects.requireNonNull(payload, "payload");
-        this.headers = Objects.requireNonNull(headers, "headers");
+        this.traceparent = traceparent;
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
     }
 
@@ -86,9 +85,7 @@ class TransferEventOutboxRow {
                 payload.senderId().toString(),
                 payload.eventType(),
                 jsonMapper.writeValueAsString(payload),
-                jsonMapper.writeValueAsString(traceparent
-                        .map(current -> Map.of(Traceparent.HEADER_NAME, current.header()))
-                        .orElse(Map.of())),
+                traceparent.map(Traceparent::header).orElse(null),
                 event.occurredAt());
     }
 
@@ -116,8 +113,9 @@ class TransferEventOutboxRow {
         return payload;
     }
 
-    String getHeaders() {
-        return headers;
+    @Nullable
+    String getTraceparent() {
+        return traceparent;
     }
 
     Instant getCreatedAt() {

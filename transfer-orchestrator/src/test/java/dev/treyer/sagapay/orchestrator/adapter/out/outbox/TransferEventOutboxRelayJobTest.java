@@ -8,6 +8,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.kafka.KafkaContainer;
 import tools.jackson.databind.json.JsonMapper;
@@ -37,6 +39,7 @@ import java.util.concurrent.Future;
 import javax.sql.DataSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(properties = "outbox.poll-interval-ms=3600000")
@@ -104,16 +107,16 @@ class TransferEventOutboxRelayJobTest {
         return id;
     }
 
-    private UUID newUnpublishedRowWithHeaders(UUID senderId, String headers) {
+    private UUID newUnpublishedRowWithTraceparent(UUID senderId, @Nullable String traceparent) {
         UUID id = UUID.randomUUID();
         jdbcTemplate.update(
-                "insert into outbox (id, aggregate_type, aggregate_id, partition_key, event_type, payload, headers)"
-                        + " values (?, 'Transfer', ?, ?, 'TransferInitiated', cast(? as jsonb), cast(? as jsonb))",
+                "insert into outbox (id, aggregate_type, aggregate_id, partition_key, event_type, payload, traceparent)"
+                        + " values (?, 'Transfer', ?, ?, 'TransferInitiated', cast(? as jsonb), ?)",
                 id,
                 UUID.randomUUID(),
                 senderId.toString(),
                 "{\"senderId\":\"" + senderId + "\"}",
-                headers);
+                traceparent);
         return id;
     }
 
@@ -293,8 +296,7 @@ class TransferEventOutboxRelayJobTest {
     @Test
     void aRowStoredInATraceIsPublishedInAChildSpanOfThatTrace() {
         UUID senderId = UUID.randomUUID();
-        newUnpublishedRowWithHeaders(
-                senderId, "{\"traceparent\":\"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\"}");
+        newUnpublishedRowWithTraceparent(senderId, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
 
         String traceparent = publishedTraceparentOf(senderId);
 
@@ -304,16 +306,16 @@ class TransferEventOutboxRelayJobTest {
     @Test
     void aRowWithoutAStoredTraceIsPublishedInANewTrace() {
         UUID senderId = UUID.randomUUID();
-        newUnpublishedRowWithHeaders(senderId, "{}");
+        newUnpublishedRowWithTraceparent(senderId, null);
 
         assertThat(publishedTraceparentOf(senderId)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
     }
 
     @Test
-    void aRowWithAMalformedStoredTraceIsPublishedInANewTrace() {
+    void theTableRefusesAMalformedTraceparent() {
         UUID senderId = UUID.randomUUID();
-        newUnpublishedRowWithHeaders(senderId, "{\"traceparent\":\"not-a-traceparent\"}");
 
-        assertThat(publishedTraceparentOf(senderId)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
+        assertThatThrownBy(() -> newUnpublishedRowWithTraceparent(senderId, "not-a-traceparent"))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 }

@@ -78,13 +78,13 @@ class TransferEventOutboxJpaRepositoryTest {
         entityManager.clear();
         return (String) entityManager
                 .getEntityManager()
-                .createNativeQuery("select headers ->> 'traceparent' from outbox where id = ?1")
+                .createNativeQuery("select traceparent from outbox where id = ?1")
                 .setParameter(1, saved.getId())
                 .getSingleResult();
     }
 
     @Test
-    void aRowStoresTheTraceparentOfItsEventInItsJsonbHeaders() {
+    void aRowStoresTheTraceparentOfItsEvent() {
         assertThat(storedTraceparent(Optional.of(
                         Traceparent.newInstance("4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7", true))))
                 .isEqualTo("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");

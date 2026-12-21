@@ -108,7 +108,7 @@ class FraudPostgresAdaptersTest {
 
         Map<String, Object> row = jdbcTemplate.queryForMap(
                 "select id, aggregate_type, aggregate_id, event_type, payload::text as payload,"
-                        + " headers::text as headers, published_at from outbox");
+                        + " traceparent, published_at from outbox");
         // The id is drawn at random: only its presence is checked.
         assertThat(row.get("id")).isNotNull();
         assertThat(row.get("aggregate_type")).isEqualTo("Transfer");
@@ -119,7 +119,7 @@ class FraudPostgresAdaptersTest {
                         + "\",\"decision\":\"FLAGGED\",\"score\":0.70,"
                         + "\"reasons\":[\"NEW_RECIPIENT\",\"AMOUNT_ROUND\"],\"modelVersion\":\"rules-v1\","
                         + "\"ts\":\"2026-03-01T10:15:30Z\"}"));
-        assertThat(row.get("headers")).isEqualTo("{}");
+        assertThat(row.get("traceparent")).isNull();
         assertThat(row.get("published_at")).isNull();
     }
 
@@ -143,7 +143,7 @@ class FraudPostgresAdaptersTest {
                         "rules-v1",
                         Instant.parse("2026-03-01T10:15:30Z")));
 
-        assertThat(jdbcTemplate.queryForObject("select headers ->> 'traceparent' from outbox", String.class))
+        assertThat(jdbcTemplate.queryForObject("select traceparent from outbox", String.class))
                 .isEqualTo("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
     }
 
@@ -161,7 +161,7 @@ class FraudPostgresAdaptersTest {
                         "rules-v1",
                         Instant.parse("2026-03-01T10:15:30Z")));
 
-        assertThat(jdbcTemplate.queryForObject("select headers::text from outbox", String.class))
-                .isEqualTo("{}");
+        assertThat(jdbcTemplate.queryForObject("select traceparent from outbox", String.class))
+                .isNull();
     }
 }

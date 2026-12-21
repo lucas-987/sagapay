@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  */
 public record Traceparent(String traceId, String spanId, int flags) {
 
-    /** The name of the Kafka header, and of the key under which an outbox row stores the value. */
+    /** The name of the Kafka header that carries the value. */
     public static final String HEADER_NAME = "traceparent";
 
     private static final Pattern FORMAT =

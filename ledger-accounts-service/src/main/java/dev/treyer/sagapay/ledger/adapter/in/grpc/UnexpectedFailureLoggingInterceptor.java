@@ -9,7 +9,6 @@ import io.grpc.ServerInterceptor;
 import io.grpc.Status;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.grpc.server.GlobalServerInterceptor;
 import org.springframework.stereotype.Component;
@@ -18,12 +17,13 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
 
 /**
  * Writes the one ERROR line of a call closed {@code INTERNAL} with a cause (see
- * {@link LedgerGrpcExceptionAdvice}). It must sit outside Spring gRPC's exception handling,
- * a precedence tie that {@code LedgerGrpcUnexpectedFailureTest} pins; the line has no trace id.
+ * {@link LedgerGrpcExceptionAdvice}). It sits outside the exception handling, whose status it reads,
+ * and inside the observation, so the line carries the call's trace (see
+ * {@link GrpcServerInterceptorConfig}).
  */
 @Component
 @GlobalServerInterceptor
-@Order(Ordered.HIGHEST_PRECEDENCE)
+@Order(GrpcServerInterceptorConfig.UNEXPECTED_FAILURE_LOGGING_ORDER)
 class UnexpectedFailureLoggingInterceptor implements ServerInterceptor {
 
     private static final Logger log = LoggerFactory.getLogger(UnexpectedFailureLoggingInterceptor.class);

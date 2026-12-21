@@ -1,14 +1,22 @@
+import { readFileSync } from 'node:fs';
 import os from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatAccountingReport } from '../accounting/run.mjs';
 import { describeFollowedTransfer, diagnoseOutage, followTransfer } from './diagnosis.mjs';
 import { computePerformance, describeMachine } from './evidence.mjs';
-import { parseChaosSettings } from './settings.mjs';
+import { parseChaosSettings, readLedgerScrapeIntervalSeconds } from './settings.mjs';
 import { createChaosSteps } from './steps.mjs';
 import { startCommand } from '../run/compose.mjs';
 import { K6_IMAGE, getDefaultRunDirectory, getWorkloadCommand, prepareLoadStack, reportActiveSettings } from '../run/load-run.mjs';
 import { MILLISECONDS_PER_SECOND } from './time-units.mjs';
+
+// The configuration the stack's Prometheus runs with: the outage must last long enough for it to see.
+const PROMETHEUS_CONFIGURATION = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '../..',
+  'observability/prometheus/prometheus.yml',
+);
 
 const POLL_INTERVAL_MS = 500;
 // Grafana shows what happened a scrape, or a batch of spans and logs, after it happened.
@@ -252,7 +260,10 @@ export const reportChaosRun = async ({ execute, runDirectory, writeStdout, write
 };
 
 const main = async () => {
-  const settings = parseChaosSettings(process.argv.slice(2));
+  const settings = parseChaosSettings(
+    process.argv.slice(2),
+    readLedgerScrapeIntervalSeconds(readFileSync(PROMETHEUS_CONFIGURATION, 'utf8')),
+  );
   const runDirectory = resolve(settings.runDirectory ?? getDefaultRunDirectory());
   const steps = createChaosSteps({
     prepareStack: () => prepareLoadStack({ profileName: settings.profile, seed: settings.seed, runDirectory, observability: true }),

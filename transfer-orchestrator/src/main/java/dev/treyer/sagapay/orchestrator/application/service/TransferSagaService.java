@@ -19,12 +19,12 @@ import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableExc
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferFollowUp;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferFollowUp;
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferTracingPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferTracingPort;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -385,35 +386,53 @@ public class TransferSagaService
                         () -> transferBacklog.listTransfersWithOverdueConfirmation(now, overdueBatchSize),
                         transfer -> transitionWriter.tryApplyConfirmationExpired(transfer.getId(), transfer),
                         TransferFailureReason.VERIFICATION_EXPIRED));
-        int ended = 0;
+        AtomicInteger failedCount = new AtomicInteger();
         try {
             for (Deadline deadline : deadlines) {
                 for (Transfer transfer : deadline.overdue().get()) {
-                    try {
-                        if (!deadline.tryFail().test(transfer)) {
-                            continue;
-                        }
-                        ended++;
-                        transferMetrics.markTransferFailed();
-                        log.info(
-                                "overdue transfer failed",
-                                kv("transfer.id", transfer.getId()),
-                                kv("transfer.failure_reason", deadline.failureReason()));
-                        releaseReservation(transfer);
-                    } catch (LedgerUnavailableException e) {
-                        throw e;
-                    } catch (RuntimeException e) {
-                        // One bad transfer must not keep the others' reservations held.
-                        log.error("overdue transfer could not be ended", kv("transfer.id", transfer.getId()), e);
-                    }
+                    expireLoggingFailure(transfer, deadline, failedCount);
                 }
             }
         } catch (LedgerUnavailableException e) {
             // The pending release is left to the resumption job; the remaining transfers
             // need the same ledger and stay overdue for the next run.
-            log.warn("ledger unavailable, expiry run stopped early", kv("transfer.failed.count", ended), e);
+            log.warn("ledger unavailable, expiry run stopped early", kv("transfer.failed.count", failedCount.get()), e);
         }
-        return ended;
+        return failedCount.get();
+    }
+
+    /**
+     * Fails one overdue transfer and releases its reservation, in a trace of its own, and counts it
+     * once it is failed, even when its release then fails. The failure is logged inside the trace;
+     * one bad transfer must not keep the others' reservations held, so only an unavailable ledger
+     * leaves this method.
+     */
+    private void expireLoggingFailure(Transfer transfer, Deadline deadline, AtomicInteger failedCount) {
+        try {
+            transferTracing.runInOwnTrace(TransferFollowUp.EXPIRY, transfer.getId(), () -> {
+                try {
+                    if (!deadline.tryFail().test(transfer)) {
+                        return;
+                    }
+                    failedCount.incrementAndGet();
+                    transferMetrics.markTransferFailed();
+                    log.info(
+                            "overdue transfer failed",
+                            kv("transfer.id", transfer.getId()),
+                            kv("transfer.failure_reason", deadline.failureReason()));
+                    releaseReservation(transfer);
+                } catch (LedgerUnavailableException e) {
+                    throw e;
+                } catch (RuntimeException e) {
+                    log.error("overdue transfer could not be ended", kv("transfer.id", transfer.getId()), e);
+                    throw e;
+                }
+            });
+        } catch (LedgerUnavailableException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            // Logged in the transfer's trace; the next transfers are expired all the same.
+        }
     }
 
     /** A refusal ends the step; an unavailability propagates and leaves it

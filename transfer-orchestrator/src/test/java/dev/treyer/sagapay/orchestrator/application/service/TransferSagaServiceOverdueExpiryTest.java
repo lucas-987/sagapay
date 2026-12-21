@@ -36,6 +36,7 @@ class TransferSagaServiceOverdueExpiryTest {
     private final TransferBacklogPort transferBacklog = mock(TransferBacklogPort.class);
     private final LedgerFundsPort ledgerFunds = mock(LedgerFundsPort.class);
     private final TransferSagaTransitionWriter writer = mock(TransferSagaTransitionWriter.class);
+    private final RecordingTransferTracing transferTracing = new RecordingTransferTracing();
     private final TransferSagaService service = new TransferSagaService(
             transferInitiation,
             transferLookup,
@@ -45,7 +46,7 @@ class TransferSagaServiceOverdueExpiryTest {
             ledgerFunds,
             writer,
             mock(TransferMetricsPort.class),
-            new RecordingTransferTracing(),
+            transferTracing,
             Clock.systemUTC(),
             new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100),
             "code");
@@ -100,6 +101,13 @@ class TransferSagaServiceOverdueExpiryTest {
         assertThat(ended).isEqualTo(1);
         verify(ledgerFunds).releaseReservation(healthy.getId().toString(), healthy.getReservationId());
         verify(ledgerFunds, never()).releaseReservation(broken.getId().toString(), broken.getReservationId());
+        assertThat(transferTracing.events())
+                .containsExactly(
+                        "opened EXPIRY " + broken.getId(),
+                        "failed " + broken.getId() + " by IllegalStateException",
+                        "closed " + broken.getId(),
+                        "opened EXPIRY " + healthy.getId(),
+                        "closed " + healthy.getId());
     }
 
     @Test
@@ -132,6 +140,11 @@ class TransferSagaServiceOverdueExpiryTest {
 
         assertThat(firstRun).isEqualTo(1);
         verify(writer, never()).tryApplyConfirmationExpired(any(), eq(blocked));
+        assertThat(transferTracing.events())
+                .containsExactly(
+                        "opened EXPIRY " + screening.getId(),
+                        "failed " + screening.getId() + " by LedgerUnavailableException",
+                        "closed " + screening.getId());
 
         int secondRun = service.expireOverdueTransfers();
 

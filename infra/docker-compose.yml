@@ -368,17 +368,14 @@ services:
     logging: *container-logs
     profiles: [observability]
     image: prom/prometheus:v3.5.0
-    # A Prometheus configuration reads no environment variable: the credential files its
-    # `basic_auth` names are written here from the same variables the services read.
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        printf '%s' "$$SCRAPER_USERNAME" > /tmp/scraper_username
-        printf '%s' "$$SCRAPER_PASSWORD" > /tmp/scraper_password
-        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
-    environment:
-      SCRAPER_USERNAME: ${SCRAPER_USERNAME:-scraper}
-      SCRAPER_PASSWORD: ${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}
+    # A Prometheus configuration reads no environment variable: its `basic_auth` reads the
+    # scraper's name and password from files, made by Compose from the variables the services read.
+    # The password is a secret, so it stays out of the container's environment.
+    configs:
+      - source: scraper_username
+        target: /etc/prometheus/scraper_username
+    secrets:
+      - scraper_password
     volumes:
       - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
@@ -492,6 +489,16 @@ services:
       timeout: 3s
       retries: 10
       start_period: 10s
+
+# The scraper's credential as files, for Prometheus. A secret's value has no fallback: SCRAPER_PASSWORD is
+# already required by every service above, so the stack does not start without it.
+configs:
+  scraper_username:
+    content: ${SCRAPER_USERNAME:-scraper}
+
+secrets:
+  scraper_password:
+    environment: SCRAPER_PASSWORD
 
 volumes:
   pgdata:

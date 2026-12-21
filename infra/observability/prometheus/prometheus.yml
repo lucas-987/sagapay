@@ -5,14 +5,14 @@ global:
 rule_files:
   - /etc/prometheus/alerts.yml
 
-# The credential files are written by the container's start command from SCRAPER_USERNAME and
-# SCRAPER_PASSWORD: a Prometheus configuration reads no environment variable.
+# The credential files are made by Compose from SCRAPER_USERNAME (a config) and SCRAPER_PASSWORD (a
+# secret): a Prometheus configuration reads no environment variable.
 scrape_configs:
   - job_name: api-gateway
     metrics_path: /actuator/prometheus
     basic_auth: &scraper
-      username_file: /tmp/scraper_username
-      password_file: /tmp/scraper_password
+      username_file: /etc/prometheus/scraper_username
+      password_file: /run/secrets/scraper_password
     static_configs:
       - targets: ["api-gateway:9080"]
 

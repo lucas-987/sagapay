@@ -386,23 +386,25 @@ class ComposeObservabilityTest {
     }
 
     private static Map<String, String> scraperCredential() {
-        return Map.of("username_file", "/tmp/scraper_username", "password_file", "/tmp/scraper_password");
+        return Map.of(
+                "username_file", "/etc/prometheus/scraper_username",
+                "password_file", "/run/secrets/scraper_password");
     }
 
+    @SuppressWarnings("unchecked")
     @Test
-    void prometheusWritesTheCredentialFilesFromTheScraperVariablesTheServicesRead() throws IOException {
+    void prometheusReadsTheScraperCredentialFromFilesComposeMakesOfTheScraperVariables() throws IOException {
+        Map<String, Object> compose = yamlOf(INFRA.resolve("docker-compose.yml"));
         Map<String, Object> prometheus = servicesOfCompose().get("prometheus");
 
-        assertThat(prometheus.get("environment"))
-                .isEqualTo(Map.of(
-                        "SCRAPER_USERNAME", "${SCRAPER_USERNAME:-scraper}",
-                        "SCRAPER_PASSWORD", "${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}"));
-        assertThat(prometheus.get("entrypoint")).isEqualTo(List.of("/bin/sh", "-c"));
-        assertThat(prometheus.get("command")).isEqualTo(List.of("""
-                        printf '%s' "$$SCRAPER_USERNAME" > /tmp/scraper_username
-                        printf '%s' "$$SCRAPER_PASSWORD" > /tmp/scraper_password
-                        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus
-                        """));
+        assertThat(prometheus.get("configs"))
+                .isEqualTo(List.of(Map.of("source", "scraper_username", "target", "/etc/prometheus/scraper_username")));
+        assertThat(prometheus.get("secrets")).isEqualTo(List.of("scraper_password"));
+        assertThat(((Map<String, Object>) compose.get("configs")).get("scraper_username"))
+                .isEqualTo(Map.of("content", "${SCRAPER_USERNAME:-scraper}"));
+        assertThat(((Map<String, Object>) compose.get("secrets")).get("scraper_password"))
+                .isEqualTo(Map.of("environment", "SCRAPER_PASSWORD"));
+        assertThat(prometheus).doesNotContainKeys("environment", "entrypoint", "command");
     }
 
     @SuppressWarnings("unchecked")

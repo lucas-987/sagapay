@@ -133,6 +133,29 @@ class ComposeObservabilityTest {
         }
     }
 
+    @Test
+    void theServicesTakeTheBoundsOfTheirLogFilesFromTheEnvironment() throws IOException {
+        Map<String, Map<String, Object>> services = servicesOfCompose();
+
+        for (String service : SERVICES_WITH_LOGS) {
+            assertThat(environmentOf(services.get(service)))
+                    .as(service)
+                    .containsEntry("LOG_FILE_MAX_SIZE", "${LOG_FILE_MAX_SIZE:-10MB}")
+                    .containsEntry("LOG_FILE_MAX_FILES", "${LOG_FILE_MAX_FILES:-4}");
+        }
+    }
+
+    @Test
+    void everyContainerBoundsItsStandardOutputOnDisk() throws IOException {
+        Map<String, Map<String, Object>> services = servicesOfCompose();
+
+        assertThat(services)
+                .allSatisfy((name, service) -> assertThat(service.get("logging"))
+                        .as(name)
+                        .isEqualTo(
+                                Map.of("driver", "json-file", "options", Map.of("max-size", "10m", "max-file", "5"))));
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> environmentOf(Map<String, Object> service) {
         return (Map<String, Object>) service.get("environment");

@@ -1,8 +1,22 @@
 # Every published port binds the loopback address: the stack carries its tokens and secrets over
 # plain HTTP, so only the machine that runs it may reach it. The management ports (9080 to 9083)
 # carry Actuator and are never published: only the services' network reaches them.
+# Every container's standard output is bounded on disk: Docker's default driver keeps it all
+# otherwise. It mirrors the bound of the services' log files.
+x-container-logs: &container-logs
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+# Bounds of the services' rolling log files; unset, the shared Logback configuration's defaults apply.
+x-log-file-bounds: &log-file-bounds
+  LOG_FILE_MAX_SIZE: ${LOG_FILE_MAX_SIZE:-10MB}
+  LOG_FILE_MAX_FILES: ${LOG_FILE_MAX_FILES:-4}
+
 services:
   postgres:
+    logging: *container-logs
     image: postgres:17
     environment:
       POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
@@ -20,6 +34,7 @@ services:
       retries: 10
 
   ledger-accounts-service:
+    logging: *container-logs
     build:
       context: ..
       dockerfile: ledger-accounts-service/Dockerfile
@@ -36,6 +51,7 @@ services:
       - ${SAGAPAY_SEED_MANIFEST:-./seed/sample-manifest.json}:/seed/manifest.json:ro
       - ledger-accounts-service-logs:/var/log/sagapay
     environment:
+      <<: *log-file-bounds
       # `local` seeds the accounts of the manifest. REST takes a token of the realm and serves its owner's
       # wallet; gRPC admits only the orchestrator's token. Both are checked against the keys and
       # issuer below. The gRPC port is not published: only the services of this network reach it.
@@ -69,6 +85,7 @@ services:
   # Its own container rather than a second database on `postgres`: each service
   # owns its data store, and no multi-database init script is needed.
   postgres-orchestrator:
+    logging: *container-logs
     image: postgres:17
     environment:
       POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
@@ -86,6 +103,7 @@ services:
 
   # KRaft mode, no ZooKeeper; the same image family as Testcontainers' KafkaContainer.
   kafka:
+    logging: *container-logs
     image: apache/kafka:4.3.1
     environment:
       KAFKA_NODE_ID: 1
@@ -116,6 +134,7 @@ services:
 
   # Creates the topics, then exits.
   kafka-init:
+    logging: *container-logs
     image: apache/kafka:4.3.1
     depends_on:
       kafka:
@@ -133,6 +152,7 @@ services:
         echo "topics created"
 
   transfer-orchestrator:
+    logging: *container-logs
     build:
       context: ..
       dockerfile: transfer-orchestrator/Dockerfile
@@ -150,6 +170,7 @@ services:
     volumes:
       - transfer-orchestrator-logs:/var/log/sagapay
     environment:
+      <<: *log-file-bounds
       SPRING_PROFILES_ACTIVE: local
       # Spans go to the Collector, which only exists under the observability profile: without it
       # the exporter reports a failed export and the service carries on.
@@ -189,6 +210,7 @@ services:
       start_period: 20s
 
   postgres-fraud:
+    logging: *container-logs
     image: postgres:17
     environment:
       POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
@@ -205,6 +227,7 @@ services:
       retries: 10
 
   redis:
+    logging: *container-logs
     image: redis:7.4-alpine
     ports:
       - "127.0.0.1:6379:6379"
@@ -215,6 +238,7 @@ services:
       retries: 10
 
   fraud-detection-service:
+    logging: *container-logs
     build:
       context: ..
       dockerfile: fraud-detection-service/Dockerfile
@@ -234,6 +258,7 @@ services:
     volumes:
       - fraud-detection-service-logs:/var/log/sagapay
     environment:
+      <<: *log-file-bounds
       # Spans go to the Collector, which only exists under the observability profile: without it
       # the exporter reports a failed export and the service carries on.
       OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
@@ -259,6 +284,7 @@ services:
   # The public entry. It keeps no state: no store of its own, only the identity provider's keys to
   # validate tokens and the two services it routes to.
   api-gateway:
+    logging: *container-logs
     build:
       context: ..
       dockerfile: api-gateway/Dockerfile
@@ -278,6 +304,7 @@ services:
     volumes:
       - api-gateway-logs:/var/log/sagapay
     environment:
+      <<: *log-file-bounds
       # Spans go to the Collector, which only exists under the observability profile: without it
       # the exporter reports a failed export and the service carries on.
       OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
@@ -297,6 +324,7 @@ services:
 
   # The identity provider. Local only: start-dev, an embedded database and plain HTTP.
   keycloak:
+    logging: *container-logs
     image: quay.io/keycloak/keycloak:26.4
     command: ["start-dev", "--import-realm"]
     # The users' passwords, which the realm file refers to by name. The path can be overridden so
@@ -337,6 +365,7 @@ services:
   # leaves it out. Prometheus reaches the services on their management ports, which no service
   # publishes, with the scraper credential.
   prometheus:
+    logging: *container-logs
     profiles: [observability]
     image: prom/prometheus:v3.5.0
     # A Prometheus configuration reads no environment variable: the credential files its
@@ -364,6 +393,7 @@ services:
 
   # Reads the consumer groups' offsets from the broker; its port is internal, Prometheus scrapes it.
   kafka-exporter:
+    logging: *container-logs
     profiles: [observability]
     image: danielqsj/kafka-exporter:v1.9.0
     command: ["--kafka.server=kafka:9092"]
@@ -375,6 +405,7 @@ services:
   # read-only mounts of their volumes. It runs as root: the volume of its offsets starts owned by
   # root and the image has no shell to change that. Its port is internal.
   otel-collector:
+    logging: *container-logs
     profiles: [observability]
     image: otel/opentelemetry-collector-contrib:0.139.0
     user: "0"
@@ -392,6 +423,7 @@ services:
 
   # Traces; the port is internal, the Collector writes and Grafana reads.
   tempo:
+    logging: *container-logs
     profiles: [observability]
     image: grafana/tempo:2.8.2
     command: ["-config.file=/etc/tempo/tempo.yaml"]
@@ -408,6 +440,7 @@ services:
 
   # Logs; the port is internal, the Collector writes and Grafana reads.
   loki:
+    logging: *container-logs
     profiles: [observability]
     image: grafana/loki:3.5.5
     command: ["-config.file=/etc/loki/loki.yaml"]
@@ -424,6 +457,7 @@ services:
   # Its data sources and views come from files: nothing to set up by hand. Anyone who reaches the
   # loopback port reads the views; the admin password comes from the environment.
   grafana:
+    logging: *container-logs
     profiles: [observability]
     image: grafana/grafana:12.2.0
     # An empty admin password makes Grafana keep its built-in default account. A `:?` guard on the

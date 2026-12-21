@@ -35,7 +35,7 @@
             "uid": "prometheus"
           },
           "expr": "outbox_oldest_unpublished_age_seconds",
-          "legendFormat": "{{application}}"
+          "legendFormat": "{{application}} {{outbox}}"
         }
       ],
       "fieldConfig": {
@@ -67,7 +67,7 @@
             "uid": "prometheus"
           },
           "expr": "outbox_quarantined_keys",
-          "legendFormat": "{{application}}"
+          "legendFormat": "{{application}} {{outbox}}"
         }
       ],
       "fieldConfig": {

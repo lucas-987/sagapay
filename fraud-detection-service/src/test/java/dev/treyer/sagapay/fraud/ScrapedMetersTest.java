@@ -32,7 +32,7 @@ class ScrapedMetersTest {
                         // The value of a sample depends on the run.
                         .map(line -> line.substring(0, line.lastIndexOf(' '))))
                 .containsExactlyInAnyOrder(
-                        "outbox_oldest_unpublished_age_seconds{application=\"fraud-detection-service\"}",
-                        "outbox_quarantined_keys{application=\"fraud-detection-service\"}");
+                        "outbox_oldest_unpublished_age_seconds{application=\"fraud-detection-service\",outbox=\"fraud-results\"}",
+                        "outbox_quarantined_keys{application=\"fraud-detection-service\",outbox=\"fraud-results\"}");
     }
 }

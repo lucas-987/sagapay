@@ -2,18 +2,32 @@ package dev.treyer.sagapay.fraud.adapter.out.outbox;
 
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.binder.MeterBinder;
 import org.springframework.stereotype.Component;
 
 /** Read from the database at each scrape: only the instance holding the publisher lock could keep
- * them up to date in memory, and a stalled outbox is exactly when no instance publishes. */
+ * them up to date in memory, and a stalled outbox is exactly when no instance publishes. The
+ * {@code outbox} tag names the events this outbox carries, so an alert says which outbox stalls. */
 @Component
-class FraudResultOutboxMetrics {
+class FraudResultOutboxMetrics implements MeterBinder {
 
-    FraudResultOutboxMetrics(MeterRegistry registry, FraudResultOutboxTable outbox) {
+    private static final String OUTBOX_TAG = "outbox";
+    private static final String OUTBOX_NAME = "fraud-results";
+
+    private final FraudResultOutboxTable outbox;
+
+    FraudResultOutboxMetrics(FraudResultOutboxTable outbox) {
+        this.outbox = outbox;
+    }
+
+    @Override
+    public void bindTo(MeterRegistry registry) {
         Gauge.builder("outbox.oldest.unpublished.age", outbox, FraudResultOutboxTable::oldestPublishableAgeSeconds)
                 .baseUnit("seconds")
+                .tag(OUTBOX_TAG, OUTBOX_NAME)
                 .register(registry);
         Gauge.builder("outbox.quarantined.keys", outbox, FraudResultOutboxTable::countQuarantinedKeys)
+                .tag(OUTBOX_TAG, OUTBOX_NAME)
                 .register(registry);
     }
 }

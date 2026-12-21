@@ -21,8 +21,8 @@ class DeclaredMetersTest {
                         Vocabulary.read(Path.of("../common"), Path.of("")),
                         Map.of(
                                 "confirmation.window.shortened", ExpectedMeter.withoutUnit(),
-                                "outbox.oldest.unpublished.age", ExpectedMeter.measuredIn("seconds"),
-                                "outbox.quarantined.keys", ExpectedMeter.withoutUnit(),
+                                "outbox.oldest.unpublished.age", ExpectedMeter.measuredIn("seconds", "outbox"),
+                                "outbox.quarantined.keys", ExpectedMeter.withoutUnit("outbox"),
                                 "transfer.settled", ExpectedMeter.withoutUnit("outcome"),
                                 "transfer.unsettled", ExpectedMeter.withoutUnit("status")),
                         List.of(

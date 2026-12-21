@@ -20,8 +20,8 @@ class DeclaredMetersTest {
                         "dev.treyer.sagapay.fraud",
                         Vocabulary.read(Path.of("../common"), Path.of("")),
                         Map.of(
-                                "outbox.oldest.unpublished.age", ExpectedMeter.measuredIn("seconds"),
-                                "outbox.quarantined.keys", ExpectedMeter.withoutUnit()),
+                                "outbox.oldest.unpublished.age", ExpectedMeter.measuredIn("seconds", "outbox"),
+                                "outbox.quarantined.keys", ExpectedMeter.withoutUnit("outbox")),
                         List.of("adapter.out.outbox.FraudResultOutboxMetrics"),
                         Mockito::mock))
                 .isEmpty();

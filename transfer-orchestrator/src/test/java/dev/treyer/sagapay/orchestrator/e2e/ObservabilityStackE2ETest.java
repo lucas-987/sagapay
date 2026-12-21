@@ -211,9 +211,9 @@ class ObservabilityStackE2ETest {
     }
 
     @Test
-    @DisplayName("Prometheus loads the three alert rules")
+    @DisplayName("Prometheus loads the four alert rules")
     @SuppressWarnings("unchecked")
-    void prometheusLoadsTheThreeAlertRules() {
+    void prometheusLoadsTheFourAlertRules() {
         Map<String, Object> answer =
                 prometheus.get().uri("/api/v1/rules").retrieve().body(Map.class);
         List<Map<String, Object>> groups =
@@ -222,7 +222,11 @@ class ObservabilityStackE2ETest {
         assertThat(groups.stream()
                         .flatMap(group -> ((List<Map<String, Object>>) group.get("rules")).stream())
                         .map(rule -> rule.get("name")))
-                .containsExactlyInAnyOrder("OutboxNotDraining", "OutboxKeyQuarantined", "ConfirmationWindowShortened");
+                .containsExactlyInAnyOrder(
+                        "OutboxNotDraining",
+                        "OutboxKeyQuarantined",
+                        "ConfirmationWindowShortened",
+                        "GatewayCircuitBreakerOpen");
     }
 
     @Test

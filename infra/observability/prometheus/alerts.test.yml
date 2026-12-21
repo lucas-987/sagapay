@@ -99,3 +99,43 @@ tests:
       - eval_time: 20m
         alertname: ConfirmationWindowShortened
         exp_alerts: []
+
+  - interval: 15s
+    name: a gateway breaker that does not close for 2 minutes raises an alert
+    input_series:
+      - series: 'resilience4j_circuitbreaker_state{application="api-gateway",name="ledger",state="closed"}'
+        values: "0+0x20"
+    alert_rule_test:
+      - eval_time: 1m45s
+        alertname: GatewayCircuitBreakerOpen
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: GatewayCircuitBreakerOpen
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              application: api-gateway
+              name: ledger
+              state: closed
+            exp_annotations:
+              summary: "The gateway's circuit breaker ledger has not closed for 2 minutes and refuses calls to its service"
+
+  - interval: 15s
+    name: a gateway breaker that closes before 2 minutes raises no alert
+    input_series:
+      - series: 'resilience4j_circuitbreaker_state{application="api-gateway",name="transfers",state="closed"}'
+        values: "0+0x6 1+0x20"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: GatewayCircuitBreakerOpen
+        exp_alerts: []
+
+  - interval: 15s
+    name: the breaker of a service raises no gateway alert
+    input_series:
+      - series: 'resilience4j_circuitbreaker_state{application="transfer-orchestrator",name="ledger",state="closed"}'
+        values: "0+0x20"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: GatewayCircuitBreakerOpen
+        exp_alerts: []

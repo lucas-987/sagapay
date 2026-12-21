@@ -47,7 +47,7 @@ class PromtoolRulesTest {
     @Test
     void theAlertRulesPassPromtoolCheckRules() throws IOException {
         assertThat(runPromtool("check", "rules", "alerts.yml"))
-                .isEqualTo("Checking alerts.yml\n  SUCCESS: 3 rules found\n\n");
+                .isEqualTo("Checking alerts.yml\n  SUCCESS: 4 rules found\n\n");
     }
 
     @Test
@@ -61,7 +61,7 @@ class PromtoolRulesTest {
     }
 
     @Test
-    void theRulesDeclareExactlyTheThreeAlertsWithTheirThresholds() throws IOException {
+    void theRulesDeclareExactlyTheFourAlertsWithTheirThresholds() throws IOException {
         assertThat(alertsOfRules())
                 .containsExactly(
                         Map.of(
@@ -78,7 +78,14 @@ class PromtoolRulesTest {
                                 "expr",
                                 "increase(confirmation_window_shortened_total[15m]) > 0",
                                 "for",
-                                ""));
+                                ""),
+                        Map.of(
+                                "alert",
+                                "GatewayCircuitBreakerOpen",
+                                "expr",
+                                "resilience4j_circuitbreaker_state{application=\"api-gateway\",state=\"closed\"} == 0",
+                                "for",
+                                "2m"));
     }
 
     @SuppressWarnings("unchecked")

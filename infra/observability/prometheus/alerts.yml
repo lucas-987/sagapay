@@ -1,5 +1,5 @@
 # The alerts of the failure modes: an outbox that does not drain, a key that needs an operator, a
-# confirmation window the screening cut short. The age gauge already leaves out quarantined keys. An
+# confirmation window the screening cut short, a gateway breaker that stays open. The age gauge already leaves out quarantined keys. An
 # outbox is named by its service and its `outbox` label, since a service may hold several.
 groups:
   - name: sagapay
@@ -25,3 +25,12 @@ groups:
           severity: warning
         annotations:
           summary: "A confirmation window of {{ $labels.application }} was shortened in the last 15 minutes"
+
+      # On the closed state: under a lasting outage a breaker goes back and forth between open and half-open. The application tag leaves out a service's own breakers.
+      - alert: GatewayCircuitBreakerOpen
+        expr: resilience4j_circuitbreaker_state{application="api-gateway",state="closed"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The gateway's circuit breaker {{ $labels.name }} has not closed for 2 minutes and refuses calls to its service"

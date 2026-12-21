@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.ledger.config;
+package dev.treyer.sagapay.ledger.adapter.in.seed;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

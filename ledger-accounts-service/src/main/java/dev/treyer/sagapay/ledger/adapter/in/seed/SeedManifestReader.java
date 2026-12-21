@@ -1,4 +1,4 @@
-package dev.treyer.sagapay.ledger.config;
+package dev.treyer.sagapay.ledger.adapter.in.seed;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -15,7 +15,7 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /** Reads and checks the whole manifest, so that a faulty one creates no account at all. */
-public final class SeedManifestReader {
+final class SeedManifestReader {
 
     private static final Pattern UUID_PATTERN =
             Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
@@ -26,7 +26,7 @@ public final class SeedManifestReader {
 
     private SeedManifestReader() {}
 
-    public static List<SeedIdentity> read(Path path) {
+    static List<SeedIdentity> read(Path path) {
         String text;
         try {
             text = Files.readString(path);

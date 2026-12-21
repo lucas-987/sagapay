@@ -25,6 +25,8 @@ final class TypeNames {
             "org.springframework.grpc.server.service.GrpcService", "GrpcAdapter");
     private static final String SCHEDULED = "org.springframework.scheduling.annotation.Scheduled";
     private static final String KAFKA_LISTENER = "org.springframework.kafka.annotation.KafkaListener";
+    private static final String STARTUP_RUNNER = "org.springframework.boot.CommandLineRunner";
+    private static final String STARTUP_APPLICATION_RUNNER = "org.springframework.boot.ApplicationRunner";
     private static final String CONFIGURATION = "org.springframework.context.annotation.Configuration";
     private static final String CONFIGURATION_PROPERTIES =
             "org.springframework.boot.context.properties.ConfigurationProperties";
@@ -223,7 +225,8 @@ final class TypeNames {
         if (hasMethodAnnotatedWith(type, KAFKA_LISTENER) && !isNamedInChannel(name, layer, "Listener", "kafka")) {
             breaches.add("is not a <Subject>Listener of adapter.in.kafka");
         }
-        if (layer.isSeed() && !name.endsWith("Seeder")) {
+        // Only the runner that seeds is the seeder: the types it reads its input with sit beside it.
+        if (layer.isSeed() && isStartupRunner(type) && !name.endsWith("Seeder")) {
             breaches.add("is not named <Subject>Seeder");
         }
         return breaches;
@@ -258,6 +261,10 @@ final class TypeNames {
     // No adapter can implement a sealed outbound interface: it is the data a port carries.
     static boolean isOutboundPort(JavaClass type) {
         return type.isInterface() && !type.reflect().isSealed();
+    }
+
+    private static boolean isStartupRunner(JavaClass type) {
+        return type.isAssignableTo(STARTUP_RUNNER) || type.isAssignableTo(STARTUP_APPLICATION_RUNNER);
     }
 
     private static boolean hasMethodAnnotatedWith(JavaClass type, String annotation) {

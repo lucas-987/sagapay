@@ -1,7 +1,6 @@
 package dev.treyer.sagapay.ledger.adapter.in.seed;
 
 import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
-import dev.treyer.sagapay.ledger.config.SeedManifestException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

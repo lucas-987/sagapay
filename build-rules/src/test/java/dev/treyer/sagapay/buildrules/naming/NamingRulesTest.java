@@ -235,6 +235,7 @@ class NamingRulesTest {
                         "adapter.in.kafka.AccountConsumer: is not a <Subject>Listener of adapter.in.kafka"),
                 passes("adapter.in.seed.AccountSeeder"),
                 breaks("adapter.in.seed.AccountLoader", "adapter.in.seed.AccountLoader: is not named <Subject>Seeder"),
+                passes("adapter.in.seed.AccountManifestReader"),
                 passes("adapter.out.persistence.postgres.AccountPostgresAdapter"),
                 passes("adapter.out.persistence.postgres.AccountJpaRepository"),
                 passes("adapter.out.persistence.postgres.PostingPostgresRepository"),

@@ -1,8 +1,10 @@
 package dev.treyer.sagapay.ledger.application.service;
 
 import dev.treyer.sagapay.common.domain.Money;
+import dev.treyer.sagapay.ledger.application.port.in.AccountHandleTakenException;
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
+import dev.treyer.sagapay.ledger.application.port.in.AccountRegistration;
 import dev.treyer.sagapay.ledger.application.port.in.ComputeTotalBalanceQuery;
 import dev.treyer.sagapay.ledger.application.port.in.ExpireOverdueReservationsUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.GetBalanceQuery;
@@ -13,6 +15,7 @@ import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesQuery;
 import dev.treyer.sagapay.ledger.application.port.in.LookupAccountQuery;
 import dev.treyer.sagapay.ledger.application.port.in.PostTransferUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.PostingPageSizeOutOfBoundsException;
+import dev.treyer.sagapay.ledger.application.port.in.RegisterAccountUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ReleaseReservationUseCase;
 import dev.treyer.sagapay.ledger.application.port.in.ReserveFundsUseCase;
 import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
@@ -61,6 +64,7 @@ public class LedgerService
                 LookupAccountQuery,
                 LookupAccountNamesQuery,
                 ExpireOverdueReservationsUseCase,
+                RegisterAccountUseCase,
                 ComputeTotalBalanceQuery {
 
     private static final Logger log = LoggerFactory.getLogger(LedgerService.class);
@@ -257,6 +261,21 @@ public class LedgerService
     public AccountLookup lookupAccount(String handle) {
         Account account = accountStore.lookupByHandle(handle).orElseThrow(() -> new HandleUnknownException(handle));
         return new AccountLookup(account.getId(), account.getDisplayName());
+    }
+
+    @Override
+    @Transactional
+    public AccountRegistration registerAccount(Account account) {
+        Optional<Account> registered = accountStore.lookupByHandle(account.getHandle());
+        if (registered.isEmpty()) {
+            accountStore.register(account);
+            return AccountRegistration.REGISTERED;
+        }
+        UUID registeredId = registered.get().getId();
+        if (!registeredId.equals(account.getId())) {
+            throw new AccountHandleTakenException(account.getHandle(), registeredId);
+        }
+        return AccountRegistration.ALREADY_REGISTERED;
     }
 
     @Override

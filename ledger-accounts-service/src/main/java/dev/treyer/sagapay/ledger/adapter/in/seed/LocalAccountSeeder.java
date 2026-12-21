@@ -1,6 +1,8 @@
 package dev.treyer.sagapay.ledger.adapter.in.seed;
 
-import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
+import dev.treyer.sagapay.ledger.application.port.in.AccountHandleTakenException;
+import dev.treyer.sagapay.ledger.application.port.in.AccountRegistration;
+import dev.treyer.sagapay.ledger.application.port.in.RegisterAccountUseCase;
 import dev.treyer.sagapay.ledger.config.SeedProperties;
 import dev.treyer.sagapay.ledger.domain.Account;
 import org.slf4j.Logger;
@@ -13,7 +15,6 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 import static net.logstash.logback.argument.StructuredArguments.kv;
@@ -30,11 +31,11 @@ class LocalAccountSeeder implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(LocalAccountSeeder.class);
 
-    private final AccountStorePort accountStore;
+    private final RegisterAccountUseCase registerAccountUseCase;
     private final Path manifestPath;
 
-    LocalAccountSeeder(AccountStorePort accountStore, SeedProperties properties) {
-        this.accountStore = accountStore;
+    LocalAccountSeeder(RegisterAccountUseCase registerAccountUseCase, SeedProperties properties) {
+        this.registerAccountUseCase = registerAccountUseCase;
         this.manifestPath = Path.of(properties.manifestPath());
     }
 
@@ -46,20 +47,17 @@ class LocalAccountSeeder implements CommandLineRunner {
                 kv("seed.manifest.path", manifestPath.toString()),
                 kv("seed.accounts.count", identities.size()));
         for (SeedIdentity identity : identities) {
-            // The local database survives restarts and handle is unique:
-            // re-inserting would make startup fail.
-            Optional<Account> present = accountStore.lookupByHandle(identity.handle());
-            if (present.isPresent()) {
-                requireSameId(identity, present.get());
-                log.info("seed account already present, skipped", kv("account.handle", identity.handle()));
-                continue;
-            }
-            Account account = accountStore.register(new Account(
+            Account account = new Account(
                     UUID.fromString(identity.id()),
                     identity.handle(),
                     identity.displayName(),
                     identity.currency(),
-                    new BigDecimal(identity.openingBalance())));
+                    new BigDecimal(identity.openingBalance()));
+            // The local database survives restarts, so an account seeded before is left as it is.
+            if (register(account) == AccountRegistration.ALREADY_REGISTERED) {
+                log.info("seed account already present, skipped", kv("account.handle", identity.handle()));
+                continue;
+            }
             log.info(
                     "seed account created",
                     kv("account.id", account.getId()),
@@ -68,12 +66,15 @@ class LocalAccountSeeder implements CommandLineRunner {
     }
 
     // A volume seeded from another manifest would give the realm's users ids that no account has.
-    private void requireSameId(SeedIdentity identity, Account present) {
-        if (!present.getId().equals(UUID.fromString(identity.id()))) {
+    private AccountRegistration register(Account account) {
+        try {
+            return registerAccountUseCase.registerAccount(account);
+        } catch (AccountHandleTakenException e) {
             throw new SeedManifestException(
-                    "seed manifest " + manifestPath + ": the account " + identity.handle() + " exists with id "
-                            + present.getId() + " but the manifest gives " + identity.id()
-                            + "; reset the local database or fix the manifest");
+                    "seed manifest " + manifestPath + ": the account " + e.getHandle() + " exists with id "
+                            + e.getRegisteredId() + " but the manifest gives " + account.getId()
+                            + "; reset the local database or fix the manifest",
+                    e);
         }
     }
 }

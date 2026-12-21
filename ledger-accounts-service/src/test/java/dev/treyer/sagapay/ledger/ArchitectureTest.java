@@ -76,13 +76,10 @@ class ArchitectureTest {
             .dependOnClassesThat()
             .resideInAPackage("..ledger.adapter.out..");
 
-    // The local seed creates accounts, which no use case offers.
     @ArchTest
     static final ArchRule inboundAdaptersGoThroughUseCases = noClasses()
             .that()
             .resideInAPackage("..ledger.adapter.in..")
-            .and()
-            .doNotHaveSimpleName("LocalAccountSeeder")
             .should()
             .dependOnClassesThat()
             .resideInAPackage("..ledger.application.port.out..");

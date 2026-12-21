@@ -1,6 +1,6 @@
 package dev.treyer.sagapay.ledger.adapter.in.seed;
 
-import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
+import dev.treyer.sagapay.ledger.application.port.in.RegisterAccountUseCase;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,8 +25,8 @@ class LocalAccountSeederStartupTest {
     static class SeederConfiguration {
 
         @Bean
-        AccountStorePort accountStore() {
-            return mock(AccountStorePort.class);
+        RegisterAccountUseCase registerAccountUseCase() {
+            return mock(RegisterAccountUseCase.class);
         }
     }
 

@@ -1,6 +1,8 @@
 package dev.treyer.sagapay.ledger.adapter.in.seed;
 
-import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
+import dev.treyer.sagapay.ledger.application.port.in.AccountHandleTakenException;
+import dev.treyer.sagapay.ledger.application.port.in.AccountRegistration;
+import dev.treyer.sagapay.ledger.application.port.in.RegisterAccountUseCase;
 import dev.treyer.sagapay.ledger.config.SeedProperties;
 import dev.treyer.sagapay.ledger.domain.Account;
 import org.junit.jupiter.api.DisplayName;
@@ -19,7 +21,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -41,7 +42,7 @@ class LocalAccountSeederTest {
     @TempDir
     Path directory;
 
-    private final AccountStorePort accounts = mock(AccountStorePort.class);
+    private final RegisterAccountUseCase registerAccountUseCase = mock(RegisterAccountUseCase.class);
 
     private static Map<String, Object> identity(String id, String handle, String currency, String openingBalance) {
         return Map.of(
@@ -60,15 +61,14 @@ class LocalAccountSeederTest {
     }
 
     private LocalAccountSeeder seederOf(Path manifest) {
-        return new LocalAccountSeeder(accounts, new SeedProperties(manifest.toString()));
+        return new LocalAccountSeeder(registerAccountUseCase, new SeedProperties(manifest.toString()));
     }
 
     @Test
     @DisplayName("Each identity of the manifest is created with its id, handle, name, currency and opening balance")
     @SuppressWarnings("unchecked")
     void eachIdentityIsCreatedWithItsFields() throws IOException {
-        when(accounts.lookupByHandle(any())).thenReturn(Optional.empty());
-        when(accounts.register(any())).thenAnswer(call -> call.getArgument(0));
+        when(registerAccountUseCase.registerAccount(any())).thenReturn(AccountRegistration.REGISTERED);
         Path file = manifest(
                 identity("00000000-0000-4000-a000-000000000001", "alice", "EUR", "0.00"),
                 identity("00000000-0000-4000-a000-000000000002", "bob", "USD", "4.50"));
@@ -76,7 +76,7 @@ class LocalAccountSeederTest {
         seederOf(file).run();
 
         ArgumentCaptor<Account> created = ArgumentCaptor.forClass(Account.class);
-        verify(accounts, times(2)).register(created.capture());
+        verify(registerAccountUseCase, times(2)).registerAccount(created.capture());
         assertThat(created.getAllValues())
                 .extracting(
                         account -> account.getId().toString(),
@@ -103,60 +103,50 @@ class LocalAccountSeederTest {
     @DisplayName("An opening balance of four decimals, the most the ledger keeps, is created as written")
     @SuppressWarnings("unchecked")
     void anOpeningBalanceOfFourDecimalsIsCreatedAsWritten() throws IOException {
-        when(accounts.lookupByHandle(any())).thenReturn(Optional.empty());
-        when(accounts.register(any())).thenAnswer(call -> call.getArgument(0));
+        when(registerAccountUseCase.registerAccount(any())).thenReturn(AccountRegistration.REGISTERED);
         Path file = manifest(identity("00000000-0000-4000-a000-000000000001", "alice", "EUR", "1.2345"));
 
         seederOf(file).run();
 
         ArgumentCaptor<Account> created = ArgumentCaptor.forClass(Account.class);
-        verify(accounts).register(created.capture());
+        verify(registerAccountUseCase).registerAccount(created.capture());
         assertThat(created.getValue().getBalance()).isEqualTo(new BigDecimal("1.2345"));
     }
 
     @Test
-    @DisplayName("A handle already present is skipped and the others are created")
+    @DisplayName("An account already registered does not stop the others from being registered")
     @SuppressWarnings("unchecked")
-    void aHandleAlreadyPresentIsSkipped() throws IOException {
-        when(accounts.lookupByHandle(any())).thenReturn(Optional.empty());
-        when(accounts.lookupByHandle("marco"))
-                .thenReturn(Optional.of(new Account(
-                        UUID.fromString("00000000-0000-4000-a000-000000000013"),
-                        "marco",
-                        "Marco",
-                        "EUR",
-                        BigDecimal.ONE)));
-        when(accounts.register(any())).thenAnswer(call -> call.getArgument(0));
+    void anAccountAlreadyRegisteredDoesNotStopTheOthers() throws IOException {
+        when(registerAccountUseCase.registerAccount(any())).thenReturn(AccountRegistration.ALREADY_REGISTERED);
         Path file = manifest(
-                identity("00000000-0000-4000-a000-000000000001", "alice", "EUR", "1.00"),
-                identity("00000000-0000-4000-a000-000000000013", "marco", "EUR", "150000.00"));
+                identity("00000000-0000-4000-a000-000000000013", "marco", "EUR", "150000.00"),
+                identity("00000000-0000-4000-a000-000000000001", "alice", "EUR", "1.00"));
 
         seederOf(file).run();
 
-        ArgumentCaptor<Account> created = ArgumentCaptor.forClass(Account.class);
-        verify(accounts, times(1)).register(created.capture());
-        assertThat(created.getValue().getHandle()).isEqualTo("alice");
+        ArgumentCaptor<Account> registered = ArgumentCaptor.forClass(Account.class);
+        verify(registerAccountUseCase, times(2)).registerAccount(registered.capture());
+        assertThat(registered.getAllValues()).extracting(Account::getHandle).containsExactly("marco", "alice");
     }
 
     @Test
-    @DisplayName("A handle present with another id than the manifest's stops the seed, naming the handle and both ids")
+    @DisplayName("A handle taken by another id stops the seed, naming the handle and both ids")
     @SuppressWarnings("unchecked")
-    void aHandlePresentWithAnotherIdStopsTheSeed() throws IOException {
-        when(accounts.lookupByHandle("marco"))
-                .thenReturn(Optional.of(new Account(
-                        UUID.fromString("00000000-0000-4000-a000-0000000000ff"),
-                        "marco",
-                        "Marco",
-                        "EUR",
-                        BigDecimal.ONE)));
-        Path file = manifest(identity("00000000-0000-4000-a000-000000000013", "marco", "EUR", "1.00"));
+    void aHandleTakenByAnotherIdStopsTheSeed() throws IOException {
+        AccountHandleTakenException taken =
+                new AccountHandleTakenException("marco", UUID.fromString("00000000-0000-4000-a000-0000000000ff"));
+        when(registerAccountUseCase.registerAccount(any())).thenThrow(taken);
+        Path file = manifest(
+                identity("00000000-0000-4000-a000-000000000013", "marco", "EUR", "1.00"),
+                identity("00000000-0000-4000-a000-000000000001", "alice", "EUR", "1.00"));
 
         assertThatThrownBy(() -> seederOf(file).run())
                 .isInstanceOf(SeedManifestException.class)
                 .hasMessage("seed manifest " + file + ": the account marco exists with id "
                         + "00000000-0000-4000-a000-0000000000ff but the manifest gives "
-                        + "00000000-0000-4000-a000-000000000013; reset the local database or fix the manifest");
-        verify(accounts, never()).register(any());
+                        + "00000000-0000-4000-a000-000000000013; reset the local database or fix the manifest")
+                .hasCause(taken);
+        verify(registerAccountUseCase, times(1)).registerAccount(any());
     }
 
     @Test
@@ -168,7 +158,7 @@ class LocalAccountSeederTest {
                 .isInstanceOf(SeedManifestException.class)
                 .hasMessage("seed manifest " + missing + " cannot be read")
                 .hasCauseInstanceOf(IOException.class);
-        verify(accounts, never()).register(any());
+        verify(registerAccountUseCase, never()).registerAccount(any());
     }
 
     @Test
@@ -180,7 +170,7 @@ class LocalAccountSeederTest {
         assertThatThrownBy(() -> seederOf(file).run())
                 .isInstanceOf(SeedManifestException.class)
                 .hasMessage("seed manifest " + file + " is not valid JSON");
-        verify(accounts, never()).register(any());
+        verify(registerAccountUseCase, never()).registerAccount(any());
     }
 
     @Test
@@ -205,8 +195,7 @@ class LocalAccountSeederTest {
         assertThatThrownBy(() -> seederOf(file).run())
                 .isInstanceOf(SeedManifestException.class)
                 .hasMessage("seed manifest " + file + ", identity 1: id must be a UUID");
-        verify(accounts, never()).register(any());
-        verify(accounts, never()).lookupByHandle(any());
+        verify(registerAccountUseCase, never()).registerAccount(any());
     }
 
     static Stream<Arguments> invalidFields() {

@@ -29,6 +29,6 @@ public interface AccountStorePort {
 
     void postCredit(UUID id, BigDecimal amount);
 
-    /** No use case registers accounts: only the local seed calls this. */
+    /** Only {@code RegisterAccountUseCase} registers accounts, for the local seed. */
     Account register(Account account);
 }

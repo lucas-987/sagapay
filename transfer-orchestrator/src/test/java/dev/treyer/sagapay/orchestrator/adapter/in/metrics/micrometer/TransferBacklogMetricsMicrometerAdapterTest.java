@@ -1,6 +1,6 @@
-package dev.treyer.sagapay.orchestrator.adapter.out.metrics.micrometer;
+package dev.treyer.sagapay.orchestrator.adapter.in.metrics.micrometer;
 
-import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
+import dev.treyer.sagapay.orchestrator.application.port.in.ComputeUnsettledTransferCountByStatusQuery;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -16,21 +16,22 @@ import static org.mockito.Mockito.when;
 class TransferBacklogMetricsMicrometerAdapterTest {
 
     private final MeterRegistry registry = new SimpleMeterRegistry();
-    private final TransferBacklogPort backlog = mock(TransferBacklogPort.class);
+    private final ComputeUnsettledTransferCountByStatusQuery query =
+            mock(ComputeUnsettledTransferCountByStatusQuery.class);
 
     private double unsettled(String status) {
         return registry.get("transfer.unsettled").tag("status", status).gauge().value();
     }
 
     @Test
-    void eachStateWaitingToSettleHasItsOwnGaugeReadFromTheBacklogAtEachRead() {
-        when(backlog.computeUnsettledTransferCountByStatus())
+    void eachStateWaitingToSettleHasItsOwnGaugeReadFromTheQueryAtEachRead() {
+        when(query.computeUnsettledTransferCountByStatus())
                 .thenReturn(Map.of(
                         TransferStatus.INITIATED, 1L,
                         TransferStatus.SCREENING, 2L,
                         TransferStatus.CLEARED, 3L,
                         TransferStatus.BLOCKED, 4L));
-        new TransferBacklogMetricsMicrometerAdapter(registry, backlog);
+        new TransferBacklogMetricsMicrometerAdapter(query).bindTo(registry);
 
         assertThat(unsettled("initiated")).isEqualTo(1);
         assertThat(unsettled("screening")).isEqualTo(2);
@@ -40,27 +41,27 @@ class TransferBacklogMetricsMicrometerAdapterTest {
 
     @Test
     void aStateWithNoTransferReadsZero() {
-        when(backlog.computeUnsettledTransferCountByStatus()).thenReturn(Map.of(TransferStatus.CLEARED, 5L));
-        new TransferBacklogMetricsMicrometerAdapter(registry, backlog);
+        when(query.computeUnsettledTransferCountByStatus()).thenReturn(Map.of(TransferStatus.CLEARED, 5L));
+        new TransferBacklogMetricsMicrometerAdapter(query).bindTo(registry);
 
         assertThat(unsettled("initiated")).isZero();
         assertThat(unsettled("cleared")).isEqualTo(5);
     }
 
     @Test
-    void theGaugeFollowsTheBacklogBetweenTwoReads() {
-        when(backlog.computeUnsettledTransferCountByStatus()).thenReturn(Map.of(TransferStatus.CLEARED, 5L));
-        new TransferBacklogMetricsMicrometerAdapter(registry, backlog);
+    void theGaugeFollowsTheQueryBetweenTwoReads() {
+        when(query.computeUnsettledTransferCountByStatus()).thenReturn(Map.of(TransferStatus.CLEARED, 5L));
+        new TransferBacklogMetricsMicrometerAdapter(query).bindTo(registry);
         assertThat(unsettled("cleared")).isEqualTo(5);
 
-        when(backlog.computeUnsettledTransferCountByStatus()).thenReturn(Map.of(TransferStatus.CLEARED, 2L));
+        when(query.computeUnsettledTransferCountByStatus()).thenReturn(Map.of(TransferStatus.CLEARED, 2L));
 
         assertThat(unsettled("cleared")).isEqualTo(2);
     }
 
     @Test
     void onlyTheStatesNotSettledYetAreMeasured() {
-        new TransferBacklogMetricsMicrometerAdapter(registry, backlog);
+        new TransferBacklogMetricsMicrometerAdapter(query).bindTo(registry);
 
         assertThat(registry.find("transfer.unsettled").gauges())
                 .extracting(Gauge::getId)

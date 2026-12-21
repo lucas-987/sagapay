@@ -27,7 +27,7 @@ class DeclaredMetersTest {
                                 "transfer.unsettled", ExpectedMeter.withoutUnit("status")),
                         List.of(
                                 "adapter.out.metrics.micrometer.TransferMetricsMicrometerAdapter",
-                                "adapter.out.metrics.micrometer.TransferBacklogMetricsMicrometerAdapter",
+                                "adapter.in.metrics.micrometer.TransferBacklogMetricsMicrometerAdapter",
                                 "adapter.out.outbox.TransferEventOutboxMetrics"),
                         Mockito::mock))
                 .isEmpty();

@@ -3,6 +3,7 @@ package dev.treyer.sagapay.orchestrator.application.service;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.application.port.in.AdvanceTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.in.ComputeUnsettledTransferCountByStatusQuery;
 import dev.treyer.sagapay.orchestrator.application.port.in.ConfirmTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.ExpireOverdueTransfersUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.GetTransferQuery;
@@ -47,6 +48,7 @@ import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -69,7 +71,8 @@ public class TransferSagaService
                 ExpireOverdueTransfersUseCase,
                 ListTransfersQuery,
                 GetTransferQuery,
-                ConfirmTransferUseCase {
+                ConfirmTransferUseCase,
+                ComputeUnsettledTransferCountByStatusQuery {
 
     private static final Logger log = LoggerFactory.getLogger(TransferSagaService.class);
 
@@ -430,6 +433,11 @@ public class TransferSagaService
         }
         transitionWriter.markReservationReleased(transferId);
         log.info("reservation released", kv("transfer.id", transferId));
+    }
+
+    @Override
+    public Map<TransferStatus, Long> computeUnsettledTransferCountByStatus() {
+        return transferBacklog.computeUnsettledTransferCountByStatus();
     }
 
     @Override

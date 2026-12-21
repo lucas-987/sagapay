@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runChaos, reportChaosRun } from './chaos-run.mjs';
+import { runChaos, reportChaosRun } from './run.mjs';
 
 const at = (seconds) => new Date(Date.UTC(2026, 0, 1, 10, 0, 0) + seconds * 1000);
 const scenarioTest = (id, title, body) => it(`${title} (${id})`, body);
@@ -675,7 +675,7 @@ describe('the chaos command as a process', () => {
     const runDirectory = join(mkdtempSync(join(tmpdir(), 'chaos-run-')), 'run');
     const result = spawnSync(
       process.execPath,
-      [new URL('./chaos-run.mjs', import.meta.url).pathname, '--profile', 'nope', '--run-dir', runDirectory],
+      [new URL('./run.mjs', import.meta.url).pathname, '--profile', 'nope', '--run-dir', runDirectory],
       { encoding: 'utf8' },
     );
 
@@ -690,7 +690,7 @@ describe('the chaos command as a process', () => {
   });
 
   it('exits 1 naming the refused option, and starts nothing', () => {
-    const result = spawnSync(process.execPath, [new URL('./chaos-run.mjs', import.meta.url).pathname, '--outage-seconds', '0'], {
+    const result = spawnSync(process.execPath, [new URL('./run.mjs', import.meta.url).pathname, '--outage-seconds', '0'], {
       encoding: 'utf8',
     });
 

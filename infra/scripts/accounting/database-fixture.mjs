@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 // Support of the tests that run the real queries: one PostgreSQL 17 container whose two databases are
 // built by the services' own migrations, with the placeholders Flyway fills in replaced by fixed words.
-const REPOSITORY_ROOT = new URL('../../', import.meta.url);
+const REPOSITORY_ROOT = new URL('../../../', import.meta.url);
 const DATABASE_USER = 'sagapay';
 const IMAGE = 'postgres:17';
 const READY_ATTEMPTS = 60;

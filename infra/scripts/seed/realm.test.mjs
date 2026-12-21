@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { parseManifest } from './manifest.mjs';
 import { generateRealm, parsePasswordEnvironment, renderPasswordEnvironment } from './realm.mjs';
 
-const infra = (relative) => fileURLToPath(new URL(`../${relative}`, import.meta.url));
+const infra = (relative) => fileURLToPath(new URL(`../../${relative}`, import.meta.url));
 
 const identity = (overrides = {}) => ({
   id: '00000000-0000-4000-a000-000000000001',
@@ -103,7 +103,7 @@ describe('the realm file of the repository', () => {
   const sampleManifest = () => parseManifest(readFileSync(infra('seed/sample-manifest.json'), 'utf8'), 'sample-manifest.json');
 
   it('is the one generated from the sample manifest', () => {
-    const base = JSON.parse(readFileSync(infra('realm/sagapay-realm.base.json'), 'utf8'));
+    const base = JSON.parse(readFileSync(infra('seed/sagapay-realm.base.json'), 'utf8'));
     const expected = `${JSON.stringify(generateRealm(base, sampleManifest()), null, 2)}\n`;
 
     assert.equal(readFileSync(infra('keycloak/sagapay-realm.json'), 'utf8'), expected);
@@ -126,7 +126,7 @@ describe('generate-realm.mjs', () => {
     writeFileSync(join(directory, 'base.json'), JSON.stringify(base));
 
     execFileSync('node', [
-      infra('scripts/generate-realm.mjs'),
+      infra('scripts/seed/generate-realm.mjs'),
       '--manifest', join(directory, 'manifest.json'),
       '--base', join(directory, 'base.json'),
       '--out', join(directory, 'realm.json'),
@@ -146,7 +146,7 @@ describe('generate-realm.mjs', () => {
     assert.throws(
       () =>
         execFileSync('node', [
-          infra('scripts/generate-realm.mjs'),
+          infra('scripts/seed/generate-realm.mjs'),
           '--manifest', join(directory, 'manifest.json'),
           '--base', join(directory, 'base.json'),
           '--out', join(directory, 'realm.json'),

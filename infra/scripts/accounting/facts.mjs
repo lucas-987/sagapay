@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-const readQuery = (name) => readFileSync(new URL(`../load/checks/${name}`, import.meta.url), 'utf8');
+const readQuery = (name) => readFileSync(new URL(`../../load/checks/${name}`, import.meta.url), 'utf8');
 
 // The query goes through a pipe because psql substitutes variables in a script, not in a -c command.
 export const buildFactsCommand = ({ database, query, runStart }) => [

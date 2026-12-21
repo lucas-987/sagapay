@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { formatAccountingReport, runAccountingChecks } from './accounting-run.mjs';
-import { runCommand } from './compose.mjs';
-import { getProjectName } from './run-files.mjs';
+import { formatAccountingReport, runAccountingChecks } from './run.mjs';
+import { runCommand } from '../run/compose.mjs';
+import { getProjectName } from '../run/files.mjs';
 
 const COMPOSE_PROJECT_LABEL = 'com.docker.compose.project';
 const COMPOSE_SERVICE_LABEL = 'com.docker.compose.service';
@@ -33,7 +33,7 @@ export const createRunningProject = ({ project, run }) => ({
   },
 });
 
-const USAGE = 'usage: node infra/scripts/check-run.mjs --run-dir <directory of the run> [--project <Compose project>]';
+const USAGE = 'usage: node infra/scripts/accounting/check-run.mjs --run-dir <directory of the run> [--project <Compose project>]';
 
 const SNAPSHOT_FIELDS = [
   ['takenAt', (value) => typeof value === 'string'],

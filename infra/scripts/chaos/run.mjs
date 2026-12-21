@@ -1,13 +1,13 @@
 import os from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { formatAccountingReport } from './accounting-run.mjs';
-import { describeFollowedTransfer, diagnoseOutage, followTransfer } from './chaos-diagnosis.mjs';
-import { computePerformance, describeMachine } from './chaos-evidence.mjs';
-import { parseChaosSettings } from './chaos-settings.mjs';
-import { createChaosSteps } from './chaos-steps.mjs';
-import { startCommand } from './compose.mjs';
-import { K6_IMAGE, getDefaultRunDirectory, getWorkloadCommand, prepareLoadStack, reportActiveSettings } from './load-run.mjs';
+import { formatAccountingReport } from '../accounting/run.mjs';
+import { describeFollowedTransfer, diagnoseOutage, followTransfer } from './diagnosis.mjs';
+import { computePerformance, describeMachine } from './evidence.mjs';
+import { parseChaosSettings } from './settings.mjs';
+import { createChaosSteps } from './steps.mjs';
+import { startCommand } from '../run/compose.mjs';
+import { K6_IMAGE, getDefaultRunDirectory, getWorkloadCommand, prepareLoadStack, reportActiveSettings } from '../run/load-run.mjs';
 import { MILLISECONDS_PER_SECOND } from './time-units.mjs';
 
 const POLL_INTERVAL_MS = 500;

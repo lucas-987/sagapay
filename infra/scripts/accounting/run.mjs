@@ -6,8 +6,8 @@ import {
   getPostingTotalViolations,
   getRecipientCreditViolations,
   getRepeatedKeyViolations,
-} from './accounting-checks.mjs';
-import { readAccountingFacts } from './accounting-facts.mjs';
+} from './checks.mjs';
+import { readAccountingFacts } from './facts.mjs';
 
 const CHECKS = [
   { name: 'balance-totals', find: ({ snapshot, ledger }) => getBalanceTotalViolations(snapshot, ledger) },

@@ -6,10 +6,10 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createComposeProject, runCommand } from './compose.mjs';
-import { takeSnapshot } from './snapshot.mjs';
-import { prepareRunFiles } from './run-files.mjs';
+import { takeSnapshot } from '../accounting/snapshot.mjs';
+import { prepareRunFiles } from './files.mjs';
 
-const INFRA_DIRECTORY = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const INFRA_DIRECTORY = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const REPOSITORY_ROOT = dirname(INFRA_DIRECTORY);
 export const K6_IMAGE = process.env.K6_IMAGE ?? 'grafana/k6:2.4.0';
 const K6_RUN_DIRECTORY = '/run-data';
@@ -96,7 +96,7 @@ export const prepareLoadStack = async ({ profileName, seed, runDirectory, observ
     seed,
     runDirectory: resolve(runDirectory),
     repositoryRoot: REPOSITORY_ROOT,
-    baseRealm: JSON.parse(readFileSync(join(INFRA_DIRECTORY, 'realm/sagapay-realm.base.json'), 'utf8')),
+    baseRealm: JSON.parse(readFileSync(join(INFRA_DIRECTORY, 'seed/sagapay-realm.base.json'), 'utf8')),
     ports,
     createPassword,
     observability,

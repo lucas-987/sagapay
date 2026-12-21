@@ -8,7 +8,7 @@ import {
   getPostingTotalViolations,
   getRecipientCreditViolations,
   getRepeatedKeyViolations,
-} from './accounting-checks.mjs';
+} from './checks.mjs';
 
 const ALICE = '00000000-0000-4000-a000-000000000001';
 const BOB = '00000000-0000-4000-a000-000000000002';

@@ -4,12 +4,12 @@ import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { formatAccountingReport, runAccountingChecks } from './accounting-run.mjs';
+import { formatAccountingReport, runAccountingChecks } from './run.mjs';
 import { takeSnapshot } from './snapshot.mjs';
 
 // These tests run the real queries against a PostgreSQL 17 container whose two databases are built
 // by the services' own migrations, with the placeholders Flyway fills in replaced by fixed words.
-const REPOSITORY_ROOT = new URL('../../', import.meta.url);
+const REPOSITORY_ROOT = new URL('../../../', import.meta.url);
 const DATABASE_USER = 'sagapay';
 const IMAGE = 'postgres:17';
 // Without Docker the tests are skipped on a developer machine, but a CI run (CI is set) must fail

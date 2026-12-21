@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { buildFactsCommand, readAccountingFacts } from './accounting-facts.mjs';
+import { buildFactsCommand, readAccountingFacts } from './facts.mjs';
 
-const read = (name) => readFileSync(new URL(`../load/checks/${name}`, import.meta.url), 'utf8');
+const read = (name) => readFileSync(new URL(`../../load/checks/${name}`, import.meta.url), 'utf8');
 
 describe('buildFactsCommand', () => {
   it('pipes the query into psql as the schema owner of the database, with the start of the run as a variable', () => {

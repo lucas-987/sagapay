@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const infra = (file) => fileURLToPath(new URL(`../${file}`, import.meta.url));
+const infra = (file) => fileURLToPath(new URL(`../../${file}`, import.meta.url));
 
 const RUN_DIRECTORY = mkdtempSync(join(tmpdir(), 'override-'));
 const COMPOSE_ENVIRONMENT = join(RUN_DIRECTORY, 'compose.env');

@@ -1,10 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runAccountingChecks } from './accounting-run.mjs';
-import { countCompletedTransfers, countRunPostings, findAffectedTransfers, findUnsettledTransfers } from './chaos-facts.mjs';
-import { LEDGER_SERVICE, SUMMARY_FILE } from './chaos-names.mjs';
-import { readOutageTelemetry, readTraceLogs, readTransferLogs } from './chaos-telemetry.mjs';
-import { takeSnapshot } from './snapshot.mjs';
+import { runAccountingChecks } from '../accounting/run.mjs';
+import { countCompletedTransfers, countRunPostings, findAffectedTransfers, findUnsettledTransfers } from './facts.mjs';
+import { LEDGER_SERVICE, SUMMARY_FILE } from './names.mjs';
+import { readOutageTelemetry, readTraceLogs, readTransferLogs } from './telemetry.mjs';
+import { takeSnapshot } from '../accounting/snapshot.mjs';
 import { MILLISECONDS_PER_SECOND } from './time-units.mjs';
 
 const formatWorkloadFailure = ({ command, args }, result) =>

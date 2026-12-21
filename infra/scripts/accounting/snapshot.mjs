@@ -8,7 +8,7 @@ export const SNAPSHOT_COMMAND = [
   '-c',
   `psql -U "$POSTGRES_USER" -d ${LEDGER_DATABASE} --no-psqlrc -At -c "$1"`,
   'sh',
-  readFileSync(new URL('../load/snapshot.sql', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../load/snapshot.sql', import.meta.url), 'utf8'),
 ];
 
 export const takeSnapshot = ({ compose, file, now }) => {

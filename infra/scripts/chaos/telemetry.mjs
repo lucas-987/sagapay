@@ -1,4 +1,4 @@
-import { ORCHESTRATOR_SERVICE, TRANSFER_RESUMPTION_SPAN } from './chaos-names.mjs';
+import { ORCHESTRATOR_SERVICE, TRANSFER_RESUMPTION_SPAN } from './names.mjs';
 import { MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND } from './time-units.mjs';
 
 // What the operator reads in Grafana, read through the HTTP API of Grafana and its provisioned data

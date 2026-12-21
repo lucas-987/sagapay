@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, isAbsolute } from 'node:path';
-import { PROFILES, getSubmissionCount } from '../load/profiles.mjs';
-import { generateLoadManifest } from './manifest.mjs';
-import { generateRealm, renderPasswordEnvironment } from './realm.mjs';
+import { PROFILES, getSubmissionCount } from '../../load/profiles.mjs';
+import { generateLoadManifest } from '../seed/manifest.mjs';
+import { generateRealm, renderPasswordEnvironment } from '../seed/realm.mjs';
 
 const CURRENCY = 'EUR';
 const AMOUNTS = ['1.00', '2.50', '5.00', '10.00'];

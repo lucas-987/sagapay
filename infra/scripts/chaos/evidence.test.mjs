@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { computePerformance, describeMachine } from './chaos-evidence.mjs';
+import { computePerformance, describeMachine } from './evidence.mjs';
 
 const at = (seconds) => new Date(Date.UTC(2026, 0, 1, 10, 0, seconds));
 

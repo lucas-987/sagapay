@@ -10,7 +10,7 @@ import {
   describeFollowedTransfer,
   diagnoseOutage,
   followTransfer,
-} from './chaos-diagnosis.mjs';
+} from './diagnosis.mjs';
 
 const scenarioTest = (id, title, body) => it(`${title} (${id})`, body);
 

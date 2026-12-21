@@ -3,10 +3,10 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { countCompletedTransfers, countRunPostings, findAffectedTransfers, findUnsettledTransfers } from './chaos-facts.mjs';
-import { runAccountingChecks } from './accounting-run.mjs';
-import { hasDocker, startDatabases } from './database-fixture.mjs';
-import { takeSnapshot } from './snapshot.mjs';
+import { countCompletedTransfers, countRunPostings, findAffectedTransfers, findUnsettledTransfers } from './facts.mjs';
+import { runAccountingChecks } from '../accounting/run.mjs';
+import { hasDocker, startDatabases } from '../accounting/database-fixture.mjs';
+import { takeSnapshot } from '../accounting/snapshot.mjs';
 
 const RUN_START = '2026-01-01T10:00:00.000Z';
 const READY_AT = '2026-01-01T10:05:00.000Z';

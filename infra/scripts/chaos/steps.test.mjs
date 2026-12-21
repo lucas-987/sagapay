@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { createChaosSteps } from './chaos-steps.mjs';
+import { createChaosSteps } from './steps.mjs';
 
 const harness = ({ workloadResult = { status: 0, stdout: '', stderr: '', timedOut: false }, execOutput = '7' } = {}) => {
   const requested = [];

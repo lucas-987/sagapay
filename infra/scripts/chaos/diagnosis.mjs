@@ -1,4 +1,4 @@
-import { FRAUD_SERVICE, GATEWAY_SERVICE, LEDGER_SERVICE, ORCHESTRATOR_SERVICE, TRANSFER_RESUMPTION_SPAN } from './chaos-names.mjs';
+import { FRAUD_SERVICE, GATEWAY_SERVICE, LEDGER_SERVICE, ORCHESTRATOR_SERVICE, TRANSFER_RESUMPTION_SPAN } from './names.mjs';
 import { MILLISECONDS_PER_SECOND, NANOSECONDS_PER_MILLISECOND } from './time-units.mjs';
 
 // The attributes the services put on their spans, and the kind of the span of a call that goes out.

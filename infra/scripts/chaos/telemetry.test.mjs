@@ -11,7 +11,7 @@ import {
   readTransferLogs,
   readUnsettledTransfers,
   searchResumptionTraces,
-} from './chaos-telemetry.mjs';
+} from './telemetry.mjs';
 
 const GRAFANA = 'http://127.0.0.1:3000';
 const FROM = new Date('2026-01-01T10:00:00.000Z');

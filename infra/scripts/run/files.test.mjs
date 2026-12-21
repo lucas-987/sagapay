@@ -3,9 +3,9 @@ import { mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { parseManifest } from './manifest.mjs';
-import { parsePasswordEnvironment } from './realm.mjs';
-import { getProjectName, prepareRunFiles } from './run-files.mjs';
+import { parseManifest } from '../seed/manifest.mjs';
+import { parsePasswordEnvironment } from '../seed/realm.mjs';
+import { getProjectName, prepareRunFiles } from './files.mjs';
 
 const BASE_REALM = { realm: 'sagapay', users: [], clients: [{ clientId: 'sagapay-cli' }] };
 

@@ -122,7 +122,7 @@ describe('checkRun', () => {
 });
 
 describe('runCli', () => {
-  const USAGE = 'usage: node infra/scripts/check-run.mjs --run-dir <directory of the run> [--project <Compose project>]\n';
+  const USAGE = 'usage: node infra/scripts/accounting/check-run.mjs --run-dir <directory of the run> [--project <Compose project>]\n';
   const emptyLedger = { balances: {}, runPostings: {}, runEffects: {}, activeReservations: [] };
   const emptyOrchestrator = { duplicates: [], completedTransferIds: [], completedByRecipient: {}, intermediate: [], releasesDue: [] };
 

@@ -38,7 +38,7 @@ describe('takeSnapshot', () => {
       '-c',
       'psql -U "$POSTGRES_USER" -d ledger_svc --no-psqlrc -At -c "$1"',
       'sh',
-      readFileSync(new URL('../load/snapshot.sql', import.meta.url), 'utf8'),
+      readFileSync(new URL('../../load/snapshot.sql', import.meta.url), 'utf8'),
     ]);
   });
 });

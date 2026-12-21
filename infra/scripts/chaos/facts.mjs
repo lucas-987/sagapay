@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { LEDGER_DATABASE, ORCHESTRATOR_DATABASE } from './chaos-names.mjs';
+import { LEDGER_DATABASE, ORCHESTRATOR_DATABASE } from './names.mjs';
 
 const LIST_LIMIT = 20;
 
-const readQuery = (name) => readFileSync(new URL(`../load/chaos/${name}`, import.meta.url), 'utf8');
+const readQuery = (name) => readFileSync(new URL(`../../load/chaos/${name}`, import.meta.url), 'utf8');
 
 // The query goes through a pipe because psql substitutes variables in a script, not in a -c command.
 const buildQueryCommand = ({ database, query, variables }) => [

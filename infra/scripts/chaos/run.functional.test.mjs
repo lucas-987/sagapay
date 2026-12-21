@@ -8,7 +8,7 @@ import { before, describe, it } from 'node:test';
 // and take minutes. They run only when SAGAPAY_CHAOS_RUN_DIR names a directory the Docker daemon can
 // see (the run directories are created under it, outside the repository).
 const RUNS_DIRECTORY = process.env.SAGAPAY_CHAOS_RUN_DIR;
-const COMMAND = new URL('./chaos-run.mjs', import.meta.url).pathname;
+const COMMAND = new URL('./run.mjs', import.meta.url).pathname;
 const SKIP = RUNS_DIRECTORY === undefined || RUNS_DIRECTORY === '' ? 'SAGAPAY_CHAOS_RUN_DIR is not set' : false;
 
 const runCommand = (name, options) => {

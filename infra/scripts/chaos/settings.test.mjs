@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { parseChaosSettings } from './chaos-settings.mjs';
+import { parseChaosSettings } from './settings.mjs';
 
 const DEFAULTS = {
   profile: 'functional',

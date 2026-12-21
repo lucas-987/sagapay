@@ -18,7 +18,7 @@ import org.springframework.security.web.SecurityFilterChain;
 class ResourceServerSecurityConfig {
 
     @Bean
-    SecurityFilterChain resourceServer(HttpSecurity http) throws Exception {
+    SecurityFilterChain resourceServerSecurityFilterChain(HttpSecurity http) throws Exception {
         return http.csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth.requestMatchers("/v1/**")

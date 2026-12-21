@@ -27,7 +27,7 @@ class ManagementSecurityConfig {
 
     @Bean
     @Order(1)
-    SecurityWebFilterChain management(ServerHttpSecurity http, ScraperProperties scraper) {
+    SecurityWebFilterChain managementSecurityFilterChain(ServerHttpSecurity http, ScraperProperties scraper) {
         var passwordEncoder = PasswordEncoderFactories.createDelegatingPasswordEncoder();
         var scrapers = new MapReactiveUserDetailsService(User.withUsername(scraper.username())
                 .password(passwordEncoder.encode(scraper.password()))

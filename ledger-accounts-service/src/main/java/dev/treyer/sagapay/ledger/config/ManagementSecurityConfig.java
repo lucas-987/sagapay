@@ -32,7 +32,7 @@ class ManagementSecurityConfig {
 
     @Bean
     @Order(1)
-    SecurityFilterChain management(HttpSecurity http, ScraperProperties scraper) throws Exception {
+    SecurityFilterChain managementSecurityFilterChain(HttpSecurity http, ScraperProperties scraper) throws Exception {
         var passwordEncoder = PasswordEncoderFactories.createDelegatingPasswordEncoder();
         var scrapers = new InMemoryUserDetailsManager(User.withUsername(scraper.username())
                 .password(passwordEncoder.encode(scraper.password()))

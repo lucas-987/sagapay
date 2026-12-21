@@ -14,7 +14,7 @@ import org.springframework.security.web.server.SecurityWebFilterChain;
 public class ResourceServerSecurityConfig {
 
     @Bean
-    SecurityWebFilterChain resourceServer(ServerHttpSecurity http) {
+    SecurityWebFilterChain resourceServerSecurityFilterChain(ServerHttpSecurity http) {
         return http.csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers("/v1/**")

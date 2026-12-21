@@ -25,7 +25,7 @@ import org.springframework.security.web.SecurityFilterChain;
  */
 @Configuration
 @EnableConfigurationProperties(ScraperProperties.class)
-class ActuatorSecurityConfig {
+class ManagementSecurityConfig {
 
     private static final String SCRAPER_ROLE = "SCRAPER";
     private static final String METRICS_REALM = "metrics";
@@ -33,7 +33,7 @@ class ActuatorSecurityConfig {
 
     @Bean
     @Order(1)
-    SecurityFilterChain managementPort(HttpSecurity http, ScraperProperties scraper) throws Exception {
+    SecurityFilterChain managementSecurityFilterChain(HttpSecurity http, ScraperProperties scraper) throws Exception {
         var passwordEncoder = PasswordEncoderFactories.createDelegatingPasswordEncoder();
         var scrapers = new InMemoryUserDetailsManager(User.withUsername(scraper.username())
                 .password(passwordEncoder.encode(scraper.password()))
@@ -43,8 +43,8 @@ class ActuatorSecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .userDetailsService(scrapers)
-                .httpBasic(
-                        basic -> basic.authenticationEntryPoint(ActuatorSecurityConfig::challengeForScraperCredential))
+                .httpBasic(basic ->
+                        basic.authenticationEntryPoint(ManagementSecurityConfig::challengeForScraperCredential))
                 .authorizeHttpRequests(auth -> auth.requestMatchers(EndpointRequest.to(HEALTH_ENDPOINT_ID))
                         .permitAll()
                         .anyRequest()

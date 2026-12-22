@@ -18,6 +18,9 @@ import java.util.Locale;
 @Component
 class TransferBacklogMetricsMicrometerAdapter implements MeterBinder {
 
+    private static final String UNSETTLED_TRANSFERS_METER = "transfer.unsettled";
+    private static final String STATUS_TAG = "status";
+
     private final ComputeUnsettledTransferCountByStatusQuery computeUnsettledTransferCountByStatusQuery;
 
     TransferBacklogMetricsMicrometerAdapter(
@@ -30,11 +33,11 @@ class TransferBacklogMetricsMicrometerAdapter implements MeterBinder {
         Arrays.stream(TransferStatus.values())
                 .filter(status -> !status.isSettled())
                 .forEach(status -> Gauge.builder(
-                                "transfer.unsettled",
+                                UNSETTLED_TRANSFERS_METER,
                                 computeUnsettledTransferCountByStatusQuery,
                                 query -> query.computeUnsettledTransferCountByStatus()
                                         .getOrDefault(status, 0L))
-                        .tag("status", status.name().toLowerCase(Locale.ROOT))
+                        .tag(STATUS_TAG, status.name().toLowerCase(Locale.ROOT))
                         .register(registry));
     }
 }

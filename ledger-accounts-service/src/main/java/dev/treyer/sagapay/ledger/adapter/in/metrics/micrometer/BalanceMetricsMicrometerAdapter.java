@@ -14,6 +14,8 @@ import org.springframework.stereotype.Component;
 @Component
 class BalanceMetricsMicrometerAdapter implements MeterBinder {
 
+    private static final String ACCOUNTS_BALANCE_METER = "balance.accounts";
+
     private final ComputeTotalBalanceQuery computeTotalBalanceQuery;
 
     BalanceMetricsMicrometerAdapter(ComputeTotalBalanceQuery computeTotalBalanceQuery) {
@@ -23,7 +25,7 @@ class BalanceMetricsMicrometerAdapter implements MeterBinder {
     @Override
     public void bindTo(MeterRegistry registry) {
         Gauge.builder(
-                        "balance.accounts",
+                        ACCOUNTS_BALANCE_METER,
                         computeTotalBalanceQuery,
                         query -> query.computeTotalBalance().doubleValue())
                 .register(registry);

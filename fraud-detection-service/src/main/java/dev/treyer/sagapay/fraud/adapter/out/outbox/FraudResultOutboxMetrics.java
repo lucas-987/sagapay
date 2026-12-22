@@ -11,6 +11,8 @@ import org.springframework.stereotype.Component;
 @Component
 class FraudResultOutboxMetrics implements MeterBinder {
 
+    private static final String OLDEST_UNPUBLISHED_AGE_METER = "outbox.oldest.unpublished.age";
+    private static final String QUARANTINED_KEYS_METER = "outbox.quarantined.keys";
     private static final String OUTBOX_TAG = "outbox";
     private static final String OUTBOX_NAME = "fraud-results";
 
@@ -22,11 +24,11 @@ class FraudResultOutboxMetrics implements MeterBinder {
 
     @Override
     public void bindTo(MeterRegistry registry) {
-        Gauge.builder("outbox.oldest.unpublished.age", outbox, FraudResultOutboxTable::oldestPublishableAgeSeconds)
+        Gauge.builder(OLDEST_UNPUBLISHED_AGE_METER, outbox, FraudResultOutboxTable::oldestPublishableAgeSeconds)
                 .baseUnit("seconds")
                 .tag(OUTBOX_TAG, OUTBOX_NAME)
                 .register(registry);
-        Gauge.builder("outbox.quarantined.keys", outbox, FraudResultOutboxTable::countQuarantinedKeys)
+        Gauge.builder(QUARANTINED_KEYS_METER, outbox, FraudResultOutboxTable::countQuarantinedKeys)
                 .tag(OUTBOX_TAG, OUTBOX_NAME)
                 .register(registry);
     }

@@ -4,7 +4,7 @@ CREATE TABLE postings (
     entry_group  UUID NOT NULL,        -- ties the debit and credit of the same operation
     account_id   UUID NOT NULL REFERENCES accounts(id),
     transfer_id  VARCHAR(64) NOT NULL,
-    leg          VARCHAR(8) NOT NULL,  -- DEBIT | CREDIT
+    leg          VARCHAR(8) NOT NULL CONSTRAINT chk_postings_leg CHECK (leg IN ('DEBIT', 'CREDIT')),
     amount       NUMERIC(20,4) NOT NULL CHECK (amount > 0),
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );

@@ -2,14 +2,19 @@ package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
@@ -52,5 +57,19 @@ class TransferIdempotencyJpaRepositoryTest {
                 idempotency.findById(new TransferIdempotencyId(UUID.randomUUID().toString(), LedgerOperation.POST));
 
         assertThat(row).isEmpty();
+    }
+
+    // An operation added to the enum without its migration would otherwise only fail at runtime.
+    @ParameterizedTest
+    @EnumSource(LedgerOperation.class)
+    void everyOperationIsAccepted(LedgerOperation operation) {
+        assertThatCode(() -> idempotency.insertIfAbsent(UUID.randomUUID().toString(), operation.name(), "{}"))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void anUnknownOperationIsRefused() {
+        assertThatThrownBy(() -> idempotency.insertIfAbsent(UUID.randomUUID().toString(), "RELEASE", "{}"))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 }

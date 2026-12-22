@@ -3,10 +3,14 @@ package dev.treyer.sagapay.ledger.adapter.out.persistence.postgres;
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.domain.Posting;
+import dev.treyer.sagapay.ledger.domain.PostingLeg;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -18,6 +22,8 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Postings are inserted through SQL: the tests need chosen, sometimes identical,
  * timestamps, which the entity constructor does not allow. */
@@ -127,5 +133,26 @@ class PostingJpaRepositoryTest {
 
         assertThat(secondPage).hasSize(1);
         assertThat(List.of(first.getId(), secondPage.get(0).getId())).containsExactlyInAnyOrder(pA, pB);
+    }
+
+    private void writeLeg(String leg) {
+        jdbcTemplate.update(
+                "insert into postings (entry_group, account_id, transfer_id, leg, amount) values (?, ?, ?, ?, 1.00)",
+                UUID.randomUUID(),
+                newAccount(),
+                UUID.randomUUID().toString(),
+                leg);
+    }
+
+    // A leg added to the enum without its migration would otherwise only fail at runtime.
+    @ParameterizedTest
+    @EnumSource(PostingLeg.class)
+    void everyLegIsAccepted(PostingLeg leg) {
+        assertThatCode(() -> writeLeg(leg.name())).doesNotThrowAnyException();
+    }
+
+    @Test
+    void anUnknownLegIsRefused() {
+        assertThatThrownBy(() -> writeLeg("REFUND")).isInstanceOf(DataIntegrityViolationException.class);
     }
 }

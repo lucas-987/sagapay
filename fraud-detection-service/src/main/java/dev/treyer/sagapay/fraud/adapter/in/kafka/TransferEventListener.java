@@ -2,9 +2,9 @@ package dev.treyer.sagapay.fraud.adapter.in.kafka;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.common.event.TransferEventType;
+import dev.treyer.sagapay.fraud.application.port.in.EvaluateTransferUseCase;
 import dev.treyer.sagapay.fraud.application.port.in.RecordPostedTransferUseCase;
-import dev.treyer.sagapay.fraud.application.port.in.ScreenTransferUseCase;
-import dev.treyer.sagapay.fraud.domain.ReservedTransfer;
+import dev.treyer.sagapay.fraud.domain.TransferWithReservedFunds;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
@@ -14,17 +14,17 @@ import java.util.UUID;
 @Component
 public class TransferEventListener {
 
-    private final ScreenTransferUseCase screening;
+    private final EvaluateTransferUseCase evaluation;
     private final RecordPostedTransferUseCase postedTransfers;
 
-    public TransferEventListener(ScreenTransferUseCase screening, RecordPostedTransferUseCase postedTransfers) {
-        this.screening = screening;
+    public TransferEventListener(EvaluateTransferUseCase evaluation, RecordPostedTransferUseCase postedTransfers) {
+        this.evaluation = evaluation;
         this.postedTransfers = postedTransfers;
     }
 
     @KafkaListener(topics = "${kafka.topics.transfers}", groupId = "fraud-screening")
     public void onTransferEvent(TransferEventMessage message) {
-        TransferEventMessage.Data data = message.data();
+        TransferEventMessage.Payload data = message.data();
         if (data == null) {
             throw new MalformedTransferEventException("transfer event has no data");
         }
@@ -32,15 +32,16 @@ public class TransferEventListener {
             throw new MalformedTransferEventException("transfer event has no eventType");
         }
         if (TransferEventType.FUNDS_RESERVED.wireName().equals(data.eventType())) {
-            screening.screen(toReservedTransfer(message.id(), data));
+            evaluation.evaluateTransfer(transferWithReservedFundsFromPayload(message.id(), data));
         } else if (TransferEventType.TRANSFER_POSTED.wireName().equals(data.eventType())) {
-            postedTransfers.recordPosted(
+            postedTransfers.recordPostedTransfer(
                     required(data.senderId(), "senderId"), required(data.recipientId(), "recipientId"));
         }
     }
 
-    private static ReservedTransfer toReservedTransfer(UUID eventId, TransferEventMessage.Data data) {
-        return new ReservedTransfer(
+    private static TransferWithReservedFunds transferWithReservedFundsFromPayload(
+            UUID eventId, TransferEventMessage.Payload data) {
+        return new TransferWithReservedFunds(
                 required(eventId, "id"),
                 required(data.transferId(), "transferId"),
                 required(data.senderId(), "senderId"),
@@ -50,7 +51,7 @@ public class TransferEventListener {
 
     private static Money moneyOf(BigDecimal amount, String currency) {
         try {
-            return Money.of(amount, currency);
+            return Money.newInstance(amount, currency);
         } catch (IllegalArgumentException | ArithmeticException e) {
             throw new MalformedTransferEventException("FundsReserved event has an invalid amount or currency", e);
         }

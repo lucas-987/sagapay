@@ -48,7 +48,8 @@ class ComposeGatewayTest {
 
     @Test
     void theGatewayHasNoStoreOfItsOwn() throws IOException {
-        assertThat(gateway()).doesNotContainKey("volumes");
+        // Its log files are the only thing it keeps: no data store.
+        assertThat(gateway().get("volumes")).isEqualTo(List.of("api-gateway-logs:/var/log/sagapay"));
         assertThat(services().keySet()).noneMatch(name -> name.contains("gateway") && !name.equals("api-gateway"));
         assertThat(gateway().get("depends_on"))
                 .asInstanceOf(InstanceOfAssertFactories.MAP)
@@ -88,7 +89,7 @@ class ComposeGatewayTest {
     void theGatewayIsHealthyWhenItsOpenHealthEndpointAnswers() throws IOException {
         Map<String, Object> healthcheck = (Map<String, Object>) gateway().get("healthcheck");
 
-        assertThat(healthcheck.get("test").toString()).contains("http://localhost:8080/actuator/health");
+        assertThat(healthcheck.get("test").toString()).contains("http://localhost:9080/actuator/health");
     }
 
     @Test

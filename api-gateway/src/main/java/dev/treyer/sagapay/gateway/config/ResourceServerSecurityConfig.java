@@ -7,19 +7,16 @@ import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 
 /**
- * Every routed call carries a token. Health is open for the container health check; every other
- * path, the other Actuator endpoints included, is refused to everyone, since any signed-in user
- * would otherwise read the metrics.
+ * Every routed call carries a token. Every other path, Actuator's included, is refused to everyone:
+ * Actuator lives on the management port, see {@code ManagementSecurityConfig}.
  */
 @Configuration
 public class ResourceServerSecurityConfig {
 
     @Bean
-    SecurityWebFilterChain resourceServer(ServerHttpSecurity http) {
+    SecurityWebFilterChain resourceServerSecurityFilterChain(ServerHttpSecurity http) {
         return http.csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .authorizeExchange(exchanges -> exchanges
-                        .pathMatchers("/actuator/health", "/actuator/health/**")
-                        .permitAll()
                         .pathMatchers("/v1/**")
                         .authenticated()
                         .anyExchange()

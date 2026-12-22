@@ -1,0 +1,88 @@
+extensions:
+  # The offsets of the log files, kept in a named volume: a restarted Collector resumes where it
+  # stopped and ships no line twice.
+  file_storage:
+    directory: /var/lib/otelcol/storage
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+  filelog:
+    # One folder per service, each a read-only mount of that service's log volume. Only the
+    # active file: a rotated file holds lines already read.
+    include: [/var/log/sagapay/*/*.log]
+    start_at: beginning
+    storage: file_storage
+    operators:
+      - type: json_parser
+        timestamp:
+          parse_from: attributes["@timestamp"]
+          layout_type: strptime
+          layout: "%Y-%m-%dT%H:%M:%S.%fZ"
+        severity:
+          parse_from: attributes.level
+      - type: trace_parser
+        trace_id:
+          parse_from: attributes.traceId
+        span_id:
+          parse_from: attributes.spanId
+      # The service and the environment are the low-cardinality labels; every other field stays a
+      # structured field of the line.
+      - type: move
+        from: attributes.service
+        to: resource["service.name"]
+      - type: move
+        from: attributes.message
+        to: body
+      - type: remove
+        field: attributes["@timestamp"]
+      - type: remove
+        field: attributes["@version"]
+      - type: remove
+        field: attributes.level
+      - type: remove
+        field: attributes.traceId
+        if: attributes.traceId != nil
+      - type: remove
+        field: attributes.spanId
+        if: attributes.spanId != nil
+      - type: remove
+        field: attributes.level_value
+
+processors:
+  resource:
+    attributes:
+      - key: deployment.environment.name
+        value: local
+        action: upsert
+  batch: {}
+
+exporters:
+  otlphttp/tempo:
+    endpoint: http://tempo:4318
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp
+
+service:
+  extensions: [file_storage]
+  telemetry:
+    metrics:
+      readers:
+        # The Collector's own counters, on its internal port.
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [resource, batch]
+      exporters: [otlphttp/tempo]
+    logs:
+      receivers: [filelog]
+      processors: [resource, batch]
+      exporters: [otlphttp/loki]

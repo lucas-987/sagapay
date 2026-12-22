@@ -10,7 +10,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.io.IOException;
 import java.util.UUID;
 
-/** Its contract, {@code activity-stream.openapi.yaml}, is written by hand: nothing is generated. */
+/** Written by hand (ADR 0031): only the frames of {@code activity-stream.openapi.yaml} are generated. */
 @RestController
 public class ActivityStreamController {
 
@@ -28,12 +28,12 @@ public class ActivityStreamController {
         this.timeoutMs = properties.timeoutMs();
     }
 
-    @GetMapping(path = "/v1/stream/activity", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter streamActivity() throws IOException {
+    @GetMapping(path = "/v1/activity:stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter openActivityStream() throws IOException {
         UUID userId = CallerIdentity.requireUserId();
         SseEmitter emitter = new SseEmitter(timeoutMs);
         BufferedSseSink sink = sinks.create(emitter, userId);
-        OpenActivityStreamUseCase.Connection connection = openActivityStream.open(userId, sink);
+        OpenActivityStreamUseCase.Connection connection = openActivityStream.openActivityStream(userId, sink);
         // Every way the stream ends, the sink included (it completes the emitter), ends up in
         // onCompletion or onError: the subscription is released there and nowhere else.
         emitter.onCompletion(() -> end(sink, connection));

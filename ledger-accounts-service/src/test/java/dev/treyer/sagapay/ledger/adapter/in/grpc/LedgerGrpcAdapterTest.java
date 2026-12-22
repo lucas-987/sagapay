@@ -2,18 +2,18 @@ package dev.treyer.sagapay.ledger.adapter.in.grpc;
 
 import dev.treyer.sagapay.common.v1.Money;
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
-import dev.treyer.sagapay.ledger.adapter.out.persistence.AccountRepository;
+import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.AccountJpaRepository;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.security.TestJwtConfiguration;
 import dev.treyer.sagapay.ledger.security.TestTokens;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveRequest;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveResponse;
 import dev.treyer.sagapay.ledger.v1.GetBalanceRequest;
 import dev.treyer.sagapay.ledger.v1.GetBalanceResponse;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
 import dev.treyer.sagapay.ledger.v1.PostTransferRequest;
 import dev.treyer.sagapay.ledger.v1.PostTransferResponse;
 import dev.treyer.sagapay.ledger.v1.ReleaseReservationRequest;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,7 +48,7 @@ class LedgerGrpcAdapterTest {
     private GrpcChannelFactory channelFactory;
 
     @Autowired
-    private AccountRepository accounts;
+    private AccountJpaRepository accounts;
 
     private LedgerServiceGrpc.LedgerServiceBlockingStub client;
 
@@ -64,11 +64,11 @@ class LedgerGrpcAdapterTest {
     }
 
     @Test
-    void checkAndReserveUnknownRecipientReturnsNotFound() {
+    void reserveFundsUnknownRecipientReturnsNotFound() {
         UUID accountId = newAccount("100.0000");
         String unknown = UUID.randomUUID().toString();
 
-        assertThatThrownBy(() -> client.checkAndReserve(CheckAndReserveRequest.newBuilder()
+        assertThatThrownBy(() -> client.reserveFunds(ReserveFundsRequest.newBuilder()
                         .setTransferId(UUID.randomUUID().toString())
                         .setFromAccountId(accountId.toString())
                         .setToAccountId(unknown)
@@ -104,8 +104,49 @@ class LedgerGrpcAdapterTest {
 
         assertThatThrownBy(() -> client.getBalance(
                         GetBalanceRequest.newBuilder().setAccountId(unknownId).build()))
-                .isInstanceOf(StatusRuntimeException.class)
-                .hasMessageContaining("NOT_FOUND");
+                .isInstanceOfSatisfying(StatusRuntimeException.class, e -> {
+                    assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.NOT_FOUND);
+                    assertThat(e.getStatus().getDescription()).isEqualTo("unknown account " + unknownId);
+                });
+    }
+
+    @Test
+    void reserveFundsUnknownSenderReturnsNotFound() {
+        String unknown = UUID.randomUUID().toString();
+
+        assertThatThrownBy(() -> client.reserveFunds(ReserveFundsRequest.newBuilder()
+                        .setTransferId(UUID.randomUUID().toString())
+                        .setFromAccountId(unknown)
+                        .setToAccountId(RECIPIENT)
+                        .setAmount(Money.newBuilder()
+                                .setCurrency("EUR")
+                                .setAmount("30.00")
+                                .build())
+                        .build()))
+                .isInstanceOfSatisfying(StatusRuntimeException.class, e -> {
+                    assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.NOT_FOUND);
+                    assertThat(e.getStatus().getDescription()).isEqualTo("unknown account " + unknown);
+                });
+    }
+
+    @Test
+    void postTransferUnknownRecipientReturnsNotFound() {
+        UUID from = newAccount("100.0000");
+        String unknown = UUID.randomUUID().toString();
+
+        assertThatThrownBy(() -> client.postTransfer(PostTransferRequest.newBuilder()
+                        .setTransferId(UUID.randomUUID().toString())
+                        .setFromAccountId(from.toString())
+                        .setToAccountId(unknown)
+                        .setAmount(Money.newBuilder()
+                                .setCurrency("EUR")
+                                .setAmount("30.00")
+                                .build())
+                        .build()))
+                .isInstanceOfSatisfying(StatusRuntimeException.class, e -> {
+                    assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.NOT_FOUND);
+                    assertThat(e.getStatus().getDescription()).isEqualTo("unknown account " + unknown);
+                });
     }
 
     @Test
@@ -118,10 +159,10 @@ class LedgerGrpcAdapterTest {
     }
 
     @Test
-    void checkAndReserveSufficientFundsReturnsOk() {
+    void reserveFundsSufficientFundsReturnsOk() {
         UUID accountId = newAccount("100.0000");
 
-        CheckAndReserveResponse response = client.checkAndReserve(CheckAndReserveRequest.newBuilder()
+        ReserveFundsResponse response = client.reserveFunds(ReserveFundsRequest.newBuilder()
                 .setTransferId(UUID.randomUUID().toString())
                 .setFromAccountId(accountId.toString())
                 .setToAccountId(RECIPIENT)
@@ -129,17 +170,17 @@ class LedgerGrpcAdapterTest {
                         Money.newBuilder().setCurrency("EUR").setAmount("40.00").build())
                 .build());
 
-        assertThat(response.getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(response.getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_OK);
         assertThat(response.getReservationId()).isNotBlank();
         assertThat(response.getExpiresAt().getSeconds())
                 .isGreaterThan(Instant.now().getEpochSecond());
     }
 
     @Test
-    void checkAndReserveCurrencyMismatchReturnsInvalidArgument() {
+    void reserveFundsCurrencyMismatchReturnsInvalidArgument() {
         UUID accountId = newAccount("100.0000");
 
-        assertThatThrownBy(() -> client.checkAndReserve(CheckAndReserveRequest.newBuilder()
+        assertThatThrownBy(() -> client.reserveFunds(ReserveFundsRequest.newBuilder()
                         .setTransferId(UUID.randomUUID().toString())
                         .setFromAccountId(accountId.toString())
                         .setToAccountId(RECIPIENT)
@@ -153,10 +194,10 @@ class LedgerGrpcAdapterTest {
     }
 
     @Test
-    void checkAndReserveOverPrecisionAmountReturnsInvalidArgument() {
+    void reserveFundsOverPrecisionAmountReturnsInvalidArgument() {
         UUID accountId = newAccount("100.0000");
 
-        assertThatThrownBy(() -> client.checkAndReserve(CheckAndReserveRequest.newBuilder()
+        assertThatThrownBy(() -> client.reserveFunds(ReserveFundsRequest.newBuilder()
                         .setTransferId(UUID.randomUUID().toString())
                         .setFromAccountId(accountId.toString())
                         .setToAccountId(RECIPIENT)
@@ -170,10 +211,10 @@ class LedgerGrpcAdapterTest {
     }
 
     @Test
-    void checkAndReserveInsufficientFundsReturnsInsufficientFundsStatus() {
+    void reserveFundsInsufficientFundsReturnsInsufficientFundsStatus() {
         UUID accountId = newAccount("10.0000");
 
-        CheckAndReserveResponse response = client.checkAndReserve(CheckAndReserveRequest.newBuilder()
+        ReserveFundsResponse response = client.reserveFunds(ReserveFundsRequest.newBuilder()
                 .setTransferId(UUID.randomUUID().toString())
                 .setFromAccountId(accountId.toString())
                 .setToAccountId(RECIPIENT)
@@ -181,23 +222,23 @@ class LedgerGrpcAdapterTest {
                         Money.newBuilder().setCurrency("EUR").setAmount("40.00").build())
                 .build());
 
-        assertThat(response.getStatus()).isEqualTo(CheckAndReserveResponse.Status.INSUFFICIENT_FUNDS);
+        assertThat(response.getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_INSUFFICIENT_FUNDS);
     }
 
     @Test
-    void checkAndReserveThenPostTransferMovesFundsBetweenAccounts() {
+    void reserveFundsThenPostTransferMovesFundsBetweenAccounts() {
         UUID from = newAccount("100.0000");
         UUID to = newAccount("0.0000");
         String transferId = UUID.randomUUID().toString();
         Money amount = Money.newBuilder().setCurrency("EUR").setAmount("30.00").build();
 
-        CheckAndReserveResponse reserve = client.checkAndReserve(CheckAndReserveRequest.newBuilder()
+        ReserveFundsResponse reserve = client.reserveFunds(ReserveFundsRequest.newBuilder()
                 .setTransferId(transferId)
                 .setFromAccountId(from.toString())
                 .setToAccountId(to.toString())
                 .setAmount(amount)
                 .build());
-        assertThat(reserve.getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(reserve.getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_OK);
 
         PostTransferResponse posted = client.postTransfer(PostTransferRequest.newBuilder()
                 .setTransferId(transferId)
@@ -219,14 +260,14 @@ class LedgerGrpcAdapterTest {
     void releaseReservationFreesTheHoldForANewReservation() {
         UUID accountId = newAccount("100.0000");
         String transferId = UUID.randomUUID().toString();
-        CheckAndReserveResponse reserve = client.checkAndReserve(CheckAndReserveRequest.newBuilder()
+        ReserveFundsResponse reserve = client.reserveFunds(ReserveFundsRequest.newBuilder()
                 .setTransferId(transferId)
                 .setFromAccountId(accountId.toString())
                 .setToAccountId(RECIPIENT)
                 .setAmount(
                         Money.newBuilder().setCurrency("EUR").setAmount("40.00").build())
                 .build());
-        assertThat(reserve.getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(reserve.getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_OK);
 
         client.releaseReservation(ReleaseReservationRequest.newBuilder()
                 .setTransferId(transferId)
@@ -235,14 +276,14 @@ class LedgerGrpcAdapterTest {
 
         // GetBalance has no held amount, so the release shows indirectly: 40 + 90 > 100
         // fits only once the first hold is gone.
-        CheckAndReserveResponse secondReserve = client.checkAndReserve(CheckAndReserveRequest.newBuilder()
+        ReserveFundsResponse secondReserve = client.reserveFunds(ReserveFundsRequest.newBuilder()
                 .setTransferId(UUID.randomUUID().toString())
                 .setFromAccountId(accountId.toString())
                 .setToAccountId(RECIPIENT)
                 .setAmount(
                         Money.newBuilder().setCurrency("EUR").setAmount("90.00").build())
                 .build());
-        assertThat(secondReserve.getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(secondReserve.getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_OK);
     }
 
     @Test
@@ -252,7 +293,7 @@ class LedgerGrpcAdapterTest {
         UUID otherTo = newAccount("0.0000");
         String transferId = UUID.randomUUID().toString();
         Money amount = Money.newBuilder().setCurrency("EUR").setAmount("30.00").build();
-        client.checkAndReserve(CheckAndReserveRequest.newBuilder()
+        client.reserveFunds(ReserveFundsRequest.newBuilder()
                 .setTransferId(transferId)
                 .setFromAccountId(from.toString())
                 .setToAccountId(reservedTo.toString())
@@ -282,10 +323,10 @@ class LedgerGrpcAdapterTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"", "not-a-uuid"})
-    void checkAndReserveWithoutAValidRecipientReturnsInvalidArgument(String recipient) {
+    void reserveFundsWithoutAValidRecipientReturnsInvalidArgument(String recipient) {
         UUID accountId = newAccount("100.0000");
 
-        assertThatThrownBy(() -> client.checkAndReserve(CheckAndReserveRequest.newBuilder()
+        assertThatThrownBy(() -> client.reserveFunds(ReserveFundsRequest.newBuilder()
                         .setTransferId(UUID.randomUUID().toString())
                         .setFromAccountId(accountId.toString())
                         .setToAccountId(recipient)
@@ -300,20 +341,61 @@ class LedgerGrpcAdapterTest {
     }
 
     @Test
-    void checkAndReserveReplayedWithAnotherRecipientReturnsAlreadyExists() {
+    void reserveFundsReplayedAnswersTheFirstReservation() {
+        // The first call holds the whole balance: computed again, the replay would be refused.
+        UUID accountId = newAccount("40.0000");
+        ReserveFundsRequest request = reserveRequest(accountId, "40.00");
+
+        ReserveFundsResponse first = client.reserveFunds(request);
+        ReserveFundsResponse replay = client.reserveFunds(request);
+
+        assertThat(first.getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_OK);
+        assertThat(replay).isEqualTo(first);
+    }
+
+    @Test
+    void reserveFundsReplayedAnswersTheStoredRefusalOnceTheFundsAreBack() {
+        UUID accountId = newAccount("50.0000");
+        ReserveFundsRequest other = reserveRequest(accountId, "20.00");
+        String otherReservationId = client.reserveFunds(other).getReservationId();
+        ReserveFundsRequest request = reserveRequest(accountId, "40.00");
+
+        ReserveFundsResponse first = client.reserveFunds(request);
+        client.releaseReservation(ReleaseReservationRequest.newBuilder()
+                .setTransferId(other.getTransferId())
+                .setReservationId(otherReservationId)
+                .build());
+        ReserveFundsResponse replay = client.reserveFunds(request);
+
+        assertThat(first.getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_INSUFFICIENT_FUNDS);
+        assertThat(replay).isEqualTo(first);
+    }
+
+    private static ReserveFundsRequest reserveRequest(UUID accountId, String amount) {
+        return ReserveFundsRequest.newBuilder()
+                .setTransferId(UUID.randomUUID().toString())
+                .setFromAccountId(accountId.toString())
+                .setToAccountId(RECIPIENT)
+                .setAmount(
+                        Money.newBuilder().setCurrency("EUR").setAmount(amount).build())
+                .build();
+    }
+
+    @Test
+    void reserveFundsReplayedWithAnotherRecipientReturnsAlreadyExists() {
         UUID from = newAccount("100.0000");
         UUID reservedTo = newAccount("0.0000");
         UUID otherTo = newAccount("0.0000");
         String transferId = UUID.randomUUID().toString();
         Money amount = Money.newBuilder().setCurrency("EUR").setAmount("30.00").build();
-        client.checkAndReserve(CheckAndReserveRequest.newBuilder()
+        client.reserveFunds(ReserveFundsRequest.newBuilder()
                 .setTransferId(transferId)
                 .setFromAccountId(from.toString())
                 .setToAccountId(reservedTo.toString())
                 .setAmount(amount)
                 .build());
 
-        assertThatThrownBy(() -> client.checkAndReserve(CheckAndReserveRequest.newBuilder()
+        assertThatThrownBy(() -> client.reserveFunds(ReserveFundsRequest.newBuilder()
                         .setTransferId(transferId)
                         .setFromAccountId(from.toString())
                         .setToAccountId(otherTo.toString())

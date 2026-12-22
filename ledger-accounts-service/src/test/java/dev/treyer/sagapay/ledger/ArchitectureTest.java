@@ -9,6 +9,11 @@ import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
+import dev.treyer.sagapay.buildrules.metrics.MeterRules;
+import dev.treyer.sagapay.buildrules.naming.NamingRules;
+import dev.treyer.sagapay.buildrules.naming.Vocabulary;
+
+import java.nio.file.Path;
 
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
@@ -18,6 +23,14 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 /** Hexagonal dependency rules. JPA mapping annotations stay allowed in the domain. */
 @AnalyzeClasses(packages = "dev.treyer.sagapay.ledger", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
+
+    @ArchTest
+    static final ArchRule namesFollowTheDomain = NamingRules.namesFollowTheDomain(
+            "dev.treyer.sagapay.ledger", Vocabulary.read(Path.of("../common"), Path.of("")));
+
+    @ArchTest
+    static final ArchRule coreDependsOnNoMeterLibrary =
+            MeterRules.coreDependsOnNoMeterLibrary("dev.treyer.sagapay.ledger");
 
     @ArchTest
     static final ArchRule domainDependsOnNoOtherLayer = noClasses()
@@ -42,6 +55,19 @@ class ArchitectureTest {
                     "io.grpc..",
                     "jakarta.servlet..");
 
+    /** The classes generated from the contracts are the wire format: only an adapter translates them. */
+    @ArchTest
+    static final ArchRule onlyAdaptersUseTheGeneratedContractClasses = noClasses()
+            .that()
+            .resideInAnyPackage("..ledger.domain..", "..ledger.application..", "..ledger.config..")
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage(
+                    "dev.treyer.sagapay.ledger.api..",
+                    "dev.treyer.sagapay.ledger.model..",
+                    "dev.treyer.sagapay.ledger.v1..",
+                    "dev.treyer.sagapay.common.v1..");
+
     @ArchTest
     static final ArchRule inboundAdaptersDoNotCallOutboundAdapters = noClasses()
             .that()
@@ -50,13 +76,10 @@ class ArchitectureTest {
             .dependOnClassesThat()
             .resideInAPackage("..ledger.adapter.out..");
 
-    // The local seed creates accounts, which no use case offers.
     @ArchTest
     static final ArchRule inboundAdaptersGoThroughUseCases = noClasses()
             .that()
             .resideInAPackage("..ledger.adapter.in..")
-            .and()
-            .doNotHaveSimpleName("LocalAccountSeeder")
             .should()
             .dependOnClassesThat()
             .resideInAPackage("..ledger.application.port.out..");

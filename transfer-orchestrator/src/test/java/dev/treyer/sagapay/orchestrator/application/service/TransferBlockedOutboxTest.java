@@ -2,14 +2,14 @@ package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.adapter.out.persistence.TransferRepository;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
-import dev.treyer.sagapay.orchestrator.application.service.SagaTransitionWriter.FlagOutcome;
-import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.OutboxRow;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.adapter.out.persistence.postgres.TransferJpaRepository;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
+import dev.treyer.sagapay.orchestrator.application.service.TransferSagaTransitionWriter.FlagOutcome;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -37,41 +37,41 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
 
 @Import({TestcontainersConfiguration.class, TransferBlockedOutboxTest.ReservingLedgerConfig.class})
-@SpringBootTest(properties = {"saga.deadline.sweep-interval-ms=3600000", "saga.reprise.sweep-interval-ms=3600000"})
+@SpringBootTest(properties = {"saga.expiry.interval-ms=3600000", "saga.resumption.interval-ms=3600000"})
 class TransferBlockedOutboxTest {
 
     private static final String BLOCKED_EVENT = "TransferBlocked";
 
     @Autowired
-    private SagaService sagaService;
+    private TransferSagaService transferSagaService;
 
     @Autowired
-    private SagaTransitionWriter writer;
+    private TransferSagaTransitionWriter writer;
 
     @Autowired
-    private TransferRepository transferRepository;
+    private TransferJpaRepository transferRepository;
 
     @Autowired
-    private ReservingLedgerPort ledger;
+    private ReservingLedgerFundsPort ledger;
 
     @Autowired
     private JdbcTemplate jdbc;
 
     @MockitoSpyBean
-    private OutboxPort outbox;
+    private OutgoingTransferEventPublishingPort outgoingTransferEventPublishing;
 
     private final JsonMapper jsonMapper = new JsonMapper();
     private final UUID sender = UUID.randomUUID();
     private final UUID recipient = UUID.randomUUID();
 
     private UUID initiated() {
-        return sagaService
+        return transferSagaService
                 .initiateTransfer(
                         sender,
                         UUID.randomUUID(),
                         recipient,
                         UUID.randomUUID(),
-                        Money.of("80.00", "EUR"),
+                        Money.newInstance("80.00", "EUR"),
                         UUID.randomUUID(),
                         null)
                 .transfer()
@@ -81,14 +81,18 @@ class TransferBlockedOutboxTest {
     private UUID screening(Instant reservationExpiresAt) {
         ledger.willReserveUntil(reservationExpiresAt);
         UUID id = initiated();
-        sagaService.advance(id);
+        transferSagaService.advanceTransfer(id);
         assertThat(statusOf(id)).isEqualTo(TransferStatus.SCREENING);
         return id;
     }
 
-    private static FraudResult flagged(UUID transferId) {
-        return new FraudResult(
-                UUID.randomUUID(), transferId, FraudDecision.FLAGGED, new BigDecimal("0.9000"), List.of("VELOCITY"));
+    private static ScreeningResult flagged(UUID transferId) {
+        return new ScreeningResult(
+                UUID.randomUUID(),
+                transferId,
+                ScreeningDecision.FLAGGED,
+                new BigDecimal("0.9000"),
+                List.of("VELOCITY"));
     }
 
     private TransferStatus statusOf(UUID id) {
@@ -104,7 +108,7 @@ class TransferBlockedOutboxTest {
 
     private Instant openScreenDeadline(UUID transferId) {
         return jdbc.queryForObject(
-                        "select deadline from saga_steps where transfer_id = ? and step = 'SCREEN' and outcome = 'RETRY' order by id desc limit 1",
+                        "select deadline from saga_steps where transfer_id = ? and step = 'CONFIRM' and outcome = 'RETRY'",
                         java.sql.Timestamp.class,
                         transferId)
                 .toInstant();
@@ -126,7 +130,7 @@ class TransferBlockedOutboxTest {
     void aBlockedTransferWritesOneRow() {
         UUID id = screening(Instant.now().plusSeconds(600));
 
-        assertThat(writer.tryApplyFlagged(flagged(id))).isEqualTo(FlagOutcome.BLOCKED);
+        assertThat(writer.applyScreeningFlaggedOrSkip(flagged(id))).isEqualTo(FlagOutcome.BLOCKED);
 
         assertThat(statusOf(id)).isEqualTo(TransferStatus.BLOCKED);
         assertOneBlockedRowFor(id);
@@ -138,7 +142,7 @@ class TransferBlockedOutboxTest {
         Instant reservationExpiresAt = Instant.now().plusSeconds(60).truncatedTo(ChronoUnit.MICROS);
         UUID id = screening(reservationExpiresAt);
 
-        assertThat(writer.tryApplyFlagged(flagged(id))).isEqualTo(FlagOutcome.BLOCKED_SHORTENED);
+        assertThat(writer.applyScreeningFlaggedOrSkip(flagged(id))).isEqualTo(FlagOutcome.BLOCKED_SHORTENED);
 
         assertThat(statusOf(id)).isEqualTo(TransferStatus.BLOCKED);
         assertThat(openScreenDeadline(id)).isEqualTo(reservationExpiresAt.minusMillis(5000));
@@ -150,7 +154,7 @@ class TransferBlockedOutboxTest {
     void anExpiredFlagWritesNoBlockedRow() {
         UUID id = screening(Instant.now().plusSeconds(2));
 
-        assertThat(writer.tryApplyFlagged(flagged(id))).isEqualTo(FlagOutcome.EXPIRED);
+        assertThat(writer.applyScreeningFlaggedOrSkip(flagged(id))).isEqualTo(FlagOutcome.EXPIRED);
 
         assertThat(statusOf(id)).isEqualTo(TransferStatus.FAILED);
         assertThat(outboxRows(id, "TransferFailed")).hasSize(1);
@@ -161,10 +165,10 @@ class TransferBlockedOutboxTest {
     @DisplayName("A repeated flag writes no second TransferBlocked row")
     void aRepeatedFlagWritesNoSecondRow() {
         UUID id = screening(Instant.now().plusSeconds(600));
-        FraudResult result = flagged(id);
-        writer.tryApplyFlagged(result);
+        ScreeningResult result = flagged(id);
+        writer.applyScreeningFlaggedOrSkip(result);
 
-        assertThat(writer.tryApplyFlagged(result)).isEqualTo(FlagOutcome.SKIPPED);
+        assertThat(writer.applyScreeningFlaggedOrSkip(result)).isEqualTo(FlagOutcome.SKIPPED);
 
         assertOneBlockedRowFor(id);
     }
@@ -174,7 +178,7 @@ class TransferBlockedOutboxTest {
     void aLateFlagWritesNoRow() {
         UUID id = initiated();
 
-        assertThat(writer.tryApplyFlagged(flagged(id))).isEqualTo(FlagOutcome.SKIPPED);
+        assertThat(writer.applyScreeningFlaggedOrSkip(flagged(id))).isEqualTo(FlagOutcome.SKIPPED);
 
         assertThat(statusOf(id)).isEqualTo(TransferStatus.INITIATED);
         assertThat(outboxRows(id, BLOCKED_EVENT)).isEmpty();
@@ -184,17 +188,17 @@ class TransferBlockedOutboxTest {
     @DisplayName("A rolled back block leaves neither the status change nor the row")
     void aRolledBackBlockLeavesNothing() {
         UUID id = screening(Instant.now().plusSeconds(600));
-        FraudResult result = flagged(id);
+        ScreeningResult result = flagged(id);
         doThrow(new IllegalStateException("outbox down"))
-                .when(outbox)
-                .save(argThat((OutboxRow row) -> BLOCKED_EVENT.equals(row.getEventType())));
+                .when(outgoingTransferEventPublishing)
+                .enqueue(argThat(event -> event instanceof OutgoingTransferEvent.TransferBlocked));
 
         try {
-            assertThatThrownBy(() -> writer.tryApplyFlagged(result))
+            assertThatThrownBy(() -> writer.applyScreeningFlaggedOrSkip(result))
                     .isExactlyInstanceOf(IllegalStateException.class)
                     .hasMessage("outbox down");
         } finally {
-            reset(outbox);
+            reset(outgoingTransferEventPublishing);
         }
 
         assertThat(statusOf(id)).isEqualTo(TransferStatus.SCREENING);
@@ -204,7 +208,7 @@ class TransferBlockedOutboxTest {
                 .isZero();
     }
 
-    static class ReservingLedgerPort implements LedgerPort {
+    static class ReservingLedgerFundsPort implements LedgerFundsPort {
 
         private volatile Instant expiresAt = Instant.now().plusSeconds(600);
 
@@ -213,9 +217,9 @@ class TransferBlockedOutboxTest {
         }
 
         @Override
-        public ReservationResult checkAndReserve(
+        public TransferReservationResult reserveFunds(
                 String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
-            return new ReservationResult.Ok(UUID.randomUUID(), expiresAt);
+            return new TransferReservationResult.Ok(UUID.randomUUID(), expiresAt);
         }
 
         @Override
@@ -229,8 +233,8 @@ class TransferBlockedOutboxTest {
     static class ReservingLedgerConfig {
         @Bean
         @Primary
-        ReservingLedgerPort reservingLedgerPort() {
-            return new ReservingLedgerPort();
+        ReservingLedgerFundsPort reservingLedgerFundsPort() {
+            return new ReservingLedgerFundsPort();
         }
     }
 }

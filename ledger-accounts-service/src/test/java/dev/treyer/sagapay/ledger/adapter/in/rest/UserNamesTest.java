@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.ledger.adapter.in.rest;
 
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
-import dev.treyer.sagapay.ledger.application.port.out.AccountPort;
+import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.security.KeySetServer;
 import dev.treyer.sagapay.ledger.security.TestTokens;
@@ -58,7 +58,7 @@ class UserNamesTest {
     private int port;
 
     @Autowired
-    private AccountPort accounts;
+    private AccountStorePort accounts;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -67,15 +67,17 @@ class UserNamesTest {
         String query = String.join("&", ids.stream().map(id -> "ids=" + id).toList());
         String token = TestTokens.token().subject(UUID.randomUUID().toString()).build();
         HttpRequest request = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + "/v1/users/names?" + query))
+                        URI.create("http://localhost:" + port + "/v1/accounts:lookupNames?" + query))
                 .header("Authorization", "Bearer " + token)
                 .GET()
                 .build();
-        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+        LedgerContractResponses.assertMatchesTheContract(response);
+        return response;
     }
 
     private Account account(String displayName) {
-        return accounts.create(
+        return accounts.register(
                 new Account(UUID.randomUUID(), "n-" + UUID.randomUUID(), displayName, "EUR", new BigDecimal("7.00")));
     }
 

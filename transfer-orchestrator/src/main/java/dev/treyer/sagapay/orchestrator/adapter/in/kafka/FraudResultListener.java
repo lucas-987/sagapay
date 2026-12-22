@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.kafka;
 
-import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
+import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -10,20 +10,20 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class FraudResultListener {
 
-    private final ApplyFraudResultUseCase applyFraudResult;
+    private final ApplyScreeningResultUseCase applyScreeningResult;
     private final JsonMapper jsonMapper;
 
-    public FraudResultListener(ApplyFraudResultUseCase applyFraudResult, JsonMapper jsonMapper) {
-        this.applyFraudResult = applyFraudResult;
+    public FraudResultListener(ApplyScreeningResultUseCase applyScreeningResult, JsonMapper jsonMapper) {
+        this.applyScreeningResult = applyScreeningResult;
         this.jsonMapper = jsonMapper;
     }
 
     @KafkaListener(topics = "${kafka.topics.fraud-results}", groupId = "orchestrator-fraud")
     public void onFraudResult(String value) {
-        applyFraudResult.applyFraudResult(parse(value));
+        applyScreeningResult.applyScreeningResult(parse(value));
     }
 
-    private FraudResult parse(String value) {
+    private ScreeningResult parse(String value) {
         FraudResultMessage message;
         try {
             message = jsonMapper.readValue(value, FraudResultMessage.class);
@@ -33,11 +33,11 @@ public class FraudResultListener {
         if (message == null || message.id() == null) {
             throw new MalformedFraudResultException("fraud result has no id");
         }
-        FraudResultMessage.Data data = message.data();
+        FraudResultMessage.Payload data = message.data();
         if (data == null) {
             throw new MalformedFraudResultException("fraud result has no data");
         }
-        return new FraudResult(
+        return new ScreeningResult(
                 message.id(),
                 required(data.transferId(), "transferId"),
                 required(data.decision(), "decision"),

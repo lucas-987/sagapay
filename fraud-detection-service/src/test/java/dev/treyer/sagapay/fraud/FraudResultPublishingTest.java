@@ -18,6 +18,7 @@ import tools.jackson.databind.node.ObjectNode;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -63,6 +64,16 @@ class FraudResultPublishingTest {
                         .containsExactly(true));
     }
 
+    private Set<String> transferIdsCountedFor(UUID senderId) {
+        return redis.opsForZSet().range("vel:" + senderId, 0, -1);
+    }
+
+    /** The history is written after the decision is committed, so a published result does not prove it. */
+    private void awaitCounted(UUID transfer) {
+        await().atMost(PATIENCE)
+                .untilAsserted(() -> assertThat(transferIdsCountedFor(sender)).contains(transfer.toString()));
+    }
+
     private int count(String table, String column, UUID value) {
         return jdbc.queryForObject(
                 "select count(*) from " + table + " where " + column + " = cast(? as uuid)",
@@ -105,11 +116,13 @@ class FraudResultPublishingTest {
         sendReserved(UUID.randomUUID().toString(), next, "20.00");
         awaitPublished(next);
         awaitPublished(transfer);
+        awaitCounted(next);
 
         assertAll(
                 () -> assertThat(FraudResultsTopic.recordsKeyedBy(consumerFactory, transfer.toString()))
                         .hasSize(1),
                 () -> assertThat(count("fraud_cases", "transfer_id", transfer)).isEqualTo(1),
-                () -> assertThat(redis.opsForZSet().zCard("vel:" + sender)).isEqualTo(2));
+                () -> assertThat(transferIdsCountedFor(sender))
+                        .containsExactlyInAnyOrder(transfer.toString(), next.toString()));
     }
 }

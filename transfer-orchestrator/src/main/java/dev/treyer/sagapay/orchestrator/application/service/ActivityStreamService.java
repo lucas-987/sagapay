@@ -18,7 +18,7 @@ public class ActivityStreamService implements OpenActivityStreamUseCase, RelayTr
     private final Map<UUID, Set<Sink>> subscribers = new ConcurrentHashMap<>();
 
     @Override
-    public Connection open(UUID userId, Sink sink) {
+    public Connection openActivityStream(UUID userId, Sink sink) {
         subscribe(userId, sink);
         return new Connection() {
             @Override
@@ -29,17 +29,17 @@ public class ActivityStreamService implements OpenActivityStreamUseCase, RelayTr
     }
 
     @Override
-    public void relay(TransferEvent event) {
-        for (ActivityMapping.Delivery delivery : ActivityMapping.of(event)) {
+    public void relayTransferEvent(TransferEvent event) {
+        for (ActivityStreamDeliveries.Delivery delivery : ActivityStreamDeliveries.listDeliveriesOf(event)) {
             for (Sink sink : subscribers.getOrDefault(delivery.userId(), Set.of())) {
-                sink.push(delivery.event());
+                sink.send(delivery.event());
             }
         }
     }
 
     private void subscribe(UUID userId, Sink sink) {
         // Added inside compute: a concurrent unsubscribe of the user's last sink could otherwise drop
-        // the set between looking it up and adding to it, and this sink would never be pushed anything.
+        // the set between looking it up and adding to it, and this sink would never be sent anything.
         subscribers.compute(userId, (user, sinks) -> {
             Set<Sink> updated = sinks == null ? ConcurrentHashMap.newKeySet() : sinks;
             updated.add(sink);

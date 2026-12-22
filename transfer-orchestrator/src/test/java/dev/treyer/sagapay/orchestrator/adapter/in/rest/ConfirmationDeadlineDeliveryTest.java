@@ -2,11 +2,11 @@ package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
-import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import dev.treyer.sagapay.orchestrator.security.TestJwtConfiguration;
 import dev.treyer.sagapay.orchestrator.security.TestTokens;
 import org.junit.jupiter.api.DisplayName;
@@ -55,17 +55,17 @@ class ConfirmationDeadlineDeliveryTest {
     private JdbcTemplate jdbc;
 
     @Autowired
-    private ApplyFraudResultUseCase fraudResults;
+    private ApplyScreeningResultUseCase fraudResults;
 
     @Autowired
     private KafkaListenerEndpointRegistry registry;
 
     @MockitoBean
-    private LedgerPort ledger;
+    private LedgerFundsPort ledgerFunds;
 
     private UUID blockedTransfer(UUID sender, UUID recipient, Instant reservationExpiresAt) throws Exception {
-        when(ledger.checkAndReserve(anyString(), any(), any(), any(Money.class)))
-                .thenReturn(new ReservationResult.Ok(UUID.randomUUID(), reservationExpiresAt));
+        when(ledgerFunds.reserveFunds(anyString(), any(), any(), any(Money.class)))
+                .thenReturn(new TransferReservationResult.Ok(UUID.randomUUID(), reservationExpiresAt));
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/v1/transfers"))
                 .POST(HttpRequest.BodyPublishers.ofString("""
                         {"toUserId": "%s", "amount": {"currency": "EUR", "amount": "80.00"}}""".formatted(recipient)))
@@ -74,12 +74,17 @@ class ConfirmationDeadlineDeliveryTest {
                 .header("Authorization", "Bearer " + TestTokens.forSubject(sender))
                 .build();
         HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        TransferContractResponses.assertMatchesTheContract(response);
         assertThat(response.statusCode()).isEqualTo(202);
         UUID transferId = UUID.fromString(
                 (String) JSON.readValue(response.body(), Map.class).get("id"));
         awaitStatus(transferId, "SCREENING");
-        fraudResults.applyFraudResult(new FraudResult(
-                UUID.randomUUID(), transferId, FraudDecision.FLAGGED, new BigDecimal("0.9000"), List.of("VELOCITY")));
+        fraudResults.applyScreeningResult(new ScreeningResult(
+                UUID.randomUUID(),
+                transferId,
+                ScreeningDecision.FLAGGED,
+                new BigDecimal("0.9000"),
+                List.of("VELOCITY")));
         awaitStatus(transferId, "BLOCKED");
         return transferId;
     }
@@ -96,6 +101,7 @@ class ConfirmationDeadlineDeliveryTest {
                 .header("Authorization", "Bearer " + TestTokens.forSubject(reader))
                 .build();
         HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        TransferContractResponses.assertMatchesTheContract(response);
         assertThat(response.statusCode()).isEqualTo(200);
         return JSON.readValue(response.body(), Map.class);
     }
@@ -122,8 +128,7 @@ class ConfirmationDeadlineDeliveryTest {
             assertThat(Instant.parse((String) detail(sender, transferId).get("confirmationDeadline")))
                     .isEqualTo(expected);
             assertThat(jdbc.queryForObject(
-                                    "select deadline from saga_steps where transfer_id = ? and step = 'SCREEN'"
-                                            + " order by id desc limit 1",
+                                    "select deadline from saga_steps where transfer_id = ? and step = 'CONFIRM'",
                                     Timestamp.class,
                                     transferId)
                             .toInstant())

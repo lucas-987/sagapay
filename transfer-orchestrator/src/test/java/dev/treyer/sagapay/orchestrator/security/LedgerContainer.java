@@ -11,6 +11,7 @@ import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.images.builder.ImageFromDockerfile;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.MountableFile;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -29,6 +30,7 @@ import java.util.UUID;
 public final class LedgerContainer {
 
     private static final String KEY_SET_PATH = "/jwks";
+    private static final String SAMPLE_MANIFEST_IN_CONTAINER = "/seed/manifest.json";
 
     /** Started with the first use and kept for the JVM: every ledger container reads the same keys. */
     private static final HttpServer KEY_SET_SERVER = startKeySetServer();
@@ -51,10 +53,14 @@ public final class LedgerContainer {
                         .withBuildArg("MAVEN_MIRROR_URL", System.getenv().getOrDefault("MAVEN_MIRROR_URL", "")))
                 .withNetwork(network)
                 .dependsOn(postgres)
-                .withExposedPorts(8081, 9091)
+                .withExposedPorts(8081, 9081, 9091)
+                .withCopyFileToContainer(
+                        MountableFile.forHostPath(repoRoot().resolve("infra/seed/sample-manifest.json")),
+                        SAMPLE_MANIFEST_IN_CONTAINER)
                 .withEnv(Map.ofEntries(
-                        // local seeds the sample accounts.
+                        // local seeds the accounts of the sample manifest.
                         Map.entry("SPRING_PROFILES_ACTIVE", "local"),
+                        Map.entry("LEDGER_SEED_MANIFEST_PATH", SAMPLE_MANIFEST_IN_CONTAINER),
                         Map.entry("SPRING_DATASOURCE_URL", "jdbc:postgresql://ledger-postgres:5432/ledger_svc"),
                         Map.entry("SPRING_DATASOURCE_USERNAME", "ledger_app"),
                         Map.entry("SPRING_DATASOURCE_PASSWORD", "ledger-app-test"),
@@ -63,12 +69,13 @@ public final class LedgerContainer {
                         Map.entry("SPRING_FLYWAY_PASSWORD", "sagapay-test"),
                         Map.entry("SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPUSERNAME", "ledger_app"),
                         Map.entry("SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPPASSWORD", "ledger-app-test"),
+                        Map.entry("SCRAPER_PASSWORD", "ledger-scraper-test"),
                         Map.entry("OAUTH2_ISSUER_URI", TestTokens.ISSUER),
                         Map.entry(
                                 "OAUTH2_JWK_SET_URI",
                                 "http://host.testcontainers.internal:"
                                         + KEY_SET_SERVER.getAddress().getPort() + KEY_SET_PATH)))
-                .waitingFor(Wait.forHttp("/actuator/health").forPort(8081).withStartupTimeout(Duration.ofMinutes(5)));
+                .waitingFor(Wait.forHttp("/actuator/health").forPort(9081).withStartupTimeout(Duration.ofMinutes(5)));
     }
 
     /** The account of a seeded user, as a signed-in user reads it. */
@@ -76,7 +83,7 @@ public final class LedgerContainer {
         Map<?, ?> response = RestClient.create()
                 .get()
                 .uri(
-                        "http://%s:%d/v1/users/lookup?handle={handle}"
+                        "http://%s:%d/v1/accounts:lookup?handle={handle}"
                                 .formatted(ledger.getHost(), ledger.getMappedPort(8081)),
                         handle)
                 .headers(headers -> headers.setBearerAuth(TestTokens.forSubject(UUID.randomUUID())))

@@ -4,6 +4,11 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import dev.treyer.sagapay.buildrules.metrics.MeterRules;
+import dev.treyer.sagapay.buildrules.naming.NamingRules;
+import dev.treyer.sagapay.buildrules.naming.Vocabulary;
+
+import java.nio.file.Path;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
@@ -11,6 +16,16 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 /** Hexagonal dependency rules. */
 @AnalyzeClasses(packages = "dev.treyer.sagapay.fraud", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
+
+    private static final String OUTBOX_ROW_TYPE = ".*\\.(FraudResultOutboxRow|PublishableEvent)(\\$.*)?";
+
+    @ArchTest
+    static final ArchRule namesFollowTheDomain = NamingRules.namesFollowTheDomain(
+            "dev.treyer.sagapay.fraud", Vocabulary.read(Path.of("../common"), Path.of("")));
+
+    @ArchTest
+    static final ArchRule coreDependsOnNoMeterLibrary =
+            MeterRules.coreDependsOnNoMeterLibrary("dev.treyer.sagapay.fraud");
 
     @ArchTest
     static final ArchRule domainDependsOnNoOtherLayer = noClasses()
@@ -33,7 +48,23 @@ class ArchitectureTest {
                     "org.springframework.data..",
                     "org.springframework.web..",
                     "org.springframework.kafka..",
-                    "jakarta.servlet..");
+                    "jakarta.servlet..",
+                    "tools.jackson..",
+                    "com.fasterxml.jackson..");
+
+    /**
+     * A row of the outbox belongs to the adapters that write and read the table: the domain and the
+     * application record an event, never a row.
+     */
+    @ArchTest
+    static final ArchRule noOutboxRowTypeInTheDomainOrTheApplication = noClasses()
+            .that()
+            .resideInAnyPackage("..fraud.domain..", "..fraud.application..")
+            .should()
+            .haveNameMatching(OUTBOX_ROW_TYPE)
+            .orShould()
+            .dependOnClassesThat()
+            .haveNameMatching(OUTBOX_ROW_TYPE);
 
     @ArchTest
     static final ArchRule inboundAdaptersDoNotCallOutboundAdapters = noClasses()
@@ -61,5 +92,5 @@ class ArchitectureTest {
 
     @ArchTest
     static final ArchRule outboundAdaptersDoNotDependOnEachOther =
-            slices().matching("..fraud.adapter.out.(*)..").should().notDependOnEachOther();
+            slices().matching("..fraud.adapter.out.(**)").should().notDependOnEachOther();
 }

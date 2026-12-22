@@ -2,12 +2,13 @@ package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
-import dev.treyer.sagapay.orchestrator.application.port.out.OutboxPort;
-import dev.treyer.sagapay.orchestrator.domain.FraudDecision;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import dev.treyer.sagapay.orchestrator.security.TestJwtConfiguration;
 import dev.treyer.sagapay.orchestrator.security.TestTokens;
 import org.junit.jupiter.api.BeforeEach;
@@ -66,18 +67,18 @@ class SendIdempotencyTest {
     private JdbcTemplate jdbc;
 
     @Autowired
-    private ApplyFraudResultUseCase fraudResults;
+    private ApplyScreeningResultUseCase fraudResults;
 
     @MockitoBean
-    private LedgerPort ledger;
+    private LedgerFundsPort ledgerFunds;
 
     @MockitoSpyBean
-    private OutboxPort outbox;
+    private OutgoingTransferEventPublishingPort outgoingTransferEventPublishing;
 
     @BeforeEach
     void ledgerReserves() {
-        when(ledger.checkAndReserve(anyString(), any(), any(), any(Money.class)))
-                .thenReturn(new ReservationResult.Ok(
+        when(ledgerFunds.reserveFunds(anyString(), any(), any(), any(Money.class)))
+                .thenReturn(new TransferReservationResult.Ok(
                         UUID.randomUUID(), Instant.now().plusSeconds(600)));
     }
 
@@ -103,7 +104,9 @@ class SendIdempotencyTest {
         if (key != null) {
             request.header("Idempotency-Key", key.toString());
         }
-        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        TransferContractResponses.assertMatchesTheContract(response);
+        return response;
     }
 
     private static Map<?, ?> json(HttpResponse<String> response) {
@@ -174,10 +177,10 @@ class SendIdempotencyTest {
         UUID key = UUID.randomUUID();
         String transferId = (String) json(send(sender, key, eur80(RECIPIENT))).get("id");
         await().atMost(Duration.ofSeconds(10)).until(() -> "SCREENING".equals(statusOf(transferId)));
-        fraudResults.applyFraudResult(new FraudResult(
+        fraudResults.applyScreeningResult(new ScreeningResult(
                 UUID.randomUUID(),
                 UUID.fromString(transferId),
-                FraudDecision.CLEARED,
+                ScreeningDecision.CLEARED,
                 new BigDecimal("0.1000"),
                 List.of()));
         await().atMost(Duration.ofSeconds(10)).until(() -> "POSTED".equals(statusOf(transferId)));
@@ -263,8 +266,8 @@ class SendIdempotencyTest {
         // The database fails once, inside the transaction that creates the transfer.
         doThrow(new TransientDataAccessResourceException("database unavailable"))
                 .doCallRealMethod()
-                .when(outbox)
-                .save(argThat(row -> row.getEventType().startsWith("TransferInitiated")));
+                .when(outgoingTransferEventPublishing)
+                .enqueue(argThat(event -> event instanceof OutgoingTransferEvent.TransferInitiated));
 
         HttpResponse<String> first = send(sender, key, body);
         assertThat(first.statusCode()).isEqualTo(500);

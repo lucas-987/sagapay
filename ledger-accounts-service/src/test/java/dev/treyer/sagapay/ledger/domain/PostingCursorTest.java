@@ -14,7 +14,7 @@ class PostingCursorTest {
         Posting posting = new Posting(
                 UUID.randomUUID(), UUID.randomUUID(), "transfer-1", PostingLeg.DEBIT, new BigDecimal("1.0000"));
 
-        PostingCursor cursor = PostingCursor.of(posting);
+        PostingCursor cursor = PostingCursor.fromPosting(posting);
 
         assertThat(cursor.createdAt()).isEqualTo(posting.getCreatedAt());
         assertThat(cursor.id()).isEqualTo(posting.getId());

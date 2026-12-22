@@ -5,5 +5,5 @@ import dev.treyer.sagapay.common.domain.Money;
 import java.util.UUID;
 
 public interface PostTransferUseCase {
-    boolean postTransfer(String transferId, UUID fromAccountId, UUID toAccountId, Money amount);
+    void postTransfer(String transferId, UUID fromAccountId, UUID toAccountId, Money amount);
 }

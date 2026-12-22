@@ -26,8 +26,8 @@ class ActivityStreamTest extends GatewayTestBase {
     @Test
     void eachEventReachesTheClientAsItIsSentAndAfterAnyResponseTimeoutOfTheOtherRoutes() throws Exception {
         Sinks.Many<String> laterEvents = Sinks.many().unicast().onBackpressureBuffer();
-        // The service answers after a pause longer than the timeout: only the route's own setting
-        // keeps the gateway from ending the call with a gateway timeout.
+        // The service answers after a pause longer than the other routes wait: the stream route has
+        // neither a response timeout nor a breaker to end the call with a gateway timeout.
         TRANSFERS.answerWith((request, response) -> Mono.delay(PAUSE_LONGER_THAN_THE_RESPONSE_TIMEOUT)
                 .then(Mono.from(response.header("Content-Type", "text/event-stream")
                         .sendString(Flux.concat(Mono.just("data: first\n\n"), laterEvents.asFlux())))));
@@ -35,7 +35,7 @@ class ActivityStreamTest extends GatewayTestBase {
         BlockingQueue<String> received = new LinkedBlockingQueue<>();
 
         CompletableFuture<HttpResponse<Stream<String>>> call = HttpClient.newHttpClient()
-                .sendAsync(requestFor("/v1/stream/activity", token).GET().build(), HttpResponse.BodyHandlers.ofLines());
+                .sendAsync(requestFor("/v1/activity:stream", token).GET().build(), HttpResponse.BodyHandlers.ofLines());
         CompletableFuture<Void> reading = call.thenAccept(
                 response -> response.body().filter(line -> !line.isEmpty()).forEach(received::add));
 
@@ -53,7 +53,7 @@ class ActivityStreamTest extends GatewayTestBase {
         laterEvents.tryEmitComplete();
         reading.get(5, TimeUnit.SECONDS);
         assertThat(TRANSFERS.received()).singleElement().satisfies(stub -> {
-            assertThat(stub.uri()).isEqualTo("/v1/stream/activity");
+            assertThat(stub.uri()).isEqualTo("/v1/activity:stream");
             assertThat(stub.header("Authorization")).isEqualTo("Bearer " + token);
         });
     }

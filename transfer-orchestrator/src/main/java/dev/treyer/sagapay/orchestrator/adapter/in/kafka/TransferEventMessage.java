@@ -4,9 +4,9 @@ import java.time.Instant;
 import java.util.UUID;
 
 /** The part of a {@code payments.transfers} CloudEvent the stream reads; the rest is ignored. */
-record TransferEventMessage(UUID id, String type, Data data) {
+record TransferEventMessage(UUID id, String type, Payload data) {
 
-    record Data(
+    record Payload(
             UUID transferId,
             UUID senderId,
             UUID recipientId,

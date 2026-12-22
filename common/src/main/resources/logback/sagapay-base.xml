@@ -1,5 +1,17 @@
 <!-- Shared log format, only ever loaded through <include>. -->
 <included>
+    <!-- Standard output (docker logs) and a bounded rolling file: with or without the
+         observability profile the file never outgrows LOG_FILE_MAX_FILES + 1 files of
+         LOG_FILE_MAX_SIZE. The Collector reads it when the profile runs. The directory defaults
+         to a temporary folder so a service run outside a container writes nowhere that matters. -->
+    <property name="LOG_FILE_DIR" value="${LOG_FILE_DIR:-${java.io.tmpdir}/sagapay-logs}"/>
+    <property name="LOG_FILE_MAX_SIZE" value="${LOG_FILE_MAX_SIZE:-10MB}"/>
+    <!-- LOG_FILE_MAX_FILES is capped at 20 by Logback's fixed window: a larger value keeps 20. -->
+    <property name="LOG_FILE_MAX_FILES" value="${LOG_FILE_MAX_FILES:-4}"/>
+    <!-- Constant fields of both appenders, defined once. -->
+    <property name="LOG_CUSTOM_FIELDS"
+              value='{"service":"${SERVICE_NAME:-unknown}","version":"${SERVICE_VERSION:-unknown}","tenant":"default"}'/>
+
     <appender name="STDOUT_JSON" class="ch.qos.logback.core.ConsoleAppender">
         <encoder class="net.logstash.logback.encoder.LogstashEncoder">
             <!-- ISO 8601 in UTC, whatever the host zone. -->
@@ -7,11 +19,42 @@
             <!-- Constant fields, not MDC: they never vary per request (single tenant), and the
                  service and version let a line be traced to a deployment.
                  traceId/spanId come from the MDC, filled by Micrometer Tracing. -->
-            <customFields>{"service":"${SERVICE_NAME:-unknown}","version":"${SERVICE_VERSION:-unknown}","tenant":"default"}</customFields>
+            <customFields>${LOG_CUSTOM_FIELDS}</customFields>
         </encoder>
+    </appender>
+
+    <appender name="FILE_JSON" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_FILE_DIR}/${SERVICE_NAME:-unknown}.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.FixedWindowRollingPolicy">
+            <fileNamePattern>${LOG_FILE_DIR}/${SERVICE_NAME:-unknown}.log.%i</fileNamePattern>
+            <minIndex>1</minIndex>
+            <maxIndex>${LOG_FILE_MAX_FILES}</maxIndex>
+        </rollingPolicy>
+        <triggeringPolicy class="ch.qos.logback.core.rolling.SizeBasedTriggeringPolicy">
+            <maxFileSize>${LOG_FILE_MAX_SIZE}</maxFileSize>
+            <!-- The size is read on each line: by default Logback reads it every 15 seconds, so a
+                 burst could outgrow the bound. -->
+            <checkIncrement>0 milliseconds</checkIncrement>
+        </triggeringPolicy>
+        <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+            <timeZone>UTC</timeZone>
+            <customFields>${LOG_CUSTOM_FIELDS}</customFields>
+        </encoder>
+    </appender>
+
+    <!-- Writing the file never waits on the disk on the request path (logging rule 15): when the
+         queue is full, which takes a stalled disk, the line is dropped from the file and the
+         caller goes on. Standard output, the primary stream, still carries every line.
+         discardingThreshold 0: below a full queue, no line is discarded by level. -->
+    <appender name="ASYNC_FILE_JSON" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>8192</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <neverBlock>true</neverBlock>
+        <appender-ref ref="FILE_JSON"/>
     </appender>
 
     <root level="INFO">
         <appender-ref ref="STDOUT_JSON"/>
+        <appender-ref ref="ASYNC_FILE_JSON"/>
     </root>
 </included>

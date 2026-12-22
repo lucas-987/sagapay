@@ -2,11 +2,11 @@ package dev.treyer.sagapay.orchestrator.adapter.in.kafka;
 
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.application.port.in.ApplyFraudResultUseCase;
-import dev.treyer.sagapay.orchestrator.application.port.out.LedgerPort;
-import dev.treyer.sagapay.orchestrator.application.service.SagaService;
-import dev.treyer.sagapay.orchestrator.domain.FraudResult;
-import dev.treyer.sagapay.orchestrator.domain.ReservationResult;
+import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
+import dev.treyer.sagapay.orchestrator.application.service.TransferSagaService;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
+import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -46,7 +46,7 @@ import static org.awaitility.Awaitility.await;
  * The back-off is the production one: three retries, one second apart.
  */
 @Import({TestcontainersConfiguration.class, FraudResultsRetryTest.TestBeans.class})
-@TestPropertySource(properties = "saga.reprise.sweep-interval-ms=3600000")
+@TestPropertySource(properties = "saga.resumption.interval-ms=3600000")
 @SpringBootTest
 class FraudResultsRetryTest {
 
@@ -67,7 +67,7 @@ class FraudResultsRetryTest {
     private RecordingLedger ledger;
 
     @Autowired
-    private FlakyApplyFraudResult flakyUseCase;
+    private FlakyApplyScreeningResult flakyUseCase;
 
     @BeforeEach
     void forgetEarlierPosts() {
@@ -185,11 +185,11 @@ class FraudResultsRetryTest {
                 .isEqualTo("SCREENING");
     }
 
-    static class RecordingLedger implements LedgerPort {
+    static class RecordingLedger implements LedgerFundsPort {
         private final List<String> postedTransferIds = new CopyOnWriteArrayList<>();
 
         @Override
-        public ReservationResult checkAndReserve(
+        public TransferReservationResult reserveFunds(
                 String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
             throw new UnsupportedOperationException();
         }
@@ -206,24 +206,24 @@ class FraudResultsRetryTest {
     }
 
     /** Fails the first attempts at applying a result, as configured per transfer, then delegates. */
-    static class FlakyApplyFraudResult implements ApplyFraudResultUseCase {
-        private final SagaService delegate;
+    static class FlakyApplyScreeningResult implements ApplyScreeningResultUseCase {
+        private final TransferSagaService delegate;
         private final Map<UUID, AtomicInteger> failuresLeft = new ConcurrentHashMap<>();
         private final Map<UUID, AtomicInteger> attempts = new ConcurrentHashMap<>();
 
-        FlakyApplyFraudResult(SagaService delegate) {
+        FlakyApplyScreeningResult(TransferSagaService delegate) {
             this.delegate = delegate;
         }
 
         @Override
-        public void applyFraudResult(FraudResult result) {
+        public void applyScreeningResult(ScreeningResult result) {
             attempts.computeIfAbsent(result.transferId(), id -> new AtomicInteger())
                     .incrementAndGet();
             AtomicInteger left = failuresLeft.get(result.transferId());
             if (left != null && left.getAndDecrement() > 0) {
                 throw new IllegalStateException("database briefly down");
             }
-            delegate.applyFraudResult(result);
+            delegate.applyScreeningResult(result);
         }
     }
 
@@ -231,8 +231,8 @@ class FraudResultsRetryTest {
     static class TestBeans {
         @Bean
         @Primary
-        FlakyApplyFraudResult flakyApplyFraudResult(SagaService delegate) {
-            return new FlakyApplyFraudResult(delegate);
+        FlakyApplyScreeningResult flakyApplyFraudResult(TransferSagaService delegate) {
+            return new FlakyApplyScreeningResult(delegate);
         }
 
         @Bean

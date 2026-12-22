@@ -9,15 +9,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The Keycloak realm that Compose imports names its users by the ids of the sample accounts the
- * ledger seeds. The two files live in different places, so only this test ties them.
+ * The shape of the Keycloak realm that Compose imports. Its users come from the sample manifest,
+ * and the script test of {@code infra/scripts} ties the file to it.
  */
 class KeycloakRealmFileTest {
 
@@ -29,23 +27,6 @@ class KeycloakRealmFileTest {
 
     private static JsonNode realm() {
         return JsonMapper.builder().build().readTree(REALM_FILE);
-    }
-
-    @Test
-    @DisplayName("Each realm user has the id of the seeded account with its handle")
-    void eachRealmUserHasTheIdOfTheSeededAccountWithItsHandle() {
-        Map<String, String> idsByUsername = new LinkedHashMap<>();
-        realm().get("users")
-                .forEach(user -> idsByUsername.put(
-                        user.get("username").asString(), user.get("id").asString()));
-
-        assertThat(idsByUsername)
-                .isEqualTo(Map.of(
-                        "marco", "00000000-0000-4000-a000-000000000013",
-                        "ines", "00000000-0000-4000-a000-000000000009",
-                        "hugo", "00000000-0000-4000-a000-000000000008",
-                        "julien", "00000000-0000-4000-a000-000000000010",
-                        "gina", "00000000-0000-4000-a000-000000000007"));
     }
 
     @Test

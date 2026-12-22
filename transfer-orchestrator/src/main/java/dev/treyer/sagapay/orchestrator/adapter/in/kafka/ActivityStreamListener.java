@@ -3,7 +3,7 @@ package dev.treyer.sagapay.orchestrator.adapter.in.kafka;
 import dev.treyer.sagapay.common.event.TransferEventType;
 import dev.treyer.sagapay.orchestrator.application.port.in.RelayTransferEventUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferEvent;
-import dev.treyer.sagapay.orchestrator.domain.FailureReason;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,11 +32,16 @@ public class ActivityStreamListener {
             TransferEventType.TRANSFER_BLOCKED.cloudEventType(), TransferEvent.Outcome.BLOCKED,
             TransferEventType.TRANSFER_FAILED.cloudEventType(), TransferEvent.Outcome.FAILED);
 
-    private final RelayTransferEventUseCase relay;
+    private static final String KAFKA_TOPIC_LOG_FIELD = "messaging.destination.name";
+    private static final String KAFKA_PARTITION_LOG_FIELD = "messaging.destination.partition.id";
+    private static final String KAFKA_OFFSET_LOG_FIELD = "messaging.kafka.offset";
+    private static final String SKIPPED_RECORD_REASON_LOG_FIELD = "reason";
+
+    private final RelayTransferEventUseCase relayTransferEvent;
     private final JsonMapper jsonMapper;
 
-    public ActivityStreamListener(RelayTransferEventUseCase relay, JsonMapper jsonMapper) {
-        this.relay = relay;
+    public ActivityStreamListener(RelayTransferEventUseCase relayTransferEvent, JsonMapper jsonMapper) {
+        this.relayTransferEvent = relayTransferEvent;
         this.jsonMapper = jsonMapper;
     }
 
@@ -57,7 +62,7 @@ public class ActivityStreamListener {
             skip(record, record.value() == null ? "record has no value" : "record is not an event", null);
             return;
         }
-        TransferEventMessage.Data data = message.data();
+        TransferEventMessage.Payload data = message.data();
         if (message.id() == null
                 || message.type() == null
                 || data == null
@@ -73,21 +78,21 @@ public class ActivityStreamListener {
         if (outcome == null) {
             return;
         }
-        if (lacksTheFieldOfItsOutcome(outcome, data)) {
+        if (isMissingOutcomeField(outcome, data)) {
             skip(record, "record lacks a field the stream needs", null);
             return;
         }
         BigDecimal amount;
-        FailureReason reason;
+        TransferFailureReason reason;
         try {
             amount = new BigDecimal(data.amount());
-            reason = outcome == TransferEvent.Outcome.FAILED ? FailureReason.valueOf(data.reason()) : null;
+            reason = outcome == TransferEvent.Outcome.FAILED ? TransferFailureReason.valueOf(data.reason()) : null;
         } catch (IllegalArgumentException e) {
             // A NumberFormatException is an IllegalArgumentException: one catch covers both values.
             skip(record, "record has a value the stream cannot read", e);
             return;
         }
-        relay.relay(new TransferEvent(
+        relayTransferEvent.relayTransferEvent(new TransferEvent(
                 message.id(),
                 outcome,
                 data.transferId(),
@@ -100,7 +105,7 @@ public class ActivityStreamListener {
     }
 
     /** The field {@code events.asyncapi.yaml} requires on top of the shared payload, for its outcome. */
-    private static boolean lacksTheFieldOfItsOutcome(TransferEvent.Outcome outcome, TransferEventMessage.Data data) {
+    private static boolean isMissingOutcomeField(TransferEvent.Outcome outcome, TransferEventMessage.Payload data) {
         return switch (outcome) {
             case POSTED -> false;
             case BLOCKED -> data.confirmationDeadline() == null;
@@ -112,10 +117,10 @@ public class ActivityStreamListener {
     private static void skip(ConsumerRecord<String, String> record, String reason, Exception cause) {
         log.warn(
                 "activity stream skipped a record",
-                kv("messaging.destination.name", record.topic()),
-                kv("messaging.destination.partition.id", record.partition()),
-                kv("messaging.kafka.offset", record.offset()),
-                kv("reason", reason),
+                kv(KAFKA_TOPIC_LOG_FIELD, record.topic()),
+                kv(KAFKA_PARTITION_LOG_FIELD, record.partition()),
+                kv(KAFKA_OFFSET_LOG_FIELD, record.offset()),
+                kv(SKIPPED_RECORD_REASON_LOG_FIELD, reason),
                 cause);
     }
 }

@@ -14,6 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.containers.ComposeContainer;
+import org.testcontainers.containers.ContainerState;
 import org.testcontainers.containers.wait.strategy.Wait;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -21,7 +22,10 @@ import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.net.ConnectException;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -38,6 +42,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -90,25 +96,24 @@ class LocalStackFraudFlowE2ETest {
                         Map.entry("KEYCLOAK_ENV_FILE", sampleUserPasswords().toString()),
                         Map.entry("ORCHESTRATOR_CLIENT_ID", "transfer-orchestrator"),
                         Map.entry("ORCHESTRATOR_CLIENT_SECRET", "compose-client-secret"),
+                        Map.entry("SCRAPER_PASSWORD", SCRAPER_PASSWORD),
                         Map.entry("SAGAPAY_FRAUD_VERIFICATION_CODE", VERIFICATION_CODE),
                         Map.entry("SAGA_CONFIRMATION_WINDOW_MS", "10000"),
                         Map.entry("GATEWAY_HOST_PORT", String.valueOf(GATEWAY_HOST_PORT))))
                 .withExposedService(
-                        "api-gateway",
-                        GATEWAY_PORT,
-                        Wait.forHttp("/actuator/health").withStartupTimeout(Duration.ofMinutes(10)))
+                        "api-gateway", GATEWAY_PORT, Wait.forHealthcheck().withStartupTimeout(Duration.ofMinutes(10)))
                 .withExposedService(
                         "ledger-accounts-service",
                         LEDGER_PORT,
-                        Wait.forHttp("/actuator/health").withStartupTimeout(Duration.ofMinutes(10)))
+                        Wait.forHealthcheck().withStartupTimeout(Duration.ofMinutes(10)))
                 .withExposedService(
                         "transfer-orchestrator",
                         ORCHESTRATOR_PORT,
-                        Wait.forHttp("/actuator/health").withStartupTimeout(Duration.ofMinutes(10)))
+                        Wait.forHealthcheck().withStartupTimeout(Duration.ofMinutes(10)))
                 .withExposedService(
                         "fraud-detection-service",
                         FRAUD_PORT,
-                        Wait.forHttp("/actuator/health").withStartupTimeout(Duration.ofMinutes(10)))
+                        Wait.forHealthcheck().withStartupTimeout(Duration.ofMinutes(10)))
                 .withExposedService(
                         "keycloak",
                         KEYCLOAK_PORT,
@@ -179,7 +184,7 @@ class LocalStackFraudFlowE2ETest {
 
     private static int confirm(RestClient through, UUID transferId, String token, String code) {
         return through.post()
-                .uri("/v1/transfers/{id}/confirm", transferId)
+                .uri("/v1/transfers/{id}:confirm", transferId)
                 .headers(headers -> headers.setBearerAuth(token))
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("{\"verificationToken\": \"%s\"}".formatted(code))
@@ -189,19 +194,96 @@ class LocalStackFraudFlowE2ETest {
                 .value();
     }
 
+    /** Management port of each service, never published: only the network of the stack reaches it. */
+    private static final Map<String, Integer> MANAGEMENT_PORTS = Map.of(
+            "api-gateway", 9080,
+            "ledger-accounts-service", 9081,
+            "transfer-orchestrator", 9082,
+            "fraud-detection-service", 9083);
+
+    private static final String SCRAPER_PASSWORD = "compose-scraper-password";
+    private static final String SCRAPER_BASIC =
+            "Basic " + Base64.getEncoder().encodeToString(("scraper:" + SCRAPER_PASSWORD).getBytes());
+
     @Test
-    @DisplayName("Every service of the stack reports UP")
-    void everyServiceReportsUp() {
-        assertThat(healthOf("ledger-accounts-service", LEDGER_PORT)).isEqualTo(Map.of("status", "UP"));
-        assertThat(healthOf("transfer-orchestrator", ORCHESTRATOR_PORT)).isEqualTo(Map.of("status", "UP"));
-        assertThat(healthOf("fraud-detection-service", FRAUD_PORT)).isEqualTo(Map.of("status", "UP"));
+    @DisplayName("Every service of the stack is healthy")
+    void everyServiceIsHealthy() {
+        assertThat(MANAGEMENT_PORTS.keySet())
+                .allSatisfy(service -> assertThat(stack.getContainerByServiceName(service))
+                        .hasValueSatisfying(
+                                container -> assertThat(container.isHealthy()).isTrue()));
     }
 
-    private static Map<?, ?> healthOf(String service, int port) {
-        // Only the top-level status is the contract here; component details vary by service.
-        Map<?, ?> body =
-                clientOf(service, port).get().uri("/actuator/health").retrieve().body(Map.class);
-        return Map.of("status", body.get("status"));
+    @ParameterizedTest(name = "{0} reports UP on its management port, with no credential")
+    @CsvSource({
+        "api-gateway,9080",
+        "ledger-accounts-service,9081",
+        "transfer-orchestrator,9082",
+        "fraud-detection-service,9083"
+    })
+    void everyServiceReportsUpOnItsManagementPort(String service, int port) throws Exception {
+        assertThat(statusInNetwork(service, port, "/actuator/health", null)).isEqualTo(200);
+        assertThat(bodyInNetwork(service, port, "/actuator/health"))
+                .isEqualTo("{\"groups\":[\"liveness\",\"readiness\"],\"status\":\"UP\"}");
+    }
+
+    @Test
+    @DisplayName("No management port answers from the host")
+    void noManagementPortAnswersFromTheHost() {
+        assertThat(MANAGEMENT_PORTS.values())
+                .allSatisfy(port -> assertThatThrownBy(() -> {
+                            try (Socket socket = new Socket()) {
+                                socket.connect(new InetSocketAddress("127.0.0.1", port), 2000);
+                            }
+                        })
+                        .isInstanceOf(ConnectException.class));
+    }
+
+    @ParameterizedTest(name = "{0} answers 401 with no credential, 401 to a user token and 200 to the scraper")
+    @CsvSource({
+        "api-gateway,9080",
+        "ledger-accounts-service,9081",
+        "transfer-orchestrator,9082",
+        "fraud-detection-service,9083"
+    })
+    void metricsAreBehindTheScraperCredential(String service, int port) throws Exception {
+        String userToken = "Bearer " + tokenFor("marco");
+
+        assertThat(statusInNetwork(service, port, "/actuator/prometheus", null)).isEqualTo(401);
+        assertThat(statusInNetwork(service, port, "/actuator/prometheus", userToken))
+                .isEqualTo(401);
+        assertThat(statusInNetwork(service, port, "/actuator/prometheus", SCRAPER_BASIC))
+                .isEqualTo(200);
+    }
+
+    /** Calls a management port from another container of the network, over that container's wget. */
+    private static int statusInNetwork(String service, int port, String path, String authorization) throws Exception {
+        String header = authorization == null ? "" : "--header 'Authorization: " + authorization + "' ";
+        // -S prints the status line on stderr; wget exits non-zero on a 4xx, which the pipe hides.
+        String output = callerOf(service)
+                .execInContainer(
+                        "sh",
+                        "-c",
+                        "wget -q -S -O /dev/null " + header + urlOf(service, port, path) + " 2>&1 | head -1")
+                .getStdout();
+        Matcher line = Pattern.compile("HTTP/1\\.[01] (\\d{3})").matcher(output);
+        assertThat(line.find()).as("a status line in '%s'", output).isTrue();
+        return Integer.parseInt(line.group(1));
+    }
+
+    private static String bodyInNetwork(String service, int port, String path) throws Exception {
+        return callerOf(service)
+                .execInContainer("wget", "-q", "-O", "-", urlOf(service, port, path))
+                .getStdout();
+    }
+
+    private static ContainerState callerOf(String service) {
+        return stack.getContainerByServiceName(service.equals("api-gateway") ? "transfer-orchestrator" : "api-gateway")
+                .orElseThrow();
+    }
+
+    private static String urlOf(String service, int port, String path) {
+        return "http://" + service + ":" + port + path;
     }
 
     private static String tokenFor(String handle) {

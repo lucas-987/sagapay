@@ -9,15 +9,31 @@ import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
+import dev.treyer.sagapay.buildrules.metrics.MeterRules;
+import dev.treyer.sagapay.buildrules.naming.NamingRules;
+import dev.treyer.sagapay.buildrules.naming.Vocabulary;
+
+import java.nio.file.Path;
 
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
-/** Hexagonal dependency rules. JPA mapping annotations stay allowed in the domain. */
+/** Hexagonal dependency rules. JPA mapping annotations stay allowed in the domain, except on the
+ * saga step types: their table is mapped by the persistence adapter. */
 @AnalyzeClasses(packages = "dev.treyer.sagapay.orchestrator", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
+
+    private static final String OUTBOX_ROW_TYPE = ".*\\.(TransferEventOutboxRow|PublishableEvent)(\\$.*)?";
+
+    @ArchTest
+    static final ArchRule namesFollowTheDomain = NamingRules.namesFollowTheDomain(
+            "dev.treyer.sagapay.orchestrator", Vocabulary.read(Path.of("../common"), Path.of("")));
+
+    @ArchTest
+    static final ArchRule coreDependsOnNoMeterLibrary =
+            MeterRules.coreDependsOnNoMeterLibrary("dev.treyer.sagapay.orchestrator");
 
     @ArchTest
     static final ArchRule domainDependsOnNoOtherLayer = noClasses()
@@ -44,6 +60,44 @@ class ArchitectureTest {
                     "org.springframework.web..",
                     "io.grpc..",
                     "jakarta.servlet..");
+
+    @ArchTest
+    static final ArchRule transferSagaStepTypesAreFreeOfJpa = noClasses()
+            .that()
+            .resideInAPackage("..orchestrator.domain..")
+            .and()
+            .haveNameMatching(".*\\.TransferSagaStep.*")
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage("jakarta.persistence..", "org.hibernate..");
+
+    /**
+     * A row of the outbox belongs to the adapters that write and read the table: the domain and the
+     * application record an event, never a row.
+     */
+    @ArchTest
+    static final ArchRule noOutboxRowTypeInTheDomainOrTheApplication = noClasses()
+            .that()
+            .resideInAnyPackage("..orchestrator.domain..", "..orchestrator.application..")
+            .should()
+            .haveNameMatching(OUTBOX_ROW_TYPE)
+            .orShould()
+            .dependOnClassesThat()
+            .haveNameMatching(OUTBOX_ROW_TYPE);
+
+    /** The classes generated from the contracts are the wire format: only an adapter translates them. */
+    @ArchTest
+    static final ArchRule onlyAdaptersUseTheGeneratedContractClasses = noClasses()
+            .that()
+            .resideInAnyPackage("..orchestrator.domain..", "..orchestrator.application..", "..orchestrator.config..")
+            .should()
+            .dependOnClassesThat()
+            .resideInAnyPackage(
+                    "dev.treyer.sagapay.transfer.api..",
+                    "dev.treyer.sagapay.transfer.model..",
+                    "dev.treyer.sagapay.activity.model..",
+                    "dev.treyer.sagapay.ledger.v1..",
+                    "dev.treyer.sagapay.common.v1..");
 
     @ArchTest
     static final ArchRule inboundAdaptersDoNotCallOutboundAdapters = noClasses()

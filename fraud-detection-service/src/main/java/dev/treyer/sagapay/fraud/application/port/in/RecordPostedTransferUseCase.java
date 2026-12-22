@@ -5,5 +5,5 @@ import java.util.UUID;
 public interface RecordPostedTransferUseCase {
 
     /** Safe to call again with the same transfer. */
-    void recordPosted(UUID senderId, UUID recipientId);
+    void recordPostedTransfer(UUID senderId, UUID recipientId);
 }

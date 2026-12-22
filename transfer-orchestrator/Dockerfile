@@ -5,6 +5,7 @@
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /workspace
 COPY pom.xml .
+COPY build-rules/pom.xml build-rules/
 COPY common/pom.xml common/
 COPY contracts/pom.xml contracts/
 COPY ledger-accounts-service/pom.xml ledger-accounts-service/
@@ -26,5 +27,9 @@ WORKDIR /app
 RUN addgroup -S sagapay && adduser -S sagapay -G sagapay
 COPY --from=build /workspace/transfer-orchestrator/target/transfer-orchestrator-*.jar app.jar
 EXPOSE 8082
+# The folder of the rolling log files: owned by the service's user, so that a named volume mounted
+# on it starts with that owner.
+RUN mkdir -p /var/log/sagapay && chown sagapay:sagapay /var/log/sagapay
+ENV LOG_FILE_DIR=/var/log/sagapay
 USER sagapay
 ENTRYPOINT ["java", "-jar", "app.jar"]

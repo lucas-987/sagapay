@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package sagapay.common.v1;
+
+option java_multiple_files = true;
+option java_package = "dev.treyer.sagapay.common.v1";
+
+// Monetary amount — value is ALWAYS a decimal string, never a double.
+message Money {
+  string currency = 1;   // ISO-4217, e.g. "EUR"
+  string amount   = 2;   // signed decimal, e.g. "80.0000"
+}

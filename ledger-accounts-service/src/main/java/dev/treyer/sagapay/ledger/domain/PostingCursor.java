@@ -7,7 +7,7 @@ import java.util.UUID;
  * would skip or repeat rows. {@code id} breaks ties on {@code createdAt}. */
 public record PostingCursor(Instant createdAt, UUID id) {
 
-    public static PostingCursor of(Posting posting) {
+    public static PostingCursor fromPosting(Posting posting) {
         return new PostingCursor(posting.getCreatedAt(), posting.getId());
     }
 }

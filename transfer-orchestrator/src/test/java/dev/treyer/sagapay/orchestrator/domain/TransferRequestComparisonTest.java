@@ -33,37 +33,38 @@ class TransferRequestComparisonTest {
 
     @Test
     void sameRecipientAmountCurrencyAndNoteIsTheSameRequest() {
-        assertThat(stored("80.0000", "EUR", "pizza").isSameRequest(RECIPIENT, Money.of("80.00", "EUR"), "pizza"))
+        assertThat(stored("80.0000", "EUR", "pizza")
+                        .isSameRequest(RECIPIENT, Money.newInstance("80.00", "EUR"), "pizza"))
                 .isTrue();
     }
 
     @Test
     void amountsOfDifferentScaleAreTheSameRequest() {
-        assertThat(stored("80.0000", "EUR", null).isSameRequest(RECIPIENT, Money.of("80", "EUR"), null))
+        assertThat(stored("80.0000", "EUR", null).isSameRequest(RECIPIENT, Money.newInstance("80", "EUR"), null))
                 .isTrue();
     }
 
     @Test
     void twoAbsentNotesAreTheSameRequest() {
-        assertThat(stored("80.0000", "EUR", null).isSameRequest(RECIPIENT, Money.of("80.00", "EUR"), null))
+        assertThat(stored("80.0000", "EUR", null).isSameRequest(RECIPIENT, Money.newInstance("80.00", "EUR"), null))
                 .isTrue();
     }
 
     @Test
     void anAbsentStoredNoteDiffersFromAPresentRequestNote() {
-        assertThat(stored("80.0000", "EUR", null).isSameRequest(RECIPIENT, Money.of("80.00", "EUR"), "pizza"))
+        assertThat(stored("80.0000", "EUR", null).isSameRequest(RECIPIENT, Money.newInstance("80.00", "EUR"), "pizza"))
                 .isFalse();
     }
 
     @Test
     void aPresentStoredNoteDiffersFromAnAbsentRequestNote() {
-        assertThat(stored("80.0000", "EUR", "pizza").isSameRequest(RECIPIENT, Money.of("80.00", "EUR"), null))
+        assertThat(stored("80.0000", "EUR", "pizza").isSameRequest(RECIPIENT, Money.newInstance("80.00", "EUR"), null))
                 .isFalse();
     }
 
     @Test
     void anEmptyNoteDiffersFromAnAbsentOne() {
-        assertThat(stored("80.0000", "EUR", null).isSameRequest(RECIPIENT, Money.of("80.00", "EUR"), ""))
+        assertThat(stored("80.0000", "EUR", null).isSameRequest(RECIPIENT, Money.newInstance("80.00", "EUR"), ""))
                 .isFalse();
     }
 
@@ -78,7 +79,8 @@ class TransferRequestComparisonTest {
             String difference, String amount, String currency, String note, boolean otherRecipient) {
         UUID recipient = otherRecipient ? ANOTHER_RECIPIENT : RECIPIENT;
 
-        assertThat(stored("80.0000", "EUR", "pizza").isSameRequest(recipient, Money.of(amount, currency), note))
+        assertThat(stored("80.0000", "EUR", "pizza")
+                        .isSameRequest(recipient, Money.newInstance(amount, currency), note))
                 .isFalse();
     }
 }

@@ -2,13 +2,13 @@ package dev.treyer.sagapay.ledger.adapter.in.grpc;
 
 import dev.treyer.sagapay.common.v1.Money;
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
-import dev.treyer.sagapay.ledger.adapter.out.persistence.AccountRepository;
+import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.AccountJpaRepository;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.security.KeySetServer;
 import dev.treyer.sagapay.ledger.security.TestTokens;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveRequest;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveResponse;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
 import io.grpc.Metadata;
 import io.grpc.stub.MetadataUtils;
 import org.junit.jupiter.api.AfterAll;
@@ -54,7 +54,7 @@ class GrpcServiceTokenIdentityProviderDownTest {
     private GrpcChannelFactory channelFactory;
 
     @Autowired
-    private AccountRepository accounts;
+    private AccountJpaRepository accounts;
 
     /** A reservation needs a recipient that exists. */
     private String existingRecipient() {
@@ -65,14 +65,14 @@ class GrpcServiceTokenIdentityProviderDownTest {
         return RECIPIENT;
     }
 
-    private CheckAndReserveResponse reserve(UUID accountId) {
+    private ReserveFundsResponse reserve(UUID accountId) {
         Metadata headers = new Metadata();
         headers.put(
                 Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER),
                 "Bearer " + TestTokens.token().build());
         return LedgerServiceGrpc.newBlockingStub(channelFactory.createChannel("test"))
                 .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
-                .checkAndReserve(CheckAndReserveRequest.newBuilder()
+                .reserveFunds(ReserveFundsRequest.newBuilder()
                         .setTransferId(UUID.randomUUID().toString())
                         .setFromAccountId(accountId.toString())
                         .setToAccountId(existingRecipient())
@@ -91,8 +91,8 @@ class GrpcServiceTokenIdentityProviderDownTest {
         reserve(accountId);
         IDENTITY_PROVIDER.stop();
 
-        CheckAndReserveResponse response = reserve(accountId);
+        ReserveFundsResponse response = reserve(accountId);
 
-        assertThat(response.getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(response.getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_OK);
     }
 }

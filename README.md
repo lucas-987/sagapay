@@ -1,7 +1,8 @@
 # SagaPay — peer-to-peer payments
 
 Maven multi-module: `common`, `contracts`, `ledger-accounts-service`,
-`transfer-orchestrator`, `fraud-detection-service`, `api-gateway`.
+`transfer-orchestrator`, `fraud-detection-service`, `api-gateway`, and `build-rules`, the
+checks of the build that the other modules share in test scope.
 
 ## Repository
 
@@ -35,7 +36,8 @@ config/
 
 Dependencies point inwards only: adapters depend on the application, the application on
 the domain. JPA entities live in `domain/` and are not duplicated as pure domain classes
-behind a mapper.
+behind a mapper. A row that is only a storage format, such as the record the ledger keeps to
+answer a replay, stays in its persistence adapter.
 
 ## Contracts
 
@@ -45,6 +47,40 @@ interfaces from it, in `interfaceOnly` mode (no controller is generated):
 
 - `ledger-accounts-service/src/main/resources/openapi/ledger-accounts-service.openapi.yaml`
 - `transfer-orchestrator/src/main/resources/openapi/transfer-service.openapi.yaml`
+- `transfer-orchestrator/src/main/resources/openapi/activity-stream.openapi.yaml`, whose models
+  alone are generated
+
+The `contracts` module also holds `events.asyncapi.yaml`, the AsyncAPI document of the Kafka
+events.
+
+### Formatting the contracts
+
+Prettier formats the OpenAPI and AsyncAPI documents (`.prettierrc.json`). `./mvnw verify` fails
+on a document Prettier would change and names it. To rewrite them:
+
+```bash
+./mvnw -N verify -Dcontracts.npm.script=format
+```
+
+The build downloads its own Node and npm into `target/`, so neither has to be installed. Prettier
+does not turn a long quoted or plain description into a `>-` block: write it as one.
+
+### Linting the contract names
+
+`./mvnw verify` also fails on a name the contracts' rules refuse: buf's standard rules for the
+proto files (`buf.yaml`), and Spectral for the rest (`.spectral.js`): the verb of each
+`operationId` and RPC, from the list of its service, the case of the schema names, and each
+event's name and data schema. An `operationId` and an RPC also act on a business term of their
+service, and an event is a business term of any service and a participle. The terms and command
+verbs of a service are in the `naming-vocabulary.yaml` of its module; the reading verbs every
+service shares and the participles are in the one of `common`. It refuses what those rules do not cover: a
+document that is not OpenAPI 3.1 or AsyncAPI 3.0, webhooks, callbacks and `components.pathItems`,
+and a channel message that is not a `$ref` to the component of the same name. The rules have tests
+of their own, in `spectral/`, run by `verify` before the contracts are linted. To run both alone:
+
+```bash
+./mvnw -N verify
+```
 
 ### Regenerating the contracts
 
@@ -79,15 +115,15 @@ The published ports (8080 to 8083, 8180, the databases, Redis and Kafka) are bou
 `127.0.0.1` only: the stack sends its tokens over plain HTTP, so no other machine reaches it.
 They must be free on the host, so stop any other stack first.
 
-Every service answers `GET /actuator/health` with `{"status":"UP"}`, with no token: gateway on
-8080, ledger on 8081, orchestrator on 8082, fraud service on 8083. The ledger and the orchestrator refuse every
-other Actuator endpoint, with or without a token.
+Actuator has a port of its own on every service, never published to the host: gateway 9080, ledger 9081, orchestrator 9082, fraud service 9083. Only the stack's network reaches them, and the application ports serve no Actuator endpoint. `GET /actuator/health` answers `{"status":"UP"}` there with no credential, and the Compose health checks read it. `GET /actuator/prometheus` answers only to the scraper's credential (HTTP Basic, user `SCRAPER_USERNAME`, password `SCRAPER_PASSWORD`): `401` with no credential or with a user token. Health and Prometheus are the only endpoints exposed.
 
 Settings read from `.env` or the shell (a variable marked required makes every Compose command of the stack
 fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 
 | Variable | Meaning | Default |
 |---|---|---|
+| `SCRAPER_PASSWORD` | password of the metrics scraper on the management ports; every service refuses to start without it | none, required |
+| `SCRAPER_USERNAME` | user name of the metrics scraper | `scraper` |
 | `KEYCLOAK_ADMIN_PASSWORD` | password of the Keycloak admin console (user `admin`, port 8180) | none, required |
 | `ORCHESTRATOR_CLIENT_ID` | client id the orchestrator presents to Keycloak to call the ledger (`transfer-orchestrator`) | none, required |
 | `ORCHESTRATOR_CLIENT_SECRET` | its secret: Keycloak imports it into the realm and the orchestrator presents it; neither starts without it | none, required |
@@ -95,18 +131,88 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 | `SAGA_CONFIRMATION_WINDOW_MS` | how long a blocked transfer waits for its confirmation, less if its reservation expires first | `120000` |
 | `SAGA_SCREENING_TIMEOUT_MS` | how long the orchestrator waits for the fraud verdict | `10000` |
 | `SAGA_CONFIRMATION_RESERVATION_MARGIN_MS` | time kept between a confirmation deadline and the expiry of the reservation | `5000` |
-| `SAGA_REPRISE_BATCH_SIZE` | transfers a recovery pass takes per kind of work | `100` |
+| `SAGA_RESUMPTION_BATCH_SIZE` | transfers a run of the resumption job takes per kind of work | `100` |
 | `LEDGER_RESERVATION_TTL_MS` | how long a reservation holds its money, at least 60000 | `300000` |
 | `FRAUD_RULES_VELOCITY_WINDOW_SECONDS` | length of the window the velocity rule counts over | `3600` |
+| `GRAFANA_ADMIN_PASSWORD` | password of the Grafana admin account, with `--profile observability` | none, fill in |
+| `PROMETHEUS_HOST_PORT` | host port Prometheus is published on, with `--profile observability` | `9090` |
+| `GRAFANA_HOST_PORT` | host port Grafana is published on, with `--profile observability` | `3000` |
 | `GATEWAY_HOST_PORT` | host port the gateway is published on; the examples below assume the default | `8080` |
+| `SAGAPAY_SEED_MANIFEST` | manifest of the accounts the ledger seeds at startup, mounted read-only into it | `infra/seed/sample-manifest.json` |
+| `KEYCLOAK_REALM_DIR` | directory of the realm file Keycloak imports | `infra/keycloak` |
+| `KEYCLOAK_ENV_FILE` | env file that gives the realm's users their passwords | `infra/keycloak.env` |
 | `MAVEN_MIRROR_URL` | optional Maven mirror used by the image builds | empty |
+
+### Observability
+
+`docker compose --profile observability up` adds Prometheus, the Kafka exporter, the OpenTelemetry Collector, Tempo, Loki and Grafana to the stack; a plain `docker compose up` leaves them out. Prometheus (`http://localhost:9090`) scrapes the four services on their management ports with the scraper credential, and the Kafka exporter, every 15 seconds, and evaluates the alert rules of `infra/observability/prometheus/alerts.yml`: the outbox not draining, a quarantined key, a shortened confirmation window and a circuit breaker of the gateway that stays open. A service that is down shows as `up == 0` in Prometheus. Grafana (`http://localhost:3000`) provisions its Prometheus data source and five views from `infra/observability/grafana`: services, saga, outbox, Kafka lag and ledger balance. The views are readable without signing in; the admin account is `admin` with `GRAFANA_ADMIN_PASSWORD`. The rules and their tests are checked with `promtool` (`PromtoolRulesTest`). The services export spans to the Collector, which forwards them to Tempo; every service always writes its JSON logs to a rolling file in its own named volume (`LOG_FILE_MAX_SIZE`, default 10MB, and `LOG_FILE_MAX_FILES` rotated files, default 4, both settable in `.env`), which the Collector reads, with its offsets kept in a volume, and forwards to Loki. The standard output of every container is bounded too, by Docker's `json-file` driver at 5 files of 10 MB. Loki, Tempo and the Collector publish no port; Grafana's Tempo and Loki data sources link a trace to its logs and a log line to its trace.
+
+### Accounts and users: the manifest
+
+The accounts of the local stack are the identities of `infra/seed/sample-manifest.json`: for each one an id, a handle, a display name, a currency, an opening balance and whether it logs in. Under the `local` profile the ledger reads the manifest at the path of `ledger.seed.manifest-path` (`LEDGER_SEED_MANIFEST_PATH`) when it starts and creates the accounts it does not have yet; a missing or malformed manifest stops the startup with its path. Without the `local` profile the seeder does not exist, and no endpoint creates or credits an account.
+
+The users of the realm come from the same file. `infra/keycloak/sagapay-realm.json` is generated: the hand-written rest of the realm (clients and scopes) is `infra/seed/sagapay-realm.base.json`, and each identity that logs in gets a user with its account's id and a password read from the variable `<HANDLE>_PASSWORD` of `infra/keycloak.env`. After a change to the manifest or the base, regenerate the file (a test fails while it differs):
+
+```bash
+node infra/scripts/seed/generate-realm.mjs --manifest infra/seed/sample-manifest.json \
+  --base infra/seed/sagapay-realm.base.json --out infra/keycloak/sagapay-realm.json
+```
+
+## Load run
+
+`node infra/scripts/run/load-run.mjs [--profile functional|reference] [--seed 1] [--run-dir <directory>] [--keep]` runs a k6 workload against a stack of its own. It needs Docker and Node, and runs k6 from its image (`K6_IMAGE`, default `grafana/k6:2.4.0`) on the host network.
+
+1. It generates a manifest of synthetic identities, the realm that matches it, a password for each identity and the secrets of the stack into the run directory (`--run-dir`, by default a new directory under the system's temporary directory; a directory inside the repository is refused, so nothing of the run is ever tracked). Only its owner can enter the directory it creates, and the files that hold secrets (`keycloak.env`, `compose.env`) are readable by the owner alone. The directory is bind-mounted into containers: the Docker daemon must see the same path, which a daemon on another machine does not unless the path is shared.
+2. It starts a Compose project of its own (`sagapay-load-<run>`, `infra/docker-compose.yml` with `infra/docker-compose.load.yml`) that publishes only the gateway and Keycloak, on free ports of the loopback address: any other stack on the same Docker host keeps running beside it, untouched. The ledger seeds the run's manifest at startup. The override turns every fraud rule off so that no transfer waits for a confirmation.
+3. It prints the active settings (the run's settings and the fraud rules of the resolved Compose file).
+4. It snapshots the ledger's opening state into `snapshot.json` of the run directory: the balance of each account, the balances and the debit and credit postings of each currency.
+5. It runs `infra/load/workload.mjs`. The k6 identities log in with the `sagapay-cli` client once before the workload and refresh their token a minute before it expires. Each transfer is chosen from the seed and its number alone, so two runs with the same seed send the same sequence: the sender is any identity, the recipient is the hot account for 20 % of the submissions and otherwise follows a Zipf distribution, and 5 % of the submissions repeat the previous one with the same sender, payload and `Idempotency-Key`. The summary is written to `summary.json`. The workload fails (exit code 99) unless every planned transfer was accepted, none was refused and no request was unauthorized; the script exits with the exit code of k6, and stops with an error naming the k6 command when k6 did not run to its end.
+6. It removes the project and its volumes, unless `--keep` is given.
+
+The `functional` profile (20 identities, 200 transfers) is the small run that proves the workload; `reference` (1000 identities, 1000 transfers per second for five minutes) is the performance profile.
+
+## Chaos run
+
+`node infra/scripts/chaos/run.mjs [--profile functional|reference] [--seed 1] [--run-dir <directory>] [--keep] [--startup-timeout-seconds 600] [--recovery-timeout-seconds 300] [--observe-timeout-seconds 120] [--outage-after-completed 10] [--outage-seconds 40] [--workload-timeout-seconds 900]` runs the workload of the [load run](#load-run) and a ledger outage on a stack of its own, then proves that the transfers recovered, that the accounting reconciles and that the outage can be followed in Grafana. It needs what the load run needs, and pulls the images of the observability profile, and exits with status 0 only when every step succeeded and every accounting check holds. Every other outcome exits with status 1 and prints its cause on the error output.
+
+1. It prepares the run directory and starts the stack like the load run, with the `observability` profile (Prometheus, Tempo, Loki, Grafana and the Collector), as in production: Prometheus and Grafana are published on free ports of the loopback address like the gateway. It waits at most `--startup-timeout-seconds` for every service to be healthy (the build counts: Compose is stopped a half minute after that bound). A stack that is not ready in time fails the run, naming the services that are not. Every other call to Compose or to a database is bounded too (three minutes), and a call that does not end fails the run, naming the command.
+2. It prints the active settings, snapshots the opening state and starts the workload without waiting for it.
+3. It polls the orchestrator's database every half second. Once `--outage-after-completed` transfers of the run are completed, it kills the ledger container, keeps it down for `--outage-seconds` (at least two of Prometheus's scrape intervals of the ledger plus 10 seconds, 40 with the 15 seconds of `infra/observability/prometheus/prometheus.yml`, which the command reads: a shorter outage may leave the ledger no failed scrape, so a shorter value is refused and the default is that minimum), then starts it again and waits at most `--startup-timeout-seconds` for it to be healthy. Fewer completed transfers than that within `--observe-timeout-seconds` fail the run before any outage.
+4. It waits for the workload to end (a non-zero k6 status fails the run; k6 is stopped after `--workload-timeout-seconds`, and as soon as the run fails for another cause), then for the transfers of the run to settle: none is left in an intermediate state or with a release due. The bound is `--recovery-timeout-seconds`, counted from the moment the workload is over and the ledger is back, and a run that is not settled by then fails, naming the transfers.
+5. It requires an affected transfer: one created before the ledger was back that still called it once it was. An outage that caught no transfer (the workload was over before it started, or the ledger was down too briefly) fails the run.
+6. It runs the accounting checks of `infra/scripts/accounting/check-run.mjs` against the opening snapshot, and fails naming each check that does not hold and the accounts or transfers that break it.
+7. It reads the telemetry of the outage through Grafana's HTTP API and its provisioned data sources, as the operator does (anonymous viewer access, no credential), and fails naming each check that does not hold. A check that does not hold is read again every 5 seconds for a minute, the time the telemetry takes to reach Grafana. The checks are the scenarios `@M6-S07` to `@M6-S10`: Prometheus shows the ledger target down then up within the outage; Tempo holds the trace of the submission of an affected transfer, found from the log line that created it, with the spans of the gateway and of the orchestrator and a failed ledger call (unavailable, or refused by the circuit breaker); Loki returns the orchestrator's logs of that trace, and by transfer id the logs of its recovery in the orchestrator and the ledger, and in fraud when the recovery goes through its screening; Tempo holds the trace of that recovery, found by transfer id; and the meters of the orchestrator show the transfers waiting to settle above zero while the ledger is down and back to zero once the run settled, the count of settled transfers rising after the restart, and the balance gauge resuming. The transfer followed is the first affected transfer caught at its reservation when the run has one, otherwise one caught at its posting; the run does not fail for lack of the first.
+8. It removes the stack, unless `--keep` is given.
+
+The outage kills the ledger container (`docker compose kill`) and starts it again (`docker compose up --no-deps --wait`); the other services keep running.
+
+The run directory is the evidence of the run, kept after a failure too, with the files of the steps that ran:
+
+| File | Content |
+|---|---|
+| `settings.json` | the settings of the workload |
+| `chaos-settings.json` | the profile, the seed, the time bounds and the outage settings |
+| `machine.json` | the system, the processor, the memory, the Node.js version and the k6 image |
+| `snapshot.json` | the opening snapshot |
+| `summary.json` | the summary of k6 |
+| `outage.json` | when the ledger was killed, started again and ready, and the affected transfers (their count, and the first twenty) |
+| `performance.json` | the accepted and completed transfers per second, the postings per second, the latency of the requests, and the time the transfers took to settle; the lag of the fraud consumer is not measured by the command (`null`) |
+| `checks.json` | each accounting check, whether it passed and its violations |
+| `diagnosis.json` | the transfer the diagnosis followed (its id, the id of its submission trace and of its recovery trace, and the stage the outage caught it at: `reservation` or `posting`), and each diagnosis check with its name, whether it passed and its violations |
+| `result.json` | whether the run passed and, when it did not, why |
+
+## Following an outage in Grafana
+
+After a [chaos run](#chaos-run) kept with `--keep`, the stack is still up and Grafana shows the outage. This is the path an operator follows from the signal to what happened to an affected transfer; `diagnosis.json` of the run names the transfer the command followed and its two traces. Grafana's port is a free one: `docker port sagapay-load-<run directory name in lower case>-grafana-1 3000` prints it, and Grafana is readable without signing in. Set the time range of every view around the outage (`outage.json` of the run holds its times).
+
+1. See the outage. In the "Ledger balance" view, the panel "Ledger scrape target up" drops to 0 when the ledger is stopped and returns to 1 once it is back, and the panel "Total balance of the accounts" has a gap over the same period. The same series are `up{job="ledger-accounts-service"}` and `balance_accounts` in Explore with the Prometheus data source. In the "Saga" view, the panel "Transfers waiting to settle by state" grows while the ledger is down and drains to zero after it is back, and the panel "Transfers settled per second by outcome" rises after the restart.
+2. Find the trace of an affected transfer's submission. In Explore with the Tempo data source, search with TraceQL `{ resource.service.name = "api-gateway" } && { kind = client && status = error && span.rpc.service = "sagapay.ledger.v1.LedgerService" }`. Open a trace of the list: it shows the spans of the gateway and of the orchestrator, and the call to the ledger that failed, a span named `sagapay.ledger.v1.LedgerService/<method>` in error. It shows in one of two ways: the call went out and the ledger was unavailable, and `grpc.status_code` is `UNAVAILABLE`; or the circuit breaker of the orchestrator refused the call, and the span has `circuit_breaker.rejected` set to `true` and no `grpc.status_code`.
+3. Read its logs. From the trace, the link to its logs opens Loki with `{service_name=~".+"} | trace_id="<trace id>"`. The orchestrator's lines for that trace carry the transfer id in the field `transfer_id`; the last one says the ledger was unavailable and the transfer is left to the resumption job.
+4. Follow the transfer after the outage. Copy the `transfer_id`. The resumption job retries each transfer in a trace of its own: in Explore with the Tempo data source, search with TraceQL `{ name = "transfer-resumption" && span.transfer.id = "<transfer id>" }`. The traces of the retries made while the ledger was down are in error; the first one with a ledger call that succeeded is the recovery. A transfer the outage caught at its reservation is reserved again there (a `ReserveFunds` call) and goes on through fraud screening; one caught at its posting only shows a `PostTransfer` call. Then search Loki with `{service_name=~".+"} | transfer_id="<transfer id>"` over a range that ends after the ledger was back. The lines of the orchestrator and the ledger for this transfer are listed, and those of the fraud service too for a transfer caught at its reservation: the lines of its recovery (for a transfer caught at its posting, the orchestrator's and the ledger's `transfer posted`) are in another trace than the submission's. The transfer id is what links the two.
 
 ## Getting a token
 
-Compose also starts Keycloak on port 8180 with the `sagapay` realm. Its users `marco`, `ines`,
-`hugo`, `julien` and `gina` have the passwords you set in `infra/keycloak.env` (`MARCO_PASSWORD`,
-`INES_PASSWORD`, `HUGO_PASSWORD`, `JULIEN_PASSWORD` and `GINA_PASSWORD`), and each one's id is the
-id of the sample account with the same handle. The public client `sagapay-cli` allows getting a token from the command line:
+Compose also starts Keycloak on port 8180 with the `sagapay` realm. Its users `marco`, `ines`, `hugo`, `julien` and `gina` have the passwords you set in `infra/keycloak.env` (`MARCO_PASSWORD`, `INES_PASSWORD`, `HUGO_PASSWORD`, `JULIEN_PASSWORD` and `GINA_PASSWORD`), and each one's id is the id of the sample account with the same handle ([the manifest](#accounts-and-users-the-manifest)). The public client `sagapay-cli` allows getting a token from the command line:
 
 ```bash
 set -a; . infra/keycloak.env; set +a    # exports MARCO_PASSWORD
@@ -182,7 +288,7 @@ set -a; . infra/keycloak.env; set +a    # exports MARCO_PASSWORD
 TOKEN=$(curl -s http://localhost:8180/realms/sagapay/protocol/openid-connect/token \
   -d grant_type=password -d client_id=sagapay-cli -d username=marco -d password="$MARCO_PASSWORD" \
   | jq -r .access_token)
-curl -N -H "Authorization: Bearer $TOKEN" -H 'Accept: text/event-stream' http://localhost:8080/v1/stream/activity
+curl -N -H "Authorization: Bearer $TOKEN" -H 'Accept: text/event-stream' http://localhost:8080/v1/activity:stream
 ```
 
 Terminal 1, the transfer:
@@ -195,7 +301,7 @@ TOKEN=$(curl -s http://localhost:8180/realms/sagapay/protocol/openid-connect/tok
   -d grant_type=password -d client_id=sagapay-cli -d username=marco -d password="$MARCO_PASSWORD" \
   | jq -r .access_token)
 
-RECIPIENT=$(curl -s -H "Authorization: Bearer $TOKEN" 'http://localhost:8080/v1/users/lookup?handle=ines' | jq -r .accountId)
+RECIPIENT=$(curl -s -H "Authorization: Bearer $TOKEN" 'http://localhost:8080/v1/accounts:lookup?handle=ines' | jq -r .accountId)
 
 # 1. Send the transfer: 202, the body holds the transfer id. The token expires after a few
 #    minutes: get a new one when a call answers 401.
@@ -210,7 +316,7 @@ ID=$(curl -s -X POST http://localhost:8080/v1/transfers \
 curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8080/v1/transfers/$ID | jq .status
 
 # 3. Confirm it with the configured code: 202.
-curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8080/v1/transfers/$ID/confirm \
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8080/v1/transfers/${ID}:confirm \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d "{\"verificationToken\": \"$SAGAPAY_FRAUD_VERIFICATION_CODE\"}"
 

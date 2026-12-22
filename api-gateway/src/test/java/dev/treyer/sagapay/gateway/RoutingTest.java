@@ -24,14 +24,16 @@ class RoutingTest extends GatewayTestBase {
         return Stream.of(
                 Arguments.of("/v1/transfers", TRANSFERS),
                 Arguments.of("/v1/transfers/9f0c1e2a-0000-4000-8000-000000000001", TRANSFERS),
-                Arguments.of("/v1/transfers/9f0c1e2a-0000-4000-8000-000000000001/confirm", TRANSFERS),
+                Arguments.of("/v1/transfers/9f0c1e2a-0000-4000-8000-000000000001:confirm", TRANSFERS),
                 Arguments.of("/v1/wallet", LEDGER),
                 Arguments.of("/v1/wallet/postings?limit=5", LEDGER),
-                Arguments.of("/v1/users/lookup?email=maya@example.com", LEDGER));
+                Arguments.of("/v1/accounts:lookup?handle=ines", LEDGER),
+                Arguments.of("/v1/accounts:lookupNames", LEDGER),
+                Arguments.of("/v1/accounts:lookupNames?ids=9f0c1e2a-0000-4000-8000-000000000001", LEDGER));
     }
 
     static Stream<Arguments> everyRoute() {
-        return Stream.concat(routes(), Stream.of(Arguments.of("/v1/stream/activity", TRANSFERS)));
+        return Stream.concat(routes(), Stream.of(Arguments.of("/v1/activity:stream", TRANSFERS)));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -85,7 +87,17 @@ class RoutingTest extends GatewayTestBase {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"/v1/unknown", "/v1/transfer", "/v1/stream/other", "/v1/wallets"})
+    @ValueSource(
+            strings = {
+                "/v1/unknown",
+                "/v1/transfer",
+                "/v1/wallets",
+                "/v1/accounts",
+                "/v1/activity",
+                "/v1/users/lookup",
+                "/v1/users/names",
+                "/v1/stream/activity"
+            })
     void aPathWithNoRouteAnswersNotFoundAndReachesNoService(String path) throws Exception {
         HttpResponse<String> response = get(path, TestTokens.valid());
 

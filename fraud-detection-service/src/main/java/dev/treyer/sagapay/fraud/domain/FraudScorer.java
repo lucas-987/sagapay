@@ -14,16 +14,16 @@ public class FraudScorer {
         this.settings = settings;
     }
 
-    public FraudAssessment assess(TransferToScreen transfer, SenderActivity activity) {
-        List<FraudRule> fired = Arrays.stream(FraudRule.values())
-                .filter(rule -> rule.fires(transfer, activity, settings))
+    public FraudAssessment evaluate(TransferToEvaluate transfer, SenderActivity activity) {
+        List<FraudRule> triggeredRules = Arrays.stream(FraudRule.values())
+                .filter(rule -> rule.isTriggeredBy(transfer, activity, settings))
                 .toList();
-        BigDecimal score = fired.stream()
-                .map(settings::weightOf)
+        BigDecimal score = triggeredRules.stream()
+                .map(settings::getWeight)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .min(MAX_SCORE);
         FraudDecision decision =
                 score.compareTo(settings.flagThreshold()) >= 0 ? FraudDecision.FLAGGED : FraudDecision.CLEARED;
-        return new FraudAssessment(score, decision, fired, settings.modelVersion());
+        return new FraudAssessment(score, decision, triggeredRules, settings.modelVersion());
     }
 }

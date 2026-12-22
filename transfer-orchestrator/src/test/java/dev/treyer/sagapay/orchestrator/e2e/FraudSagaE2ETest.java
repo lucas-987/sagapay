@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.e2e;
 
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
-import dev.treyer.sagapay.orchestrator.adapter.out.grpc.FixedLedgerTokenProvider;
+import dev.treyer.sagapay.orchestrator.adapter.out.ledger.grpc.FixedLedgerTokenProvider;
 import dev.treyer.sagapay.orchestrator.security.TestJwtConfiguration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -38,6 +38,7 @@ import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 /**
  * Each screening outcome against a real ledger: the reservation ends consumed by one posting or
@@ -52,7 +53,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
             "ledger.grpc.deadline-ms=5000",
             "saga.screening.timeout-ms=8000",
             "saga.confirmation.window-ms=8000",
-            "saga.deadline.sweep-interval-ms=500"
+            "saga.expiry.interval-ms=500"
         })
 class FraudSagaE2ETest {
 
@@ -124,7 +125,7 @@ class FraudSagaE2ETest {
     private void confirm(UUID transferId, UUID senderId) {
         orchestrator()
                 .post()
-                .uri("/v1/transfers/{id}/confirm", transferId)
+                .uri("/v1/transfers/{id}:confirm", transferId)
                 .header("Authorization", E2ESupport.bearer(senderId))
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("{\"verificationToken\": \"%s\"}".formatted(VERIFICATION_CODE))
@@ -151,6 +152,12 @@ class FraudSagaE2ETest {
         return ledgerDb()
                 .queryForObject(
                         "select status from reservations where transfer_id = ?", String.class, transferId.toString());
+    }
+
+    // A failed transfer's status commits before the ledger is called to release its hold.
+    private void waitForReservationStatus(UUID transferId, String status) {
+        await().atMost(WAIT)
+                .untilAsserted(() -> assertThat(reservationStatus(transferId)).isEqualTo(status));
     }
 
     private int postingCount(UUID transferId) {
@@ -215,7 +222,7 @@ class FraudSagaE2ETest {
         Map<?, ?> failed = failedTransfer(transferId, senderId);
 
         assertThat(failed.get("failureReason")).isEqualTo("VERIFICATION_EXPIRED");
-        assertThat(reservationStatus(transferId)).isEqualTo("RELEASED");
+        waitForReservationStatus(transferId, "RELEASED");
         assertUntouched(senderId, recipientId, before);
         assertThat(postingCount(transferId)).isZero();
         assertThatThrownBy(() -> confirm(transferId, senderId))
@@ -239,7 +246,7 @@ class FraudSagaE2ETest {
         Map<?, ?> failed = failedTransfer(transferId, senderId);
 
         assertThat(failed.get("failureReason")).isEqualTo("SCREENING_TIMEOUT");
-        assertThat(reservationStatus(transferId)).isEqualTo("RELEASED");
+        waitForReservationStatus(transferId, "RELEASED");
         assertUntouched(senderId, recipientId, before);
         assertThat(postingCount(transferId)).isZero();
         assertThat(sumOfAllBalances()).isEqualByComparingTo(sumBefore);

@@ -2,15 +2,15 @@ package dev.treyer.sagapay.ledger.adapter.in.grpc;
 
 import dev.treyer.sagapay.common.v1.Money;
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
-import dev.treyer.sagapay.ledger.adapter.out.persistence.AccountRepository;
-import dev.treyer.sagapay.ledger.adapter.out.persistence.ReservationRepository;
+import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.AccountJpaRepository;
+import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.ReservationJpaRepository;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.domain.ReservationStatus;
 import dev.treyer.sagapay.ledger.security.KeySetServer;
 import dev.treyer.sagapay.ledger.security.TestTokens;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveRequest;
-import dev.treyer.sagapay.ledger.v1.CheckAndReserveResponse;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
 import io.grpc.Metadata;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -63,10 +63,10 @@ class GrpcServiceTokenTest {
     private GrpcChannelFactory channelFactory;
 
     @Autowired
-    private AccountRepository accounts;
+    private AccountJpaRepository accounts;
 
     @Autowired
-    private ReservationRepository reservations;
+    private ReservationJpaRepository reservations;
 
     private UUID newAccount() {
         return accounts.save(new Account("test-" + UUID.randomUUID(), "Test User", "EUR", new BigDecimal("100.0000")))
@@ -82,14 +82,14 @@ class GrpcServiceTokenTest {
         return RECIPIENT;
     }
 
-    private CheckAndReserveResponse reserve(String transferId, UUID accountId, String authorization) {
+    private ReserveFundsResponse reserve(String transferId, UUID accountId, String authorization) {
         Metadata headers = new Metadata();
         if (authorization != null) {
             headers.put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), authorization);
         }
         return LedgerServiceGrpc.newBlockingStub(channelFactory.createChannel("test"))
                 .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
-                .checkAndReserve(CheckAndReserveRequest.newBuilder()
+                .reserveFunds(ReserveFundsRequest.newBuilder()
                         .setTransferId(transferId)
                         .setFromAccountId(accountId.toString())
                         .setToAccountId(existingRecipient())
@@ -165,25 +165,26 @@ class GrpcServiceTokenTest {
                 .isEqualByComparingTo("0");
     }
 
-    /**
-     * Spring gRPC builds a token object from the header and refuses an empty value with an
-     * {@code IllegalArgumentException}, which the ledger's advice maps like any other: the status
-     * is not the one of an authentication failure, so only the refusal is asserted.
-     */
-    @ParameterizedTest(name = "a bearer scheme with {0} is refused and nothing is written")
+    @ParameterizedTest(name = "a bearer scheme with {0} is refused as unauthenticated and nothing is written")
     @MethodSource("emptyBearerTokens")
-    void anEmptyBearerTokenIsRefusedBeforeTheRpc(String ignoredName, String authorization) {
+    void anEmptyBearerTokenIsRefusedAsUnauthenticatedBeforeTheRpc(String ignoredName, String authorization) {
         UUID accountId = newAccount();
         String transferId = UUID.randomUUID().toString();
 
         assertThatThrownBy(() -> reserve(transferId, accountId, authorization))
-                .isInstanceOf(StatusRuntimeException.class);
+                .isInstanceOfSatisfying(StatusRuntimeException.class, e -> {
+                    assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.UNAUTHENTICATED);
+                    assertThat(e.getStatus().getDescription()).isEqualTo("Authentication failed");
+                });
 
         assertThat(reservations.findByTransferId(transferId)).isEmpty();
     }
 
     static Stream<Arguments> emptyBearerTokens() {
-        return Stream.of(Arguments.of("no token", "Bearer "), Arguments.of("a blank token", "Bearer    "));
+        return Stream.of(
+                Arguments.of("no token", "Bearer "),
+                Arguments.of("a blank token", "Bearer    "),
+                Arguments.of("no token, the scheme in lower case", "bearer "));
     }
 
     static Stream<Arguments> acceptedCalls() {
@@ -209,9 +210,9 @@ class GrpcServiceTokenTest {
         UUID accountId = newAccount();
         String transferId = UUID.randomUUID().toString();
 
-        CheckAndReserveResponse response = reserve(transferId, accountId, authorization);
+        ReserveFundsResponse response = reserve(transferId, accountId, authorization);
 
-        assertThat(response.getStatus()).isEqualTo(CheckAndReserveResponse.Status.OK);
+        assertThat(response.getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_OK);
         assertThat(reservations.findByTransferId(transferId)).isPresent();
     }
 

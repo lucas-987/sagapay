@@ -22,35 +22,12 @@ public record Money(BigDecimal amount, Currency currency) {
         amount = amount.setScale(SCALE, RoundingMode.UNNECESSARY);
     }
 
-    public static Money of(String amount, String currencyCode) {
+    public static Money newInstance(String amount, String currencyCode) {
         return new Money(new BigDecimal(amount), Currency.getInstance(currencyCode));
     }
 
-    public static Money of(BigDecimal amount, String currencyCode) {
+    public static Money newInstance(BigDecimal amount, String currencyCode) {
         return new Money(amount, Currency.getInstance(currencyCode));
-    }
-
-    public static Money zero(String currencyCode) {
-        return of(BigDecimal.ZERO, currencyCode);
-    }
-
-    public Money plus(Money other) {
-        requireSameCurrency(other);
-        return new Money(amount.add(other.amount), currency);
-    }
-
-    public Money minus(Money other) {
-        requireSameCurrency(other);
-        return new Money(amount.subtract(other.amount), currency);
-    }
-
-    public boolean isNegative() {
-        return amount.signum() < 0;
-    }
-
-    public boolean isGreaterThan(Money other) {
-        requireSameCurrency(other);
-        return amount.compareTo(other.amount) > 0;
     }
 
     public String toPlainString() {
@@ -60,11 +37,5 @@ public record Money(BigDecimal amount, Currency currency) {
     /** For callers holding just a currency code (e.g. an account), not a full {@link Money}. */
     public boolean hasCurrencyCode(String currencyCode) {
         return currency.getCurrencyCode().equals(currencyCode);
-    }
-
-    private void requireSameCurrency(Money other) {
-        if (!currency.equals(other.currency)) {
-            throw new IllegalArgumentException("currency mismatch: " + currency + " vs " + other.currency);
-        }
     }
 }

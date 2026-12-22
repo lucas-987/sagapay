@@ -15,21 +15,37 @@ class TransferServiceContractTest {
     private static final String DOCUMENT = "openapi/transfer-service.openapi.yaml";
 
     @Test
-    void sendingATransferDeclaresNeither409Nor503() {
-        assertThat(sendResponses().keySet()).containsExactly("202", "422");
+    void sendingATransferDeclaresNo409() {
+        assertThat(sendResponses().keySet()).containsExactly("202", "400", "401", "422", "503", "default");
     }
 
     @Test
     void sendingATransferListsTheCodesOfItsRefusals() {
         assertThat(sendResponses().get("422"))
-                .isEqualTo(Map.of(
-                        "description",
-                        "Refused: IDEMPOTENCY_KEY_REUSED. The ledger is not called before the 202: a refusal of the"
-                                + " ledger (insufficient funds, unknown recipient) ends the transfer FAILED with its reason.",
-                        "content",
+                .isEqualTo(
                         Map.of(
-                                "application/problem+json",
-                                Map.of("schema", Map.of("$ref", "#/components/schemas/Problem")))));
+                                "description",
+                                "the Idempotency-Key was already used by this sender for a different request (code"
+                                        + " IDEMPOTENCY_KEY_REUSED). The ledger is not called before the 202: a refusal of the"
+                                        + " ledger (insufficient funds, unknown recipient) ends the transfer FAILED with its"
+                                        + " reason.",
+                                "content",
+                                Map.of(
+                                        "application/problem+json",
+                                        Map.of(
+                                                "schema",
+                                                Map.of(
+                                                        "allOf",
+                                                        List.of(
+                                                                Map.of("$ref", "#/components/schemas/Problem"),
+                                                                Map.of(
+                                                                        "properties",
+                                                                        Map.of(
+                                                                                "code",
+                                                                                Map.of(
+                                                                                        "enum",
+                                                                                        List.of(
+                                                                                                "IDEMPOTENCY_KEY_REUSED"))))))))));
     }
 
     @Test
@@ -45,7 +61,7 @@ class TransferServiceContractTest {
                 ((List<Map<String, Object>>) schema("TransferDetail").get("allOf")).get(1);
 
         assertThat(property(detailOwnProperties, "steps").get("description"))
-                .isEqualTo("Steps of the saga, given to the sender only: empty for the recipient.");
+                .isEqualTo("Steps of the transfer, given to the sender only: empty for the recipient.");
     }
 
     @Test
@@ -73,11 +89,9 @@ class TransferServiceContractTest {
         assertThat(property(detailOwnProperties, "confirmationDeadline"))
                 .isEqualTo(Map.of(
                         "type",
-                        "string",
+                        List.of("string", "null"),
                         "format",
                         "date-time",
-                        "nullable",
-                        true,
                         "description",
                         "Instant by which the sender must confirm, given to the sender while the transfer is"
                                 + " BLOCKED: null otherwise and for the recipient."));

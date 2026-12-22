@@ -4,8 +4,8 @@ info:
   version: 1.0.0
   description: >-
     Kafka is the only asynchronous channel of v0.1. Values are JSON in a CloudEvents envelope,
-    `type` = `<Event>.v1`, `data` = the payload of the event. The envelope `id` is the id of
-    the outbox row the event is published from, so a replay carries the same `id`.
+    `type` = `<Event>.v1`, `data` = the payload of the event. The envelope `id` is the id of the
+    outbox row the event is published from, so a replay carries the same `id`.
 servers:
   kafka:
     host: kafka:9092
@@ -15,8 +15,8 @@ channels:
   payments.transfers:
     address: payments.transfers
     description: >-
-      Events of the transfer saga, keyed by `senderId`. Every type shares one payload,
-      told apart by `eventType`.
+      Events of the transfer saga, keyed by `senderId`. Each event has its own payload; every
+      payload carries the transfer's fields and `eventType`, the name of its event.
     messages:
       TransferInitiated: { $ref: '#/components/messages/TransferInitiated' }
       FundsReserved: { $ref: '#/components/messages/FundsReserved' }
@@ -66,7 +66,7 @@ components:
           - $ref: '#/components/schemas/CloudEvent'
           - properties:
               type: { const: TransferInitiated.v1 }
-              data: { $ref: '#/components/schemas/TransferEventData' }
+              data: { $ref: '#/components/schemas/TransferInitiatedData' }
     FundsReserved:
       name: FundsReserved
       title: FundsReserved
@@ -77,7 +77,7 @@ components:
           - $ref: '#/components/schemas/CloudEvent'
           - properties:
               type: { const: FundsReserved.v1 }
-              data: { $ref: '#/components/schemas/TransferEventData' }
+              data: { $ref: '#/components/schemas/FundsReservedData' }
     TransferPosted:
       name: TransferPosted
       title: TransferPosted
@@ -88,11 +88,13 @@ components:
           - $ref: '#/components/schemas/CloudEvent'
           - properties:
               type: { const: TransferPosted.v1 }
-              data: { $ref: '#/components/schemas/TransferEventData' }
+              data: { $ref: '#/components/schemas/TransferPostedData' }
     TransferBlocked:
       name: TransferBlocked
       title: TransferBlocked
-      summary: The fraud screening held the transfer and it waits for the sender's confirmation. Carries no fraud decision, score or reason.
+      summary: >-
+        The fraud screening held the transfer and it waits for the sender's confirmation. Carries no
+        fraud decision, score or reason.
       contentType: application/json
       payload:
         allOf:
@@ -103,7 +105,8 @@ components:
     TransferFailed:
       name: TransferFailed
       title: TransferFailed
-      summary: The transfer is refused or abandoned; `reason` is the code of `transfers.failure_reason`.
+      summary: >-
+        The transfer is refused or abandoned; `reason` is the code of `transfers.failure_reason`.
       contentType: application/json
       payload:
         allOf:
@@ -121,7 +124,7 @@ components:
           - $ref: '#/components/schemas/CloudEvent'
           - properties:
               type: { const: TransferCleared.v1 }
-              data: { $ref: '#/components/schemas/FraudResultData' }
+              data: { $ref: '#/components/schemas/TransferClearedData' }
     TransferFlagged:
       name: TransferFlagged
       title: TransferFlagged
@@ -132,7 +135,7 @@ components:
           - $ref: '#/components/schemas/CloudEvent'
           - properties:
               type: { const: TransferFlagged.v1 }
-              data: { $ref: '#/components/schemas/FraudResultData' }
+              data: { $ref: '#/components/schemas/TransferFlaggedData' }
   schemas:
     CloudEvent:
       type: object
@@ -143,10 +146,15 @@ components:
         type: { type: string, example: TransferPosted.v1 }
         time: { type: string, format: date-time }
         subject: { type: string, description: Id of the transfer }
-        traceparent: { type: [string, 'null'], description: Null in the body; the W3C header travels as a Kafka header }
+        traceparent:
+          {
+            type: [string, 'null'],
+            description: Null in the body; the W3C header travels as a Kafka header,
+          }
         data: { type: object }
-    TransferEventData:
+    TransferEventPayload:
       type: object
+      description: The fields every payload of `payments.transfers` carries.
       required: [eventType, transferId, senderId, recipientId, amount, currency]
       properties:
         eventType:
@@ -157,12 +165,31 @@ components:
         recipientId: { type: string, format: uuid }
         amount: { type: string, description: Decimal string, example: '25.00' }
         currency: { type: string, example: EUR }
+    TransferInitiatedData:
+      allOf:
+        - $ref: '#/components/schemas/TransferEventPayload'
+        - type: object
+          properties:
+            eventType: { const: TransferInitiated }
+    FundsReservedData:
+      allOf:
+        - $ref: '#/components/schemas/TransferEventPayload'
+        - type: object
+          properties:
+            eventType: { const: FundsReserved }
+    TransferPostedData:
+      allOf:
+        - $ref: '#/components/schemas/TransferEventPayload'
+        - type: object
+          properties:
+            eventType: { const: TransferPosted }
     TransferBlockedData:
       allOf:
-        - $ref: '#/components/schemas/TransferEventData'
+        - $ref: '#/components/schemas/TransferEventPayload'
         - type: object
           required: [confirmationDeadline]
           properties:
+            eventType: { const: TransferBlocked }
             confirmationDeadline:
               type: string
               format: date-time
@@ -171,16 +198,25 @@ components:
                 confirmation step, shortened when the ledger's reservation expires sooner.
     TransferFailedData:
       allOf:
-        - $ref: '#/components/schemas/TransferEventData'
+        - $ref: '#/components/schemas/TransferEventPayload'
         - type: object
           required: [reason]
           properties:
+            eventType: { const: TransferFailed }
             reason:
               type: string
               description: Code of `transfers.failure_reason`.
-              enum: [INSUFFICIENT_FUNDS, RESERVE_REJECTED, POST_REJECTED, SCREENING_TIMEOUT, VERIFICATION_EXPIRED]
-    FraudResultData:
+              enum:
+                [
+                  INSUFFICIENT_FUNDS,
+                  RESERVE_REJECTED,
+                  POST_REJECTED,
+                  SCREENING_TIMEOUT,
+                  VERIFICATION_EXPIRED,
+                ]
+    FraudResultPayload:
       type: object
+      description: The fields every payload of `payments.fraud.results` carries.
       required: [transferId, senderId, decision, score, reasons, modelVersion, ts]
       properties:
         transferId: { type: string, format: uuid }
@@ -192,3 +228,15 @@ components:
           items: { type: string, enum: [VELOCITY, NEW_RECIPIENT, AMOUNT_ROUND] }
         modelVersion: { type: string }
         ts: { type: string, format: date-time }
+    TransferClearedData:
+      allOf:
+        - $ref: '#/components/schemas/FraudResultPayload'
+        - type: object
+          properties:
+            decision: { const: CLEARED }
+    TransferFlaggedData:
+      allOf:
+        - $ref: '#/components/schemas/FraudResultPayload'
+        - type: object
+          properties:
+            decision: { const: FLAGGED }

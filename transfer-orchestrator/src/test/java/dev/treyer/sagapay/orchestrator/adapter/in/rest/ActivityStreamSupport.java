@@ -46,7 +46,7 @@ public final class ActivityStreamSupport {
                 .orElseThrow();
     }
 
-    /** An event of {@code payments.transfers} as the outbox poller publishes it, keyed by the sender. */
+    /** An event of {@code payments.transfers} as the outbox relay job publishes it, keyed by the sender. */
     public static void publish(
             KafkaTemplate<String, String> kafka,
             UUID eventId,
@@ -130,6 +130,7 @@ public final class ActivityStreamSupport {
     public static final class Stream implements AutoCloseable {
 
         private final BlockingQueue<Event> events = new LinkedBlockingQueue<>();
+        private final List<String> dataLines = new java.util.concurrent.CopyOnWriteArrayList<>();
         private final HttpResponse<java.util.stream.Stream<String>> response;
         private final Thread reader;
         private volatile boolean ended;
@@ -140,7 +141,7 @@ public final class ActivityStreamSupport {
 
         /** {@code baseUrl} is the address of whatever serves the stream, a gateway or the service itself. */
         public Stream(HttpClient http, String baseUrl, String token) throws IOException, InterruptedException {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/stream/activity"))
+            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/v1/activity:stream"))
                     .header("Accept", "text/event-stream")
                     .header("Authorization", "Bearer " + token)
                     .build();
@@ -168,6 +169,7 @@ public final class ActivityStreamSupport {
                 for (String line : (Iterable<String>) lines::iterator) {
                     if (line.isEmpty()) {
                         if (name != null) {
+                            dataLines.add(data);
                             events.add(new Event(id, name, JSON.readValue(data, Map.class)));
                         }
                         id = null;
@@ -200,6 +202,11 @@ public final class ActivityStreamSupport {
                 taken.add(event);
             }
             return taken;
+        }
+
+        /** The {@code data} lines of the events read so far, as the server wrote them. */
+        public List<String> dataLines() {
+            return List.copyOf(dataLines);
         }
 
         @Override

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static dev.treyer.sagapay.orchestrator.adapter.in.rest.ActivityStreamSupport.data;
@@ -149,6 +151,54 @@ class ActivityStreamTest {
                             party == Party.SENDER
                                     ? ActivityStreamSupport.dataWithDeadline(transfer, sender, recipient, DEADLINE)
                                     : data(transfer, sender, recipient)));
+        }
+    }
+
+    static Stream<Arguments> framesAsWritten() {
+        return Stream.of(
+                Arguments.argumentSet("a posted transfer", "TransferPosted.v1", Party.SENDER, null, ""),
+                Arguments.argumentSet(
+                        "a blocked transfer, to its sender",
+                        "TransferBlocked.v1",
+                        Party.SENDER,
+                        null,
+                        ",\"confirmationDeadline\":\"" + DEADLINE + "\""),
+                Arguments.argumentSet(
+                        "a blocked transfer, to its recipient", "TransferBlocked.v1", Party.RECIPIENT, null, ""),
+                Arguments.argumentSet(
+                        "a failed transfer, to its sender",
+                        "TransferFailed.v1",
+                        Party.SENDER,
+                        "INSUFFICIENT_FUNDS",
+                        ",\"cause\":\"INSUFFICIENT_FUNDS\""),
+                Arguments.argumentSet(
+                        "a failed transfer, to its recipient",
+                        "TransferFailed.v1",
+                        Party.RECIPIENT,
+                        "INSUFFICIENT_FUNDS",
+                        ""));
+    }
+
+    @ParameterizedTest
+    @MethodSource("framesAsWritten")
+    @DisplayName("The data of a frame is written with the fields in the order of its contract")
+    void theDataOfAFrameIsWrittenInTheOrderOfItsContract(String type, Party party, String reason, String ownField)
+            throws Exception {
+        UUID sender = UUID.randomUUID();
+        UUID recipient = UUID.randomUUID();
+        UUID transfer = UUID.randomUUID();
+        try (ActivityStreamSupport.Stream stream = open(of(party, sender, recipient))) {
+            if (type.equals("TransferBlocked.v1")) {
+                ActivityStreamSupport.publishBlocked(kafka, UUID.randomUUID(), transfer, sender, recipient, DEADLINE);
+            } else {
+                publish(kafka, UUID.randomUUID(), type, transfer, sender, recipient, reason);
+            }
+            stream.take(1);
+
+            assertThat(stream.dataLines())
+                    .containsExactly("{\"transferId\":\"" + transfer + "\",\"senderId\":\"" + sender
+                            + "\",\"recipientId\":\"" + recipient
+                            + "\",\"amount\":\"80.0000\",\"currency\":\"EUR\"" + ownField + "}");
         }
     }
 
@@ -355,27 +405,58 @@ class ActivityStreamTest {
     @MethodSource("refusedTokens")
     @Tag("M4-S26")
     @DisplayName("The stream refuses a caller without a valid token")
-    void theStreamRefusesACallerWithoutAValidToken(String authorization) throws Exception {
+    void theStreamRefusesACallerWithoutAValidToken(String authorization, String challengePattern) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(
-                        URI.create("http://localhost:" + port + "/v1/stream/activity"))
+                        URI.create("http://localhost:" + port + "/v1/activity:stream"))
                 .header("Accept", "text/event-stream");
         if (authorization != null) {
             request.header("Authorization", authorization);
         }
 
         HttpResponse<String> response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        TransferContractResponses.assertMatchesTheContract(response);
 
         assertThat(response.statusCode()).isEqualTo(401);
+        assertThat(response.headers().firstValue("WWW-Authenticate"))
+                .hasValueSatisfying(challenge ->
+                        assertThat(challenge).matches(challengePattern.formatted(Pattern.quote(String.valueOf(port)))));
         assertThat(response.body()).isEmpty();
+    }
+
+    private static final String DECODING_FAILED = "An error occurred while attempting to decode the Jwt: ";
+
+    /** The challenge Spring's bearer entry point writes for a refused token, the port left as %s. */
+    private static String invalidTokenChallenge(String errorDescription) {
+        return Pattern.quote("Bearer error=\"invalid_token\", error_description=\"")
+                + errorDescription
+                + Pattern.quote("\", error_uri=\"https://tools.ietf.org/html/rfc6750#section-3.1\", "
+                        + "resource_metadata=\"http://localhost:")
+                + "%s"
+                + Pattern.quote("/.well-known/oauth-protected-resource\"");
     }
 
     static Stream<org.junit.jupiter.params.provider.Arguments> refusedTokens() {
         UUID user = UUID.randomUUID();
         return Stream.of(
-                org.junit.jupiter.params.provider.Arguments.argumentSet("no token", (String) null),
                 org.junit.jupiter.params.provider.Arguments.argumentSet(
-                        "an expired token", "Bearer " + TestTokens.expiredFor(user)),
+                        "no token",
+                        null,
+                        Pattern.quote("Bearer resource_metadata=\"http://localhost:")
+                                + "%s"
+                                + Pattern.quote("/.well-known/oauth-protected-resource\"")),
                 org.junit.jupiter.params.provider.Arguments.argumentSet(
-                        "a token signed by another key", "Bearer " + TestTokens.signedByAnotherKey(user)));
+                        "an expired token",
+                        "Bearer " + TestTokens.expiredFor(user),
+                        invalidTokenChallenge(Pattern.quote(DECODING_FAILED + "Jwt expired at ")
+                                + "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z")),
+                org.junit.jupiter.params.provider.Arguments.argumentSet(
+                        "a token signed by another key",
+                        "Bearer " + TestTokens.signedByAnotherKey(user),
+                        invalidTokenChallenge(
+                                Pattern.quote(DECODING_FAILED + "Signed JWT rejected: Invalid signature"))),
+                org.junit.jupiter.params.provider.Arguments.argumentSet(
+                        "a token whose subject is not an account id",
+                        "Bearer " + TestTokens.forSubject("not-a-uuid"),
+                        Pattern.quote("Bearer")));
     }
 }

@@ -2,8 +2,13 @@ package dev.treyer.sagapay.gateway;
 
 import dev.treyer.sagapay.gateway.support.TestIdentityProvider;
 import dev.treyer.sagapay.gateway.support.TestTokens;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -19,7 +24,12 @@ import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {
+            "resilience4j.circuitbreaker.configs.route.minimum-number-of-calls=2",
+            "resilience4j.circuitbreaker.configs.route.wait-duration-in-open-state=10s"
+        })
 class StoppedDownstreamTest {
 
     private static final String NOBODY_LISTENS = "http://localhost:" + unusedPort();
@@ -35,18 +45,40 @@ class StoppedDownstreamTest {
     @LocalServerPort
     private int port;
 
+    @Autowired
+    private CircuitBreakerRegistry circuitBreakers;
+
+    @BeforeEach
+    void closeTheBreakers() {
+        circuitBreakers.getAllCircuitBreakers().forEach(CircuitBreaker::reset);
+    }
+
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"/v1/transfers", "/v1/wallet", "/v1/stream/activity"})
+    @ValueSource(strings = {"/v1/transfers", "/v1/wallet", "/v1/activity:stream"})
     void aStoppedServiceIsAnsweredWithAServerErrorAndNotAHang(String path) throws Exception {
+        HttpResponse<String> response = get(path);
+
+        assertThat(response.statusCode()).isEqualTo(500);
+    }
+
+    @Test
+    void aServiceThatRefusesConnectionsIsNoLongerTried() throws Exception {
+        assertThat(get("/v1/wallet").statusCode()).isEqualTo(500);
+        assertThat(get("/v1/wallet").statusCode()).isEqualTo(500);
+
+        HttpResponse<String> refused = get("/v1/wallet");
+
+        assertThat(refused.statusCode()).isEqualTo(503);
+        assertThat(refused.headers().allValues("Retry-After")).containsExactly("10");
+    }
+
+    private HttpResponse<String> get(String path) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("Authorization", "Bearer " + TestTokens.valid())
                 .timeout(Duration.ofSeconds(10))
                 .GET()
                 .build();
-
-        HttpResponse<String> response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
-
-        assertThat(response.statusCode()).isEqualTo(500);
+        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private static int unusedPort() {

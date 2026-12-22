@@ -21,6 +21,12 @@ services:
       - default
       - frontend
   frontend:
+    # Bounded like every container of the base file.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
     build:
       context: ${SAGAPAY_FRONTEND_DIR:?set SAGAPAY_FRONTEND_DIR to the frontend checkout}
       args:

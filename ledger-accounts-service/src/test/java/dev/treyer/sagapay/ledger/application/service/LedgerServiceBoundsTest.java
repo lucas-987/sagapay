@@ -1,18 +1,18 @@
 package dev.treyer.sagapay.ledger.application.service;
 
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
-import dev.treyer.sagapay.ledger.application.port.in.LimitOutOfBoundsException;
-import dev.treyer.sagapay.ledger.application.port.in.ListPostingsUseCase;
-import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesUseCase;
-import dev.treyer.sagapay.ledger.application.port.out.AccountPort;
-import dev.treyer.sagapay.ledger.application.port.out.LedgerIdempotencyPort;
-import dev.treyer.sagapay.ledger.application.port.out.PostingPort;
-import dev.treyer.sagapay.ledger.application.port.out.ReservationPort;
+import dev.treyer.sagapay.ledger.application.port.in.ListPostingsQuery;
+import dev.treyer.sagapay.ledger.application.port.in.LookupAccountNamesQuery;
+import dev.treyer.sagapay.ledger.application.port.in.PostingPageSizeOutOfBoundsException;
+import dev.treyer.sagapay.ledger.application.port.out.AccountStorePort;
+import dev.treyer.sagapay.ledger.application.port.out.PostingIdempotencyPort;
+import dev.treyer.sagapay.ledger.application.port.out.PostingStorePort;
+import dev.treyer.sagapay.ledger.application.port.out.ReservationIdempotencyPort;
+import dev.treyer.sagapay.ledger.application.port.out.ReservationStorePort;
 import dev.treyer.sagapay.ledger.domain.Account;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -32,14 +32,14 @@ import static org.mockito.Mockito.when;
 /** The bounds are refused before any port is read, so the ports are mocks. */
 class LedgerServiceBoundsTest {
 
-    private final AccountPort accounts = mock(AccountPort.class);
-    private final PostingPort postings = mock(PostingPort.class);
+    private final AccountStorePort accounts = mock(AccountStorePort.class);
+    private final PostingStorePort postings = mock(PostingStorePort.class);
     private final LedgerService service = new LedgerService(
             accounts,
-            mock(ReservationPort.class),
+            mock(ReservationStorePort.class),
             postings,
-            mock(LedgerIdempotencyPort.class),
-            new JsonMapper(),
+            mock(ReservationIdempotencyPort.class),
+            mock(PostingIdempotencyPort.class),
             new ReservationSettings(60_000));
 
     private static Set<UUID> ids(int count) {
@@ -47,46 +47,46 @@ class LedgerServiceBoundsTest {
     }
 
     @Test
-    void lookupNamesRefusesNoId() {
-        assertThatThrownBy(() -> service.lookupNames(Set.of()))
+    void lookupAccountNamesRefusesNoId() {
+        assertThatThrownBy(() -> service.lookupAccountNames(Set.of()))
                 .isInstanceOf(AccountIdsOutOfBoundsException.class)
                 .hasMessage("ids must hold between 1 and 50 account ids");
         verifyNoInteractions(accounts);
     }
 
     @Test
-    void lookupNamesRefusesOneIdOverTheBound() {
-        Set<UUID> ids = ids(LookupAccountNamesUseCase.LOOKUP_ACCOUNT_NAMES_MAX_IDS + 1);
+    void lookupAccountNamesRefusesOneIdOverTheBound() {
+        Set<UUID> ids = ids(LookupAccountNamesQuery.LOOKUP_ACCOUNT_NAMES_MAX_IDS + 1);
 
-        assertThatThrownBy(() -> service.lookupNames(ids)).isInstanceOf(AccountIdsOutOfBoundsException.class);
+        assertThatThrownBy(() -> service.lookupAccountNames(ids)).isInstanceOf(AccountIdsOutOfBoundsException.class);
         verifyNoInteractions(accounts);
     }
 
     @Test
-    void lookupNamesReadsExactlyTheBound() {
-        Set<UUID> ids = ids(LookupAccountNamesUseCase.LOOKUP_ACCOUNT_NAMES_MAX_IDS);
-        when(accounts.findAllById(ids)).thenReturn(List.of());
+    void lookupAccountNamesReadsExactlyTheBound() {
+        Set<UUID> ids = ids(LookupAccountNamesQuery.LOOKUP_ACCOUNT_NAMES_MAX_IDS);
+        when(accounts.list(ids)).thenReturn(List.of());
 
-        assertThat(service.lookupNames(ids)).isEmpty();
+        assertThat(service.lookupAccountNames(ids)).isEmpty();
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {-1, 0, ListPostingsUseCase.LIST_POSTINGS_MAX_LIMIT + 1})
+    @ValueSource(ints = {-1, 0, ListPostingsQuery.LIST_POSTINGS_MAX_LIMIT + 1})
     void listPostingsRefusesALimitOutOfBounds(int limit) {
         assertThatThrownBy(() -> service.listPostings(UUID.randomUUID(), null, null, limit))
-                .isInstanceOf(LimitOutOfBoundsException.class)
+                .isInstanceOf(PostingPageSizeOutOfBoundsException.class)
                 .hasMessage("limit must be between 1 and 500, was " + limit);
         verifyNoInteractions(accounts, postings);
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, ListPostingsUseCase.LIST_POSTINGS_MAX_LIMIT})
+    @ValueSource(ints = {1, ListPostingsQuery.LIST_POSTINGS_MAX_LIMIT})
     void listPostingsReadsOneRowMoreThanALimitWithinBounds(int limit) {
         Account account = new Account("bounds", "Bounds", "EUR", BigDecimal.ZERO);
-        when(accounts.findById(account.getId())).thenReturn(Optional.of(account));
+        when(accounts.find(account.getId())).thenReturn(Optional.of(account));
 
         assertThat(service.listPostings(account.getId(), null, null, limit).items())
                 .isEmpty();
-        verify(postings).findPage(account.getId(), null, null, limit + 1);
+        verify(postings).listPage(account.getId(), null, null, limit + 1);
     }
 }

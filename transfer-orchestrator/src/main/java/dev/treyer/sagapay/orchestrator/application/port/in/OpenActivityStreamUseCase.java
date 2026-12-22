@@ -8,14 +8,14 @@ public interface OpenActivityStreamUseCase {
     interface Sink {
         /** Never blocks: the sink holds what it cannot write yet, or ends its connection. The event
          * is already as the connection's user may see it. */
-        void push(TransferEvent event);
+        void send(TransferEvent event);
     }
 
     /** The registration of one connection. */
     interface Connection {
-        /** The connection ended: nothing is pushed to its sink any more. */
+        /** The connection ended: nothing is sent to its sink any more. */
         void close();
     }
 
-    Connection open(UUID userId, Sink sink);
+    Connection openActivityStream(UUID userId, Sink sink);
 }

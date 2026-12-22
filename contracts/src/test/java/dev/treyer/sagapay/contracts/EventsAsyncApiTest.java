@@ -8,11 +8,12 @@ import org.yaml.snakeyaml.Yaml;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -117,13 +118,13 @@ class EventsAsyncApiTest {
 
     @ParameterizedTest(name = "{0} has type {0}.v1 and its data is {1}")
     @CsvSource({
-        "TransferInitiated, TransferEventData",
-        "FundsReserved, TransferEventData",
-        "TransferPosted, TransferEventData",
+        "TransferInitiated, TransferInitiatedData",
+        "FundsReserved, FundsReservedData",
+        "TransferPosted, TransferPostedData",
         "TransferBlocked, TransferBlockedData",
         "TransferFailed, TransferFailedData",
-        "TransferCleared, FraudResultData",
-        "TransferFlagged, FraudResultData"
+        "TransferCleared, TransferClearedData",
+        "TransferFlagged, TransferFlaggedData"
     })
     void messageHasItsTypeAndItsDataSchema(String message, String dataSchema) {
         Map<String, Object> envelope = envelope(message);
@@ -155,13 +156,22 @@ class EventsAsyncApiTest {
 
     @Test
     void eventTypeIsOneOfTheFiveTransferEvents() {
-        Map<String, Object> eventType = map(map(schema("TransferEventData"), "properties"), "eventType");
+        Map<String, Object> eventType = map(map(schema("TransferEventPayload"), "properties"), "eventType");
 
         assertThat(eventType.get("enum"))
                 .isEqualTo(List.of(
                         "TransferInitiated", "FundsReserved", "TransferPosted", "TransferBlocked", "TransferFailed"));
-        assertThat(schema("TransferEventData").get("required"))
+        assertThat(schema("TransferEventPayload").get("required"))
                 .isEqualTo(List.of("eventType", "transferId", "senderId", "recipientId", "amount", "currency"));
+    }
+
+    @ParameterizedTest(name = "the payload of {0} fixes eventType to {0}")
+    @CsvSource({"TransferInitiated", "FundsReserved", "TransferPosted", "TransferBlocked", "TransferFailed"})
+    void eachTransferPayloadFixesItsEventType(String message) {
+        Map<String, Object> extension =
+                castMap(((List<?>) schema(message + "Data").get("allOf")).get(1));
+
+        assertThat(map(map(extension, "properties"), "eventType")).isEqualTo(Map.of("const", message));
     }
 
     @Test
@@ -179,9 +189,18 @@ class EventsAsyncApiTest {
                         "VERIFICATION_EXPIRED"));
     }
 
+    @ParameterizedTest(name = "the payload of {0} fixes decision to {1}")
+    @CsvSource({"TransferCleared, CLEARED", "TransferFlagged, FLAGGED"})
+    void eachFraudPayloadFixesItsDecision(String message, String decision) {
+        Map<String, Object> extension =
+                castMap(((List<?>) schema(message + "Data").get("allOf")).get(1));
+
+        assertThat(map(map(extension, "properties"), "decision")).isEqualTo(Map.of("const", decision));
+    }
+
     @Test
     void fraudResultRequiresItsSevenFields() {
-        assertThat(schema("FraudResultData").get("required"))
+        assertThat(schema("FraudResultPayload").get("required"))
                 .isEqualTo(List.of("transferId", "senderId", "decision", "score", "reasons", "modelVersion", "ts"));
     }
 
@@ -221,18 +240,12 @@ class EventsAsyncApiTest {
         assertThat(map(properties, "data")).isEqualTo(Map.of("type", "object"));
     }
 
-    @Test
-    void theGatewayDraftIsGone() {
-        assertThat(Path.of(System.getProperty("user.dir"), "openapi-reference", "gateway.openapi.yaml"))
-                .doesNotExist();
-    }
-
     private static Map<String, Object> schema(String name) {
         return map(map(map(DOC, "components"), "schemas"), name);
     }
 
     private static Map<String, Object> fraudProperty(String name) {
-        return map(map(schema("FraudResultData"), "properties"), name);
+        return map(map(schema("FraudResultPayload"), "properties"), name);
     }
 
     private static Map<String, Object> envelope(String messageName) {
@@ -246,8 +259,9 @@ class EventsAsyncApiTest {
         return propertyNames(resolve(map(envelope, "properties"), "data"));
     }
 
+    /** A property an {@code allOf} part narrows is named once, where the first part declares it. */
     private static List<String> propertyNames(Map<String, Object> schema) {
-        List<String> names = new ArrayList<>();
+        Set<String> names = new LinkedHashSet<>();
         if (schema.get("allOf") instanceof List<?> parts) {
             for (Object part : parts) {
                 names.addAll(propertyNames(resolveNode(castMap(part))));
@@ -256,7 +270,7 @@ class EventsAsyncApiTest {
         if (schema.get("properties") instanceof Map<?, ?> properties) {
             properties.keySet().forEach(key -> names.add((String) key));
         }
-        return names;
+        return new ArrayList<>(names);
     }
 
     private static Map<String, Object> resolve(Map<String, Object> parent, String key) {

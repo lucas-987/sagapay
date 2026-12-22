@@ -1,7 +1,22 @@
 # Every published port binds the loopback address: the stack carries its tokens and secrets over
-# plain HTTP, so only the machine that runs it may reach it.
+# plain HTTP, so only the machine that runs it may reach it. The management ports (9080 to 9083)
+# carry Actuator and are never published: only the services' network reaches them.
+# Every container's standard output is bounded on disk: Docker's default driver keeps it all
+# otherwise. It mirrors the bound of the services' log files.
+x-container-logs: &container-logs
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+# Bounds of the services' rolling log files; unset, the shared Logback configuration's defaults apply.
+x-log-file-bounds: &log-file-bounds
+  LOG_FILE_MAX_SIZE: ${LOG_FILE_MAX_SIZE:-10MB}
+  LOG_FILE_MAX_FILES: ${LOG_FILE_MAX_FILES:-4}
+
 services:
   postgres:
+    logging: *container-logs
     image: postgres:17
     environment:
       POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
@@ -19,6 +34,7 @@ services:
       retries: 10
 
   ledger-accounts-service:
+    logging: *container-logs
     build:
       context: ..
       dockerfile: ledger-accounts-service/Dockerfile
@@ -29,11 +45,21 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8081:8081"
+    volumes:
+      # The manifest of the accounts to seed: the sample one by default, a run's own through
+      # SAGAPAY_SEED_MANIFEST.
+      - ${SAGAPAY_SEED_MANIFEST:-./seed/sample-manifest.json}:/seed/manifest.json:ro
+      - ledger-accounts-service-logs:/var/log/sagapay
     environment:
-      # `local` seeds the sample accounts. REST takes a token of the realm and serves its owner's
+      <<: *log-file-bounds
+      # `local` seeds the accounts of the manifest. REST takes a token of the realm and serves its owner's
       # wallet; gRPC admits only the orchestrator's token. Both are checked against the keys and
       # issuer below. The gRPC port is not published: only the services of this network reach it.
       SPRING_PROFILES_ACTIVE: local
+      LEDGER_SEED_MANIFEST_PATH: /seed/manifest.json
+      # Spans go to the Collector, which only exists under the observability profile: without it
+      # the exporter reports a failed export and the service carries on.
+      OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
       OAUTH2_ISSUER_URI: http://localhost:8180/realms/sagapay
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
       # Same DB as the postgres service above, addressed by its network hostname.
@@ -45,10 +71,12 @@ services:
       SPRING_FLYWAY_PASSWORD: ${SAGAPAY_DB_PASSWORD}
       SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPUSERNAME: ${LEDGER_APP_USERNAME:-ledger_app}
       SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPPASSWORD: ${LEDGER_APP_PASSWORD}
+      SCRAPER_USERNAME: ${SCRAPER_USERNAME:-scraper}
+      SCRAPER_PASSWORD: ${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}
     healthcheck:
       # Healthy once the application answers, not merely once its process runs: the gateway and
       # `up --wait` rely on it. The runtime image has no curl; BusyBox's wget reads the answer.
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8081/actuator/health"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9081/actuator/health"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -57,6 +85,7 @@ services:
   # Its own container rather than a second database on `postgres`: each service
   # owns its data store, and no multi-database init script is needed.
   postgres-orchestrator:
+    logging: *container-logs
     image: postgres:17
     environment:
       POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
@@ -74,6 +103,7 @@ services:
 
   # KRaft mode, no ZooKeeper; the same image family as Testcontainers' KafkaContainer.
   kafka:
+    logging: *container-logs
     image: apache/kafka:4.3.1
     environment:
       KAFKA_NODE_ID: 1
@@ -104,6 +134,7 @@ services:
 
   # Creates the topics, then exits.
   kafka-init:
+    logging: *container-logs
     image: apache/kafka:4.3.1
     depends_on:
       kafka:
@@ -121,6 +152,7 @@ services:
         echo "topics created"
 
   transfer-orchestrator:
+    logging: *container-logs
     build:
       context: ..
       dockerfile: transfer-orchestrator/Dockerfile
@@ -135,8 +167,14 @@ services:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:8082:8082"
+    volumes:
+      - transfer-orchestrator-logs:/var/log/sagapay
     environment:
+      <<: *log-file-bounds
       SPRING_PROFILES_ACTIVE: local
+      # Spans go to the Collector, which only exists under the observability profile: without it
+      # the exporter reports a failed export and the service carries on.
+      OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
       # The issuer a token names is Keycloak's public address; keys and service tokens stay on the
       # internal address, which every container resolves.
       OAUTH2_ISSUER_URI: http://localhost:8180/realms/sagapay
@@ -162,14 +200,17 @@ services:
       SAGAPAY_FRAUD_VERIFICATION_CODE: ${SAGAPAY_FRAUD_VERIFICATION_CODE}
       SAGA_CONFIRMATION_WINDOW_MS: ${SAGA_CONFIRMATION_WINDOW_MS:-120000}
       SAGA_SCREENING_TIMEOUT_MS: ${SAGA_SCREENING_TIMEOUT_MS:-10000}
+      SCRAPER_USERNAME: ${SCRAPER_USERNAME:-scraper}
+      SCRAPER_PASSWORD: ${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8082/actuator/health"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9082/actuator/health"]
       interval: 5s
       timeout: 3s
       retries: 10
       start_period: 20s
 
   postgres-fraud:
+    logging: *container-logs
     image: postgres:17
     environment:
       POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
@@ -186,6 +227,7 @@ services:
       retries: 10
 
   redis:
+    logging: *container-logs
     image: redis:7.4-alpine
     ports:
       - "127.0.0.1:6379:6379"
@@ -196,6 +238,7 @@ services:
       retries: 10
 
   fraud-detection-service:
+    logging: *container-logs
     build:
       context: ..
       dockerfile: fraud-detection-service/Dockerfile
@@ -212,7 +255,13 @@ services:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:8083:8083"
+    volumes:
+      - fraud-detection-service-logs:/var/log/sagapay
     environment:
+      <<: *log-file-bounds
+      # Spans go to the Collector, which only exists under the observability profile: without it
+      # the exporter reports a failed export and the service carries on.
+      OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-fraud:5432/fraud_svc
       SPRING_DATASOURCE_USERNAME: ${FRAUD_APP_USERNAME:-fraud_app}
       SPRING_DATASOURCE_PASSWORD: ${FRAUD_APP_PASSWORD}
@@ -223,8 +272,10 @@ services:
       SPRING_FLYWAY_PLACEHOLDERS_FRAUDAPPPASSWORD: ${FRAUD_APP_PASSWORD}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SCRAPER_USERNAME: ${SCRAPER_USERNAME:-scraper}
+      SCRAPER_PASSWORD: ${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8083/actuator/health"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9083/actuator/health"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -233,6 +284,7 @@ services:
   # The public entry. It keeps no state: no store of its own, only the identity provider's keys to
   # validate tokens and the two services it routes to.
   api-gateway:
+    logging: *container-logs
     build:
       context: ..
       dockerfile: api-gateway/Dockerfile
@@ -249,14 +301,22 @@ services:
       # The host side can move when another program holds 8080 on the machine; the gateway always
       # listens on 8080 inside the network.
       - "127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"
+    volumes:
+      - api-gateway-logs:/var/log/sagapay
     environment:
+      <<: *log-file-bounds
+      # Spans go to the Collector, which only exists under the observability profile: without it
+      # the exporter reports a failed export and the service carries on.
+      OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
       OAUTH2_ISSUER_URI: http://localhost:8180/realms/sagapay
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
       ORCHESTRATOR_URI: http://transfer-orchestrator:8082
       LEDGER_URI: http://ledger-accounts-service:8081
+      SCRAPER_USERNAME: ${SCRAPER_USERNAME:-scraper}
+      SCRAPER_PASSWORD: ${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}
     healthcheck:
       # The runtime image has no curl; BusyBox's wget reads the health answer.
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/actuator/health"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9080/actuator/health"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -264,10 +324,11 @@ services:
 
   # The identity provider. Local only: start-dev, an embedded database and plain HTTP.
   keycloak:
+    logging: *container-logs
     image: quay.io/keycloak/keycloak:26.4
     command: ["start-dev", "--import-realm"]
-    # The sample users' passwords, which the realm file refers to by name. The path can be
-    # overridden so that a test brings its own file.
+    # The users' passwords, which the realm file refers to by name. The path can be overridden so
+    # that a test or a load run brings its own file.
     env_file:
       - ${KEYCLOAK_ENV_FILE:-./keycloak.env}
     environment:
@@ -281,7 +342,9 @@ services:
       KC_HTTP_PORT: 8180
       KC_HEALTH_ENABLED: "true"
     volumes:
-      - ./keycloak:/opt/keycloak/data/import:ro
+      # The realm directory: the generated realm of the sample manifest by default, a run's own
+      # through KEYCLOAK_REALM_DIR.
+      - ${KEYCLOAK_REALM_DIR:-./keycloak}:/opt/keycloak/data/import:ro
     ports:
       - "127.0.0.1:8180:8180"
     healthcheck:
@@ -298,7 +361,154 @@ services:
       retries: 20
       start_period: 30s
 
+  # Everything below starts only with `--profile observability`: a plain `docker compose up`
+  # leaves it out. Prometheus reaches the services on their management ports, which no service
+  # publishes, with the scraper credential.
+  prometheus:
+    logging: *container-logs
+    profiles: [observability]
+    image: prom/prometheus:v3.5.0
+    # A Prometheus configuration reads no environment variable: its `basic_auth` reads the
+    # scraper's name and password from files, made by Compose from the variables the services read.
+    # The password is a secret, so it stays out of the container's environment.
+    configs:
+      - source: scraper_username
+        target: /etc/prometheus/scraper_username
+    secrets:
+      - scraper_password
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+  # Reads the consumer groups' offsets from the broker; its port is internal, Prometheus scrapes it.
+  kafka-exporter:
+    logging: *container-logs
+    profiles: [observability]
+    image: danielqsj/kafka-exporter:v1.9.0
+    command: ["--kafka.server=kafka:9092"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  # Services send spans here (OTLP over HTTP) and the Collector reads the log files through
+  # read-only mounts of their volumes. It runs as root: the volume of its offsets starts owned by
+  # root and the image has no shell to change that. Its port is internal.
+  otel-collector:
+    logging: *container-logs
+    profiles: [observability]
+    image: otel/opentelemetry-collector-contrib:0.139.0
+    user: "0"
+    command: ["--config=/etc/otelcol/config.yaml"]
+    depends_on:
+      - tempo
+      - loki
+    volumes:
+      - ./observability/otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
+      - api-gateway-logs:/var/log/sagapay/api-gateway:ro
+      - ledger-accounts-service-logs:/var/log/sagapay/ledger-accounts-service:ro
+      - transfer-orchestrator-logs:/var/log/sagapay/transfer-orchestrator:ro
+      - fraud-detection-service-logs:/var/log/sagapay/fraud-detection-service:ro
+      - otel-collector-offsets:/var/lib/otelcol/storage
+
+  # Traces; the port is internal, the Collector writes and Grafana reads.
+  tempo:
+    logging: *container-logs
+    profiles: [observability]
+    image: grafana/tempo:2.8.2
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./observability/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    healthcheck:
+      # The image has no /bin/sh: the probe runs wget directly.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3200/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 15s
+
+  # Logs; the port is internal, the Collector writes and Grafana reads.
+  loki:
+    logging: *container-logs
+    profiles: [observability]
+    image: grafana/loki:3.5.5
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./observability/loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3100/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 15s
+
+  # Its data sources and views come from files: nothing to set up by hand. Anyone who reaches the
+  # loopback port reads the views; the admin password comes from the environment.
+  grafana:
+    logging: *container-logs
+    profiles: [observability]
+    image: grafana/grafana:12.2.0
+    # An empty admin password makes Grafana keep its built-in default account. A `:?` guard on the
+    # variable would also fail a plain `docker compose up`, which interpolates this service, so the
+    # start command refuses the empty value instead.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        [ -n "$$GRAFANA_ADMIN_PASSWORD" ] || { echo "set GRAFANA_ADMIN_PASSWORD in .env" >&2; exit 1; }
+        export GF_SECURITY_ADMIN_PASSWORD="$$GRAFANA_ADMIN_PASSWORD"
+        exec /run.sh
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      tempo:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+    environment:
+      GRAFANA_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+# The scraper's credential as files, for Prometheus. A secret's value has no fallback: SCRAPER_PASSWORD is
+# already required by every service above, so the stack does not start without it.
+configs:
+  scraper_username:
+    content: ${SCRAPER_USERNAME:-scraper}
+
+secrets:
+  scraper_password:
+    environment: SCRAPER_PASSWORD
+
 volumes:
   pgdata:
   pgdata-orchestrator:
   pgdata-fraud:
+  # The services' rolling log files, written with or without the observability profile.
+  api-gateway-logs:
+  ledger-accounts-service-logs:
+  transfer-orchestrator-logs:
+  fraud-detection-service-logs:
+  otel-collector-offsets:
+  loki-data:
+  tempo-data:

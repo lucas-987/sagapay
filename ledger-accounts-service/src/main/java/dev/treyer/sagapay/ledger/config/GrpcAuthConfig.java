@@ -30,7 +30,7 @@ class GrpcAuthConfig {
 
     @Bean
     @GlobalServerInterceptor
-    // After the observation interceptor (order 0), so that refused calls are traced as well.
+    // Inside the observation and the exception handling, so a refused call is traced with its status.
     @Order(100)
     AuthenticationProcessInterceptor grpcServiceTokenInterceptor(GrpcSecurity grpc, GrpcAuthProperties properties)
             throws Exception {
@@ -40,7 +40,8 @@ class GrpcAuthConfig {
                 new AuthorizationDecision(authentication.get() instanceof JwtAuthenticationToken token
                         && token.getToken().getAudience() != null
                         && token.getToken().getAudience().contains(properties.audience()));
-        return grpc.authorizeRequests(
+        return grpc.authenticationExtractor(new EmptyBearerTokenExtractor())
+                .authorizeRequests(
                         requests -> requests.allRequests().access(AuthorizationManagers.allOf(scope, audience)))
                 .oauth2ResourceServer(resourceServer -> resourceServer.jwt(withDefaults()))
                 .build();

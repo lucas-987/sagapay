@@ -36,6 +36,12 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-micrometer-tracing-opentelemetry</artifactId>
 		</dependency>
+		<!-- Sends the spans over OTLP/HTTP to the endpoint of management.opentelemetry.tracing.export.otlp;
+		     the version comes from the Spring Boot BOM. -->
+		<dependency>
+			<groupId>io.opentelemetry</groupId>
+			<artifactId>opentelemetry-exporter-otlp</artifactId>
+		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-actuator</artifactId>
@@ -70,6 +76,12 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc</artifactId>
+		</dependency>
+		<!-- Checks a seed manifest against the schema the infra scripts check it with. The version the
+		     build manages, which the contract tests' request validator also uses. -->
+		<dependency>
+			<groupId>com.networknt</groupId>
+			<artifactId>json-schema-validator</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>io.micrometer</groupId>
@@ -141,8 +153,18 @@
 			<scope>test</scope>
 		</dependency>
 		<dependency>
+			<groupId>com.atlassian.oai</groupId>
+			<artifactId>openapi-request-validator-core</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
 			<groupId>com.tngtech.archunit</groupId>
 			<artifactId>archunit-junit5</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>dev.treyer.sagapay</groupId>
+			<artifactId>build-rules</artifactId>
 			<scope>test</scope>
 		</dependency>
 		<dependency>
@@ -151,6 +173,10 @@
 			<scope>test</scope>
 		</dependency>
 
+		<dependency>
+			<groupId>io.opentelemetry.semconv</groupId>
+			<artifactId>opentelemetry-semconv</artifactId>
+		</dependency>
 		<dependency>
 			<groupId>dev.treyer.sagapay</groupId>
 			<artifactId>common</artifactId>
@@ -173,6 +199,15 @@
 						<exclude>dev/treyer/sagapay/ledger/api/**</exclude>
 						<exclude>dev/treyer/sagapay/ledger/model/**</exclude>
 					</excludes>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-pmd-plugin</artifactId>
+				<configuration>
+					<rulesets combine.children="append">
+						<ruleset>${maven.multiModuleProjectDirectory}/config/pmd/naming.xml</ruleset>
+					</rulesets>
 				</configuration>
 			</plugin>
 			<plugin>

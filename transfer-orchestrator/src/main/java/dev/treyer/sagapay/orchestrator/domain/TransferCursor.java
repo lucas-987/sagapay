@@ -7,7 +7,7 @@ import java.util.UUID;
  * createdAt} never changes. */
 public record TransferCursor(Instant createdAt, UUID id) {
 
-    public static TransferCursor of(Transfer transfer) {
+    public static TransferCursor fromTransfer(Transfer transfer) {
         return new TransferCursor(transfer.getCreatedAt(), transfer.getId());
     }
 }

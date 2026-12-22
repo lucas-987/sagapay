@@ -1,15 +1,13 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
+import dev.treyer.sagapay.orchestrator.application.LogFields;
 import dev.treyer.sagapay.orchestrator.application.port.in.OpenActivityStreamUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.MediaType;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -22,7 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static net.logstash.logback.argument.StructuredArguments.kv;
 
 /**
- * The sink of one stream. A push only enqueues into a bounded buffer drained by a task of its own:
+ * The sink of one stream. A send only enqueues into a bounded buffer drained by a task of its own:
  * a client too slow is disconnected instead of holding back the thread that relays every event.
  * Heartbeat comments share the buffer, so a quiet stream stays open through proxies and a client
  * that has gone is found by the write that fails.
@@ -50,8 +48,8 @@ final class BufferedSseSink implements OpenActivityStreamUseCase.Sink {
     }
 
     @Override
-    public void push(TransferEvent event) {
-        enqueue(frameOf(event));
+    public void send(TransferEvent event) {
+        enqueue(ActivityStreamFrameFactory.sseEventFromTransferEvent(event));
     }
 
     /** Called at a fixed interval once {@link #startHeartbeat} has run. */
@@ -78,7 +76,7 @@ final class BufferedSseSink implements OpenActivityStreamUseCase.Sink {
             return;
         }
         if (!buffer.offer(frame)) {
-            log.warn("activity stream client too slow, disconnected", kv("user.id", userId));
+            log.warn("activity stream client too slow, disconnected", kv(LogFields.USER_ID, userId));
             disconnect();
             return;
         }
@@ -99,10 +97,10 @@ final class BufferedSseSink implements OpenActivityStreamUseCase.Sink {
             }
         } catch (IOException e) {
             // The client left: routine, no stack trace.
-            log.info("activity stream client gone, disconnected", kv("user.id", userId));
+            log.info("activity stream client gone, disconnected", kv(LogFields.USER_ID, userId));
             disconnect();
         } catch (RuntimeException e) {
-            log.warn("activity stream write failed, disconnected", kv("user.id", userId), e);
+            log.warn("activity stream write failed, disconnected", kv(LogFields.USER_ID, userId), e);
             disconnect();
         } finally {
             draining.set(false);
@@ -125,29 +123,5 @@ final class BufferedSseSink implements OpenActivityStreamUseCase.Sink {
         if (task != null) {
             task.cancel(false);
         }
-    }
-
-    /** Written as {@code activity-stream.openapi.yaml} has it. */
-    private static SseEmitter.SseEventBuilder frameOf(TransferEvent event) {
-        return SseEmitter.event()
-                .id(event.eventId().toString())
-                .name(ActivityStreamEventName.of(event.outcome()).wireName())
-                .data(dataOf(event), MediaType.APPLICATION_JSON);
-    }
-
-    private static Map<String, Object> dataOf(TransferEvent event) {
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("transferId", event.transferId().toString());
-        data.put("senderId", event.senderId().toString());
-        data.put("recipientId", event.recipientId().toString());
-        data.put("amount", event.amount().toPlainString());
-        data.put("currency", event.currency());
-        if (event.reason() != null) {
-            data.put("cause", event.reason().name());
-        }
-        if (event.confirmationDeadline() != null) {
-            data.put("confirmationDeadline", event.confirmationDeadline().toString());
-        }
-        return data;
     }
 }

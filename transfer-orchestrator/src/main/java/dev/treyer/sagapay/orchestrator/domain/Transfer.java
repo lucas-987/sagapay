@@ -14,6 +14,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Account ids are plain values: the accounts live in the ledger's database. */
@@ -64,18 +65,18 @@ public class Transfer {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "failure_reason", length = 64)
-    private FailureReason failureReason;
+    private TransferFailureReason failureReason;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "fraud_decision")
-    private FraudDecision fraudDecision;
+    private ScreeningDecision screeningDecision;
 
     @Column(name = "fraud_score", precision = 5, scale = 4)
-    private BigDecimal fraudScore;
+    private BigDecimal screeningScore;
 
     @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(name = "fraud_reasons", columnDefinition = "text[]")
-    private List<String> fraudReasons;
+    private List<String> screeningReasons;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -162,25 +163,30 @@ public class Transfer {
         return releasePending;
     }
 
-    public FailureReason getFailureReason() {
+    public TransferFailureReason getFailureReason() {
         return failureReason;
     }
 
     /** The failure reason as {@code viewer} is shown it. */
-    public FailureReason failureReasonFor(UUID viewer) {
-        return SenderOnlyDetails.failureReason(failureReason, senderId, viewer);
+    public Optional<TransferFailureReason> findFailureReasonVisibleTo(UUID viewer) {
+        return Optional.ofNullable(failureReason).filter(reason -> SenderOnlyDetails.isVisibleTo(senderId, viewer));
     }
 
-    public FraudDecision getFraudDecision() {
-        return fraudDecision;
+    /** Whether the transfer ended {@code FAILED} because the sender did not confirm in time. */
+    public boolean hasFailedForExpiredConfirmation() {
+        return status == TransferStatus.FAILED && failureReason == TransferFailureReason.VERIFICATION_EXPIRED;
     }
 
-    public BigDecimal getFraudScore() {
-        return fraudScore;
+    public ScreeningDecision getScreeningDecision() {
+        return screeningDecision;
     }
 
-    public List<String> getFraudReasons() {
-        return fraudReasons;
+    public BigDecimal getScreeningScore() {
+        return screeningScore;
+    }
+
+    public List<String> getScreeningReasons() {
+        return screeningReasons;
     }
 
     public Instant getCreatedAt() {

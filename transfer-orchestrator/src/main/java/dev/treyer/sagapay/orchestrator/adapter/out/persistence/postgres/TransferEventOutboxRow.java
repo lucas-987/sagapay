@@ -31,7 +31,7 @@ class TransferEventOutboxRow {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Column(name = "aggregate_type", nullable = false, updatable = false, length = 32)
+    @Column(name = "aggregate_type", nullable = false, updatable = false)
     private String aggregateType;
 
     @Column(name = "aggregate_id", nullable = false, updatable = false)
@@ -40,7 +40,7 @@ class TransferEventOutboxRow {
     @Column(name = "partition_key", nullable = false, updatable = false)
     private String partitionKey;
 
-    @Column(name = "event_type", nullable = false, updatable = false, length = 32)
+    @Column(name = "event_type", nullable = false, updatable = false)
     private String eventType;
 
     @JdbcTypeCode(SqlTypes.JSON)

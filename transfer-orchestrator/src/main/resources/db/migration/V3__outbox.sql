@@ -1,11 +1,11 @@
 CREATE TABLE outbox (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    aggregate_type  VARCHAR(32) NOT NULL,
+    aggregate_type  TEXT NOT NULL,
     aggregate_id    UUID NOT NULL,
     -- A column rather than a field read at publication: a row without its key fails the business
     -- transaction that writes it, instead of becoming a row nothing can publish.
     partition_key   TEXT NOT NULL CONSTRAINT chk_outbox_partition_key CHECK (partition_key <> ''),
-    event_type      VARCHAR(32) NOT NULL,
+    event_type      TEXT NOT NULL,
     payload         JSONB NOT NULL,
     -- The trace the event was written in, as a W3C traceparent; null when it was written in none.
     traceparent     VARCHAR(55)

@@ -52,6 +52,7 @@ class SpringLedgerTokenProvider implements LedgerTokenProvider {
     // value: the flow only needs the principal's name.
     private static final String PRINCIPAL_KEY = "service";
     private static final String PRINCIPAL_AUTHORITY = "ROLE_SERVICE";
+    private static final String TOKEN_FAILURE_MESSAGE_LOG_FIELD = "failure";
 
     private final AuthorizedClientServiceOAuth2AuthorizedClientManager manager;
     private final OAuth2AuthorizedClientService clients;
@@ -117,7 +118,7 @@ class SpringLedgerTokenProvider implements LedgerTokenProvider {
         } catch (OAuth2AuthorizationException | IllegalArgumentException e) {
             // An answer the library cannot build a token from (a missing field) surfaces as the latter.
             LedgerTokenUnavailableException failure = new LedgerTokenUnavailableException(describe(e));
-            log.warn("service token not obtained", kv("failure", failure.getMessage()));
+            log.warn("service token not obtained", kv(TOKEN_FAILURE_MESSAGE_LOG_FIELD, failure.getMessage()));
             throw failure;
         }
         if (client == null) {

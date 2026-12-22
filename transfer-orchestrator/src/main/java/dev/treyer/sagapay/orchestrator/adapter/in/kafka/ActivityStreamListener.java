@@ -32,6 +32,11 @@ public class ActivityStreamListener {
             TransferEventType.TRANSFER_BLOCKED.cloudEventType(), TransferEvent.Outcome.BLOCKED,
             TransferEventType.TRANSFER_FAILED.cloudEventType(), TransferEvent.Outcome.FAILED);
 
+    private static final String KAFKA_TOPIC_LOG_FIELD = "messaging.destination.name";
+    private static final String KAFKA_PARTITION_LOG_FIELD = "messaging.destination.partition.id";
+    private static final String KAFKA_OFFSET_LOG_FIELD = "messaging.kafka.offset";
+    private static final String SKIPPED_RECORD_REASON_LOG_FIELD = "reason";
+
     private final RelayTransferEventUseCase relayTransferEvent;
     private final JsonMapper jsonMapper;
 
@@ -112,10 +117,10 @@ public class ActivityStreamListener {
     private static void skip(ConsumerRecord<String, String> record, String reason, Exception cause) {
         log.warn(
                 "activity stream skipped a record",
-                kv("messaging.destination.name", record.topic()),
-                kv("messaging.destination.partition.id", record.partition()),
-                kv("messaging.kafka.offset", record.offset()),
-                kv("reason", reason),
+                kv(KAFKA_TOPIC_LOG_FIELD, record.topic()),
+                kv(KAFKA_PARTITION_LOG_FIELD, record.partition()),
+                kv(KAFKA_OFFSET_LOG_FIELD, record.offset()),
+                kv(SKIPPED_RECORD_REASON_LOG_FIELD, reason),
                 cause);
     }
 }

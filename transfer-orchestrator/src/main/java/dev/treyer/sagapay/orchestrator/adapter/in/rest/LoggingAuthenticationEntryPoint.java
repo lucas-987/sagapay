@@ -1,5 +1,8 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
+import io.opentelemetry.semconv.ErrorAttributes;
+import io.opentelemetry.semconv.HttpAttributes;
+import io.opentelemetry.semconv.UrlAttributes;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import net.logstash.logback.argument.StructuredArgument;
@@ -32,10 +35,12 @@ public final class LoggingAuthenticationEntryPoint implements AuthenticationEntr
             HttpServletRequest request, HttpServletResponse response, AuthenticationException authException) {
         bearerChallenge.commence(request, response, authException);
         List<StructuredArgument> fields = new ArrayList<>();
-        fields.add(kv("http.request.method", request.getMethod()));
-        fields.add(kv("url.path", request.getRequestURI()));
+        fields.add(kv(HttpAttributes.HTTP_REQUEST_METHOD.getKey(), request.getMethod()));
+        fields.add(kv(UrlAttributes.URL_PATH.getKey(), request.getRequestURI()));
         if (authException instanceof OAuth2AuthenticationException bearerFailure) {
-            fields.add(kv("error.type", bearerFailure.getError().getErrorCode()));
+            fields.add(kv(
+                    ErrorAttributes.ERROR_TYPE.getKey(),
+                    bearerFailure.getError().getErrorCode()));
         }
         log.warn(REFUSAL_MESSAGE, fields.toArray());
     }

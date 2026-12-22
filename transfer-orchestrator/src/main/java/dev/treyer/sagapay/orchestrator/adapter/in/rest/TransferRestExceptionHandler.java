@@ -6,6 +6,8 @@ import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
 import dev.treyer.sagapay.orchestrator.domain.TransferIdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.TransferNotBlockedException;
+import io.opentelemetry.semconv.HttpAttributes;
+import io.opentelemetry.semconv.UrlAttributes;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.jspecify.annotations.Nullable;
@@ -32,11 +34,12 @@ public class TransferRestExceptionHandler extends ResponseEntityExceptionHandler
     private static final Logger log = LoggerFactory.getLogger(TransferRestExceptionHandler.class);
 
     private static final String UNEXPECTED_ERROR_DETAIL = "unexpected error";
+    private static final String UNIDENTIFIED_CALLER_REASON_LOG_FIELD = "reason";
 
     /** The same answer as the security chain gives a call without a valid token: no body. */
     @ExceptionHandler(UnidentifiedCallerException.class)
     public ResponseEntity<Void> problemFromUnidentifiedCallerException(UnidentifiedCallerException e) {
-        log.warn("request refused, caller not identified", kv("reason", e.getMessage()));
+        log.warn("request refused, caller not identified", kv(UNIDENTIFIED_CALLER_REASON_LOG_FIELD, e.getMessage()));
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
                 .build();
@@ -95,8 +98,8 @@ public class TransferRestExceptionHandler extends ResponseEntityExceptionHandler
     public ProblemDetail problemFromUnexpectedException(Exception e, HttpServletRequest request) {
         log.error(
                 "request failed unexpectedly",
-                kv("http.request.method", request.getMethod()),
-                kv("url.path", request.getRequestURI()),
+                kv(HttpAttributes.HTTP_REQUEST_METHOD.getKey(), request.getMethod()),
+                kv(UrlAttributes.URL_PATH.getKey(), request.getRequestURI()),
                 e);
         return ApiProblemDetail.newInstance(
                 HttpStatus.INTERNAL_SERVER_ERROR, AppErrorCode.INTERNAL_ERROR, UNEXPECTED_ERROR_DETAIL);

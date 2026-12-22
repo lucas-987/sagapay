@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
+import dev.treyer.sagapay.orchestrator.application.LogFields;
 import dev.treyer.sagapay.orchestrator.application.port.in.OpenActivityStreamUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferEvent;
 import org.slf4j.Logger;
@@ -75,7 +76,7 @@ final class BufferedSseSink implements OpenActivityStreamUseCase.Sink {
             return;
         }
         if (!buffer.offer(frame)) {
-            log.warn("activity stream client too slow, disconnected", kv("user.id", userId));
+            log.warn("activity stream client too slow, disconnected", kv(LogFields.USER_ID, userId));
             disconnect();
             return;
         }
@@ -96,10 +97,10 @@ final class BufferedSseSink implements OpenActivityStreamUseCase.Sink {
             }
         } catch (IOException e) {
             // The client left: routine, no stack trace.
-            log.info("activity stream client gone, disconnected", kv("user.id", userId));
+            log.info("activity stream client gone, disconnected", kv(LogFields.USER_ID, userId));
             disconnect();
         } catch (RuntimeException e) {
-            log.warn("activity stream write failed, disconnected", kv("user.id", userId), e);
+            log.warn("activity stream write failed, disconnected", kv(LogFields.USER_ID, userId), e);
             disconnect();
         } finally {
             draining.set(false);

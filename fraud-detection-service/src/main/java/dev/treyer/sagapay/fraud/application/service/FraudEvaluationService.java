@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.fraud.application.service;
 
+import dev.treyer.sagapay.fraud.application.LogFields;
 import dev.treyer.sagapay.fraud.application.port.in.EvaluateTransferUseCase;
 import dev.treyer.sagapay.fraud.application.port.in.RecordPostedTransferUseCase;
 import dev.treyer.sagapay.fraud.application.port.out.SenderHistoryStorePort;
@@ -46,14 +47,14 @@ class FraudEvaluationService implements EvaluateTransferUseCase, RecordPostedTra
         FraudAssessment assessment =
                 scorer.evaluate(new TransferToEvaluate(transfer.recipientId(), transfer.amount()), activity);
         if (!decisionWriter.tryRecordDecision(transfer, activity, assessment)) {
-            log.info("duplicate transfer event skipped", kv("transfer.id", transfer.transferId()));
+            log.info("duplicate transfer event skipped", kv(LogFields.TRANSFER_ID, transfer.transferId()));
             return;
         }
         log.info(
                 "fraud decision stored",
-                kv("transfer.id", transfer.transferId()),
-                kv("fraud.decision", assessment.decision()),
-                kv("fraud.score", assessment.score()));
+                kv(LogFields.TRANSFER_ID, transfer.transferId()),
+                kv(LogFields.FRAUD_DECISION, assessment.decision()),
+                kv(LogFields.FRAUD_SCORE, assessment.score()));
         recordInSenderHistoryOrLogFailure(transfer);
     }
 
@@ -68,8 +69,8 @@ class FraudEvaluationService implements EvaluateTransferUseCase, RecordPostedTra
         } catch (RuntimeException e) {
             log.warn(
                     "sender history update failed after the decision was committed",
-                    kv("transfer.id", transfer.transferId()),
-                    kv("sender.id", transfer.senderId()),
+                    kv(LogFields.TRANSFER_ID, transfer.transferId()),
+                    kv(LogFields.SENDER_ID, transfer.senderId()),
                     e);
         }
     }

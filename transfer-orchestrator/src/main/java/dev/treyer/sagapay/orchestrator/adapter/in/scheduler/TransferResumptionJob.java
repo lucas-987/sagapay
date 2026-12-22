@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.scheduler;
 
+import dev.treyer.sagapay.orchestrator.application.LogFields;
 import dev.treyer.sagapay.orchestrator.application.port.in.ResumeStuckTransfersUseCase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,7 +31,7 @@ public class TransferResumptionJob {
     public void resumeStuckTransfers() {
         int resumed = resumeStuckTransfersUseCase.resumeStuckTransfers();
         if (resumed > 0) {
-            log.info("stuck transfers resumed", kv("transfer.resumed.count", resumed));
+            log.info("stuck transfers resumed", kv(LogFields.RESUMED_TRANSFER_COUNT, resumed));
         }
     }
 }

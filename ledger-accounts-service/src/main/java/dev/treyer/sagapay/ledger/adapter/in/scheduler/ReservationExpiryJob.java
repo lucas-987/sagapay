@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.ledger.adapter.in.scheduler;
 
+import dev.treyer.sagapay.ledger.application.LogFields;
 import dev.treyer.sagapay.ledger.application.port.in.ExpireOverdueReservationsUseCase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,7 +26,7 @@ public class ReservationExpiryJob {
     public void expireOverdueReservations() {
         int expired = expireOverdueReservationsUseCase.expireOverdueReservations();
         if (expired > 0) {
-            log.info("overdue reservations expired", kv("reservation.expired.count", expired));
+            log.info("overdue reservations expired", kv(LogFields.EXPIRED_RESERVATION_COUNT, expired));
         }
     }
 }

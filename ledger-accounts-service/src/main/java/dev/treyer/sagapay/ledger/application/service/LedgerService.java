@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.ledger.application.service;
 
 import dev.treyer.sagapay.common.domain.Money;
+import dev.treyer.sagapay.ledger.application.LogFields;
 import dev.treyer.sagapay.ledger.application.port.in.AccountHandleTakenException;
 import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsException;
 import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
@@ -131,7 +132,7 @@ public class LedgerService
                     .findReservationRecordOfTransfer(transferId)
                     .orElseThrow(() -> new IllegalStateException("idempotency row vanished for " + transferId));
             if (!previous.isSameRequest(request)) {
-                log.warn("reservation replayed with other parameters", kv("transfer.id", transferId));
+                log.warn("reservation replayed with other parameters", kv(LogFields.TRANSFER_ID, transferId));
                 throw new TransferIdempotencyConflictException(transferId, fromAccountId, toAccountId, requestedAmount);
             }
             return previous.result();
@@ -144,11 +145,11 @@ public class LedgerService
             // the whole line, which is then written nowhere.
             log.info(
                     "funds reserved",
-                    kv("transfer.id", transferId),
-                    kv("reservation.id", reservationId),
-                    kv("reservation.expires_at", expiresAt.toString()));
+                    kv(LogFields.TRANSFER_ID, transferId),
+                    kv(LogFields.RESERVATION_ID, reservationId),
+                    kv(LogFields.RESERVATION_EXPIRES_AT, expiresAt.toString()));
         } else {
-            log.info("reservation refused, insufficient funds", kv("transfer.id", transferId));
+            log.info("reservation refused, insufficient funds", kv(LogFields.TRANSFER_ID, transferId));
         }
         return result;
     }
@@ -187,7 +188,7 @@ public class LedgerService
         }
 
         if (!reservationStore.tryPost(transferId, fromAccountId, toAccountId, requestedAmount)) {
-            log.warn("post refused, no matching reservation", kv("transfer.id", transferId));
+            log.warn("post refused, no matching reservation", kv(LogFields.TRANSFER_ID, transferId));
             throw new ReservationNotMatchedException(transferId, fromAccountId, toAccountId, requestedAmount);
         }
 
@@ -202,14 +203,20 @@ public class LedgerService
         postingStore.post(new Posting(entryGroup, fromAccountId, transferId, PostingLeg.DEBIT, requestedAmount));
         postingStore.post(new Posting(entryGroup, toAccountId, transferId, PostingLeg.CREDIT, requestedAmount));
         postingIdempotency.tryRegister(new PostingIdempotencyRecord(transferId, request));
-        log.info("transfer posted", kv("transfer.id", transferId), kv("posting.entry_group", entryGroup));
+        log.info(
+                "transfer posted",
+                kv(LogFields.TRANSFER_ID, transferId),
+                kv(LogFields.POSTING_ENTRY_GROUP, entryGroup));
     }
 
     @Override
     @Transactional
     public void releaseReservation(String transferId, UUID reservationId) {
         if (reservationStore.tryRelease(transferId, reservationId)) {
-            log.info("reservation released", kv("transfer.id", transferId), kv("reservation.id", reservationId));
+            log.info(
+                    "reservation released",
+                    kv(LogFields.TRANSFER_ID, transferId),
+                    kv(LogFields.RESERVATION_ID, reservationId));
         }
     }
 
@@ -303,7 +310,7 @@ public class LedgerService
             String transferId, TransferRequest request) {
         Optional<PostingIdempotencyRecord> posted = postingIdempotency.findPostingRecordOfTransfer(transferId);
         if (posted.isPresent() && !posted.get().isSameRequest(request)) {
-            log.warn("post replayed with other parameters", kv("transfer.id", transferId));
+            log.warn("post replayed with other parameters", kv(LogFields.TRANSFER_ID, transferId));
             throw new TransferIdempotencyConflictException(
                     transferId, request.fromAccountId(), request.toAccountId(), request.amount());
         }

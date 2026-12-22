@@ -4,6 +4,8 @@ import dev.treyer.sagapay.ledger.application.port.in.AccountIdsOutOfBoundsExcept
 import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
 import dev.treyer.sagapay.ledger.application.port.in.HandleUnknownException;
 import dev.treyer.sagapay.ledger.application.port.in.PostingPageSizeOutOfBoundsException;
+import io.opentelemetry.semconv.HttpAttributes;
+import io.opentelemetry.semconv.UrlAttributes;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -89,8 +91,8 @@ public class LedgerRestExceptionHandler extends ResponseEntityExceptionHandler {
     public ProblemDetail problemFromUnexpectedException(Exception e, HttpServletRequest request) {
         log.error(
                 "request failed unexpectedly",
-                kv("http.request.method", request.getMethod()),
-                kv("url.path", request.getRequestURI()),
+                kv(HttpAttributes.HTTP_REQUEST_METHOD.getKey(), request.getMethod()),
+                kv(UrlAttributes.URL_PATH.getKey(), request.getRequestURI()),
                 e);
         return ApiProblemDetail.newInstance(
                 HttpStatus.INTERNAL_SERVER_ERROR, AppErrorCode.INTERNAL_ERROR, UNEXPECTED_ERROR_DETAIL);

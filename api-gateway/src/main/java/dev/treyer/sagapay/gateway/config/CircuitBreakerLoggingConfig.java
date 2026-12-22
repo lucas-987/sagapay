@@ -16,6 +16,9 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
 class CircuitBreakerLoggingConfig {
 
     private static final Logger log = LoggerFactory.getLogger(CircuitBreakerLoggingConfig.class);
+    private static final String CIRCUIT_BREAKER_NAME_LOG_FIELD = "circuit_breaker.name";
+    private static final String CIRCUIT_BREAKER_PREVIOUS_STATE_LOG_FIELD = "circuit_breaker.state.from";
+    private static final String CIRCUIT_BREAKER_NEW_STATE_LOG_FIELD = "circuit_breaker.state.to";
 
     @Bean
     RegistryEventConsumer<CircuitBreaker> circuitBreakerTransitionLogger() {
@@ -40,12 +43,12 @@ class CircuitBreakerLoggingConfig {
                 .getEventPublisher()
                 .onStateTransition(event -> log.warn(
                         "circuit breaker state changed",
-                        kv("circuit_breaker.name", event.getCircuitBreakerName()),
+                        kv(CIRCUIT_BREAKER_NAME_LOG_FIELD, event.getCircuitBreakerName()),
                         kv(
-                                "circuit_breaker.state.from",
+                                CIRCUIT_BREAKER_PREVIOUS_STATE_LOG_FIELD,
                                 event.getStateTransition().getFromState()),
                         kv(
-                                "circuit_breaker.state.to",
+                                CIRCUIT_BREAKER_NEW_STATE_LOG_FIELD,
                                 event.getStateTransition().getToState())));
     }
 }

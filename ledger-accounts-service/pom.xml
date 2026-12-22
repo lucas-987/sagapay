@@ -174,6 +174,10 @@
 		</dependency>
 
 		<dependency>
+			<groupId>io.opentelemetry.semconv</groupId>
+			<artifactId>opentelemetry-semconv</artifactId>
+		</dependency>
+		<dependency>
 			<groupId>dev.treyer.sagapay</groupId>
 			<artifactId>common</artifactId>
 		</dependency>

@@ -50,6 +50,8 @@
         <contracts.npm.script>format:check</contracts.npm.script>
         <openapi-generator.version>7.25.0</openapi-generator.version>
         <logstash-logback.version>8.0</logstash-logback.version>
+        <!-- The version the tracing dependencies bring, so that the build holds a single one. -->
+        <opentelemetry-semconv.version>1.41.1</opentelemetry-semconv.version>
         <openapi-request-validator.version>3.0.0</openapi-request-validator.version>
         <!-- The version openapi-request-validator-core brings, so that the build holds a single one. -->
         <json-schema-validator.version>2.0.1</json-schema-validator.version>
@@ -117,6 +119,11 @@
                 <groupId>net.logstash.logback</groupId>
                 <artifactId>logstash-logback-encoder</artifactId>
                 <version>${logstash-logback.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry.semconv</groupId>
+                <artifactId>opentelemetry-semconv</artifactId>
+                <version>${opentelemetry-semconv.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

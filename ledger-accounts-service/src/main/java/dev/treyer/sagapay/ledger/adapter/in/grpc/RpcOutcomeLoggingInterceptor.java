@@ -7,6 +7,7 @@ import io.grpc.ServerCall;
 import io.grpc.ServerCallHandler;
 import io.grpc.ServerInterceptor;
 import io.grpc.Status;
+import io.opentelemetry.semconv.ErrorAttributes;
 import net.logstash.logback.argument.StructuredArgument;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,7 +40,9 @@ class RpcOutcomeLoggingInterceptor implements ServerInterceptor {
     private static final String UNEXPECTED_FAILURE_MESSAGE = "rpc failed unexpectedly";
     private static final String UNAUTHENTICATED_MESSAGE = "rpc refused, no valid service token";
     private static final String PERMISSION_DENIED_MESSAGE = "rpc refused, token lacks the required access";
-    private static final String ERROR_TYPE_FIELD = "error.type";
+    private static final String GRPC_STATUS_CODE_LOG_FIELD = "rpc.grpc.status_code";
+    private static final String RPC_SERVICE_LOG_FIELD = "rpc.service";
+    private static final String RPC_METHOD_LOG_FIELD = "rpc.method";
 
     @Override
     public <ReqT, RespT> ServerCall.Listener<ReqT> interceptCall(
@@ -76,20 +79,21 @@ class RpcOutcomeLoggingInterceptor implements ServerInterceptor {
 
     private static void logRefusal(String message, MethodDescriptor<?, ?> method, Status status) {
         List<StructuredArgument> fields = getRpcFields(method);
-        fields.add(kv("rpc.grpc.status_code", status.getCode().value()));
+        fields.add(kv(GRPC_STATUS_CODE_LOG_FIELD, status.getCode().value()));
         if (status.getCause() instanceof OAuth2AuthenticationException tokenFailure) {
-            fields.add(kv(ERROR_TYPE_FIELD, tokenFailure.getError().getErrorCode()));
+            fields.add(kv(
+                    ErrorAttributes.ERROR_TYPE.getKey(), tokenFailure.getError().getErrorCode()));
         } else if (status.getCause() instanceof BadCredentialsException) {
             // A missing or empty token is refused before anything reads it as a bearer token.
-            fields.add(kv(ERROR_TYPE_FIELD, BearerTokenErrorCodes.INVALID_TOKEN));
+            fields.add(kv(ErrorAttributes.ERROR_TYPE.getKey(), BearerTokenErrorCodes.INVALID_TOKEN));
         }
         log.warn(message, fields.toArray());
     }
 
     private static List<StructuredArgument> getRpcFields(MethodDescriptor<?, ?> method) {
         List<StructuredArgument> fields = new ArrayList<>();
-        fields.add(kv("rpc.service", MethodDescriptor.extractFullServiceName(method.getFullMethodName())));
-        fields.add(kv("rpc.method", method.getBareMethodName()));
+        fields.add(kv(RPC_SERVICE_LOG_FIELD, MethodDescriptor.extractFullServiceName(method.getFullMethodName())));
+        fields.add(kv(RPC_METHOD_LOG_FIELD, method.getBareMethodName()));
         return fields;
     }
 }

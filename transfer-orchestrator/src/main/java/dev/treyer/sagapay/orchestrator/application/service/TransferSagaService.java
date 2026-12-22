@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.common.domain.Money;
+import dev.treyer.sagapay.orchestrator.application.LogFields;
 import dev.treyer.sagapay.orchestrator.application.port.in.AdvanceTransferUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.ComputeUnsettledTransferCountByStatusQuery;
@@ -160,16 +161,16 @@ public class TransferSagaService
         if (!initiated && !transfer.isSameRequest(recipientId, amount, note)) {
             log.info(
                     "idempotency key reused for a different transfer",
-                    kv("transfer.id", transfer.getId()),
-                    kv("sender.id", senderId),
-                    kv("idempotency.key", idempotencyKey));
+                    kv(LogFields.TRANSFER_ID, transfer.getId()),
+                    kv(LogFields.SENDER_ID, senderId),
+                    kv(LogFields.IDEMPOTENCY_KEY, idempotencyKey));
             throw new TransferIdempotencyKeyReusedException(idempotencyKey);
         }
 
         if (initiated) {
             outgoingTransferEventPublishing.enqueue(
                     new OutgoingTransferEvent.TransferInitiated(transfer, clock.instant()));
-            log.info("transfer initiated", kv("transfer.id", transfer.getId()));
+            log.info("transfer initiated", kv(LogFields.TRANSFER_ID, transfer.getId()));
         }
         return new Result(transfer, initiated);
     }
@@ -179,7 +180,10 @@ public class TransferSagaService
         try {
             reserveFunds(transferId);
         } catch (LedgerUnavailableException e) {
-            log.warn("ledger unavailable, transfer left for the resumption job", kv("transfer.id", transferId), e);
+            log.warn(
+                    "ledger unavailable, transfer left for the resumption job",
+                    kv(LogFields.TRANSFER_ID, transferId),
+                    e);
         }
     }
 
@@ -203,8 +207,8 @@ public class TransferSagaService
                 transferMetrics.markTransferFailed();
                 log.warn(
                         "transfer failed, reservation refused by the ledger",
-                        kv("transfer.id", transferId),
-                        kv("ledger.status", e.getRejection().ledgerStatus()),
+                        kv(LogFields.TRANSFER_ID, transferId),
+                        kv(LogFields.LEDGER_REFUSAL_STATUS, e.getRejection().ledgerStatus()),
                         e);
             }
             return;
@@ -213,13 +217,13 @@ public class TransferSagaService
         switch (result) {
             case TransferReservationResult.Ok ok -> {
                 if (transitionWriter.tryApplyFundsReserved(transferId, transfer, ok.reservationId(), ok.expiresAt())) {
-                    log.info("funds reserved, transfer in screening", kv("transfer.id", transferId));
+                    log.info("funds reserved, transfer in screening", kv(LogFields.TRANSFER_ID, transferId));
                 }
             }
             case TransferReservationResult.InsufficientFunds ignored -> {
                 if (transitionWriter.tryApplyInsufficientFunds(transferId, transfer)) {
                     transferMetrics.markTransferFailed();
-                    log.info("transfer failed, insufficient funds", kv("transfer.id", transferId));
+                    log.info("transfer failed, insufficient funds", kv(LogFields.TRANSFER_ID, transferId));
                 }
             }
         }
@@ -232,17 +236,17 @@ public class TransferSagaService
             return;
         }
         if (!transitionWriter.tryApplyScreeningCleared(result)) {
-            log.info("cleared fraud result skipped", kv("transfer.id", result.transferId()));
+            log.info("cleared fraud result skipped", kv(LogFields.TRANSFER_ID, result.transferId()));
             return;
         }
-        log.info("transfer cleared by fraud screening", kv("transfer.id", result.transferId()));
+        log.info("transfer cleared by fraud screening", kv(LogFields.TRANSFER_ID, result.transferId()));
         try {
             postTransfer(result.transferId());
         } catch (LedgerUnavailableException e) {
             // CLEARED is durable: the resumption job posts it once the ledger is back.
             log.warn(
                     "ledger unavailable, transfer stays cleared for the resumption job",
-                    kv("transfer.id", result.transferId()),
+                    kv(LogFields.TRANSFER_ID, result.transferId()),
                     e);
         }
     }
@@ -250,19 +254,19 @@ public class TransferSagaService
     private void applyFlaggedScreening(ScreeningResult result) {
         UUID transferId = result.transferId();
         switch (transitionWriter.applyScreeningFlaggedOrSkip(result)) {
-            case BLOCKED -> log.info("transfer blocked on fraud flag", kv("transfer.id", transferId));
+            case BLOCKED -> log.info("transfer blocked on fraud flag", kv(LogFields.TRANSFER_ID, transferId));
             case BLOCKED_SHORTENED -> {
-                log.warn("confirmation window shortened to fit the reservation", kv("transfer.id", transferId));
+                log.warn("confirmation window shortened to fit the reservation", kv(LogFields.TRANSFER_ID, transferId));
                 transferMetrics.markConfirmationWindowShortened();
             }
             case EXPIRED -> {
                 transferMetrics.markTransferFailed();
                 log.warn(
                         "flagged transfer failed, its reservation leaves no time to confirm",
-                        kv("transfer.id", transferId));
+                        kv(LogFields.TRANSFER_ID, transferId));
                 releaseReservationOrLeavePending(transferId);
             }
-            case SKIPPED -> log.info("flagged fraud result skipped", kv("transfer.id", transferId));
+            case SKIPPED -> log.info("flagged fraud result skipped", kv(LogFields.TRANSFER_ID, transferId));
         }
     }
 
@@ -270,7 +274,10 @@ public class TransferSagaService
         try {
             releaseReservation(requireTransfer(transferId));
         } catch (LedgerUnavailableException e) {
-            log.warn("ledger unavailable, release left for the resumption job", kv("transfer.id", transferId), e);
+            log.warn(
+                    "ledger unavailable, release left for the resumption job",
+                    kv(LogFields.TRANSFER_ID, transferId),
+                    e);
         }
     }
 
@@ -281,7 +288,7 @@ public class TransferSagaService
         } catch (LedgerUnavailableException e) {
             log.warn(
                     "ledger unavailable, cleared transfer left for the resumption job",
-                    kv("transfer.id", transferId),
+                    kv(LogFields.TRANSFER_ID, transferId),
                     e);
         }
     }
@@ -306,8 +313,8 @@ public class TransferSagaService
                 transferMetrics.markTransferFailed();
                 log.warn(
                         "transfer failed, post refused by the ledger",
-                        kv("transfer.id", transferId),
-                        kv("ledger.status", e.getRejection().ledgerStatus()),
+                        kv(LogFields.TRANSFER_ID, transferId),
+                        kv(LogFields.LEDGER_REFUSAL_STATUS, e.getRejection().ledgerStatus()),
                         e);
                 releaseReservation(transfer);
             }
@@ -316,7 +323,7 @@ public class TransferSagaService
 
         if (transitionWriter.tryApplyPosted(transferId, transfer)) {
             transferMetrics.markTransferPosted();
-            log.info("transfer posted", kv("transfer.id", transferId));
+            log.info("transfer posted", kv(LogFields.TRANSFER_ID, transferId));
         }
     }
 
@@ -344,7 +351,10 @@ public class TransferSagaService
             }
         } catch (LedgerUnavailableException e) {
             // The remaining transfers need the same ledger: retry them at the next run.
-            log.warn("ledger unavailable, resumption run stopped early", kv("transfer.resumed.count", resumed), e);
+            log.warn(
+                    "ledger unavailable, resumption run stopped early",
+                    kv(LogFields.RESUMED_TRANSFER_COUNT, resumed),
+                    e);
         }
         return resumed;
     }
@@ -362,7 +372,7 @@ public class TransferSagaService
                 } catch (LedgerUnavailableException e) {
                     throw e;
                 } catch (RuntimeException e) {
-                    log.error("stuck transfer could not be resumed", kv("transfer.id", transfer.getId()), e);
+                    log.error("stuck transfer could not be resumed", kv(LogFields.TRANSFER_ID, transfer.getId()), e);
                     throw e;
                 }
             });
@@ -396,7 +406,10 @@ public class TransferSagaService
         } catch (LedgerUnavailableException e) {
             // The pending release is left to the resumption job; the remaining transfers
             // need the same ledger and stay overdue for the next run.
-            log.warn("ledger unavailable, expiry run stopped early", kv("transfer.failed.count", failedCount.get()), e);
+            log.warn(
+                    "ledger unavailable, expiry run stopped early",
+                    kv(LogFields.FAILED_TRANSFER_COUNT, failedCount.get()),
+                    e);
         }
         return failedCount.get();
     }
@@ -418,13 +431,13 @@ public class TransferSagaService
                     transferMetrics.markTransferFailed();
                     log.info(
                             "overdue transfer failed",
-                            kv("transfer.id", transfer.getId()),
-                            kv("transfer.failure_reason", deadline.failureReason()));
+                            kv(LogFields.TRANSFER_ID, transfer.getId()),
+                            kv(LogFields.TRANSFER_FAILURE_REASON, deadline.failureReason()));
                     releaseReservation(transfer);
                 } catch (LedgerUnavailableException e) {
                     throw e;
                 } catch (RuntimeException e) {
-                    log.error("overdue transfer could not be ended", kv("transfer.id", transfer.getId()), e);
+                    log.error("overdue transfer could not be ended", kv(LogFields.TRANSFER_ID, transfer.getId()), e);
                     throw e;
                 }
             });
@@ -446,13 +459,13 @@ public class TransferSagaService
             // Not retried: the money stays held until the reservation expires.
             log.error(
                     "reservation release refused by the ledger",
-                    kv("transfer.id", transferId),
-                    kv("ledger.status", e.getRejection().ledgerStatus()),
+                    kv(LogFields.TRANSFER_ID, transferId),
+                    kv(LogFields.LEDGER_REFUSAL_STATUS, e.getRejection().ledgerStatus()),
                     e);
             return;
         }
         transitionWriter.markReservationReleased(transferId);
-        log.info("reservation released", kv("transfer.id", transferId));
+        log.info("reservation released", kv(LogFields.TRANSFER_ID, transferId));
     }
 
     @Override
@@ -516,13 +529,13 @@ public class TransferSagaService
             throw new TransferNotBlockedException(transferId);
         }
         if (!MessageDigest.isEqual(code.getBytes(StandardCharsets.UTF_8), verificationCode)) {
-            log.warn("verification code rejected", kv("transfer.id", transferId));
+            log.warn("verification code rejected", kv(LogFields.TRANSFER_ID, transferId));
             throw new ConfirmationCodeInvalidException(transferId);
         }
         if (!transitionWriter.tryApplyConfirmed(transferId, clock.instant())) {
             throw getRefusalOfLostConfirmation(transferId);
         }
-        log.info("transfer confirmed by sender", kv("transfer.id", transferId));
+        log.info("transfer confirmed by sender", kv(LogFields.TRANSFER_ID, transferId));
         return requireTransfer(transferId);
     }
 

@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.ledger.adapter.in.seed;
 
+import dev.treyer.sagapay.ledger.application.LogFields;
 import dev.treyer.sagapay.ledger.application.port.in.AccountHandleTakenException;
 import dev.treyer.sagapay.ledger.application.port.in.AccountRegistration;
 import dev.treyer.sagapay.ledger.application.port.in.RegisterAccountUseCase;
@@ -30,6 +31,7 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
 class LocalAccountSeeder implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(LocalAccountSeeder.class);
+    private static final String SEED_MANIFEST_PATH_LOG_FIELD = "seed.manifest.path";
 
     private final RegisterAccountUseCase registerAccountUseCase;
     private final Path manifestPath;
@@ -44,8 +46,8 @@ class LocalAccountSeeder implements CommandLineRunner {
         List<SeedIdentity> identities = SeedManifestReader.read(manifestPath);
         log.info(
                 "seeding accounts",
-                kv("seed.manifest.path", manifestPath.toString()),
-                kv("seed.accounts.count", identities.size()));
+                kv(SEED_MANIFEST_PATH_LOG_FIELD, manifestPath.toString()),
+                kv(LogFields.SEEDED_ACCOUNT_COUNT, identities.size()));
         for (SeedIdentity identity : identities) {
             Account account = new Account(
                     UUID.fromString(identity.id()),
@@ -55,13 +57,13 @@ class LocalAccountSeeder implements CommandLineRunner {
                     new BigDecimal(identity.openingBalance()));
             // The local database survives restarts, so an account seeded before is left as it is.
             if (register(account) == AccountRegistration.ALREADY_REGISTERED) {
-                log.info("seed account already present, skipped", kv("account.handle", identity.handle()));
+                log.info("seed account already present, skipped", kv(LogFields.ACCOUNT_HANDLE, identity.handle()));
                 continue;
             }
             log.info(
                     "seed account created",
-                    kv("account.id", account.getId()),
-                    kv("account.handle", account.getHandle()));
+                    kv(LogFields.ACCOUNT_ID, account.getId()),
+                    kv(LogFields.ACCOUNT_HANDLE, account.getHandle()));
         }
     }
 

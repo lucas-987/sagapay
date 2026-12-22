@@ -35,6 +35,8 @@ class TransferEventOutboxRelayJob {
     private static final Logger log = LoggerFactory.getLogger(TransferEventOutboxRelayJob.class);
 
     private static final String PUBLISH_SPAN = "outbox-publish";
+    private static final String OUTBOX_ROW_ID_LOG_FIELD = "outbox.id";
+    private static final String EVENT_TYPE_LOG_FIELD = "event.type";
 
     private final TransferEventOutboxTable outbox;
     private final KafkaTemplate<String, String> kafkaTemplate;
@@ -77,12 +79,16 @@ class TransferEventOutboxRelayJob {
                 if (permanent.isEmpty()) {
                     log.warn(
                             "outbox publish failed, retrying on the next run",
-                            kv("outbox.id", row.id()),
-                            kv("event.type", row.eventType()),
+                            kv(OUTBOX_ROW_ID_LOG_FIELD, row.id()),
+                            kv(EVENT_TYPE_LOG_FIELD, row.eventType()),
                             e);
                     return;
                 }
-                log.error("outbox key quarantined", kv("outbox.id", row.id()), kv("event.type", row.eventType()), e);
+                log.error(
+                        "outbox key quarantined",
+                        kv(OUTBOX_ROW_ID_LOG_FIELD, row.id()),
+                        kv(EVENT_TYPE_LOG_FIELD, row.eventType()),
+                        e);
                 outbox.quarantine(key, row.id(), permanent.get().toString());
                 quarantined.add(key);
                 continue;

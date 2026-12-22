@@ -1,13 +1,8 @@
-import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020.js';
+// The ledger reads the same schema when it seeds, so a manifest both accept is one contract. It is
+// imported rather than read from disk because the k6 workload checks its manifest with this module.
+import SCHEMA from '../../../ledger-accounts-service/src/main/resources/seed/manifest.schema.json' with { type: 'json' };
 
-// The ledger reads the same schema when it seeds, so a manifest both accept is one contract.
-const SCHEMA = JSON.parse(
-  readFileSync(
-    new URL('../../../ledger-accounts-service/src/main/resources/seed/manifest.schema.json', import.meta.url),
-    'utf8',
-  ),
-);
 const IDENTITY_SCHEMA = SCHEMA.$defs.identity;
 const validate = new Ajv2020().compile(SCHEMA);
 

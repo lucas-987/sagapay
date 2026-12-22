@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createComposeProject, runCommand } from './compose.mjs';
 import { takeSnapshot } from '../accounting/snapshot.mjs';
+import { WORKLOAD_BUNDLE, bundleWorkload } from './bundle.mjs';
 import { prepareRunFiles } from './files.mjs';
 
 const INFRA_DIRECTORY = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -16,17 +17,16 @@ const K6_RUN_DIRECTORY = '/run-data';
 const PASSWORD_BYTES = 18;
 const FRAUD_SERVICE = 'fraud-detection-service';
 
-export const buildK6Command = ({ runDirectory, infraDirectory, image, user }) => ({
+export const buildK6Command = ({ runDirectory, image, user }) => ({
   command: 'docker',
   args: [
     'run', '--rm',
     '--network', 'host',
     '--user', user,
     '-v', `${runDirectory}:${K6_RUN_DIRECTORY}`,
-    '-v', `${infraDirectory}:/infra:ro`,
     '-e', `RUN_DIRECTORY=${K6_RUN_DIRECTORY}`,
     image,
-    'run', '/infra/load/workload.mjs',
+    'run', `${K6_RUN_DIRECTORY}/${WORKLOAD_BUNDLE}`,
   ],
 });
 
@@ -101,6 +101,7 @@ export const prepareLoadStack = async ({ profileName, seed, runDirectory, observ
     createPassword,
     observability,
   });
+  bundleWorkload(resolve(runDirectory));
   const compose = createComposeProject({
     project: run.project,
     infraDirectory: INFRA_DIRECTORY,
@@ -121,7 +122,6 @@ export const reportActiveSettings = ({ settings, compose }) => {
 export const getWorkloadCommand = (runDirectory) =>
   buildK6Command({
     runDirectory,
-    infraDirectory: INFRA_DIRECTORY,
     image: K6_IMAGE,
     user: `${process.getuid()}:${process.getgid()}`,
   });

@@ -49,7 +49,7 @@
         <!-- The package.json script verify runs on the contracts: `format` rewrites them instead. -->
         <contracts.npm.script>format:check</contracts.npm.script>
         <openapi-generator.version>7.28.0</openapi-generator.version>
-        <logstash-logback.version>8.0</logstash-logback.version>
+        <logstash-logback.version>9.0</logstash-logback.version>
         <!-- The version the tracing dependencies bring, so that the build holds a single one. -->
         <opentelemetry-semconv.version>1.41.1</opentelemetry-semconv.version>
         <openapi-request-validator.version>3.0.0</openapi-request-validator.version>

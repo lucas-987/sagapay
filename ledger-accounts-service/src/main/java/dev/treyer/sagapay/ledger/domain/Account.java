@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.ledger.domain;
 
+import dev.treyer.sagapay.common.domain.Money;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -36,7 +37,12 @@ public class Account {
     protected Account() {}
 
     public Account(String handle, String displayName, String currency, BigDecimal balance) {
-        this.id = UUID.randomUUID();
+        this(UUID.randomUUID(), handle, displayName, currency, balance);
+    }
+
+    /** For an account whose id is fixed from outside, such as a seeded one matched to an identity. */
+    public Account(UUID id, String handle, String displayName, String currency, BigDecimal balance) {
+        this.id = Objects.requireNonNull(id, "id");
         this.handle = Objects.requireNonNull(handle, "handle");
         this.displayName = Objects.requireNonNull(displayName, "displayName");
         this.currency = Objects.requireNonNull(currency, "currency");
@@ -66,6 +72,19 @@ public class Account {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    /** What is left to spend once the amount held by active reservations is set aside. */
+    public BigDecimal computeAvailableBalance(BigDecimal held) {
+        return balance.subtract(held);
+    }
+
+    /** Refuses an amount that is not in the currency of this account: v0.1 converts nothing. */
+    public void requireSameCurrency(Money amount) {
+        if (!amount.hasCurrencyCode(currency)) {
+            throw new CurrencyMismatchException("currency mismatch: account " + id + " is " + currency + ", amount is "
+                    + amount.currency().getCurrencyCode());
+        }
     }
 
     // No setBalance(): the balance only changes through the conditional update that

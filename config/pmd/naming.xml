@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset name="naming"
+         xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+    <description>
+        The lexical naming rules of main code: what a prefix promises, and the words that say
+        nothing. The rules that depend on the architecture are ArchUnit's, in build-rules.
+    </description>
+
+    <exclude-pattern>.*/src/test/.*</exclude-pattern>
+    <!-- The method names of a Spring Data repository can be the query itself. -->
+    <exclude-pattern>.*/[A-Za-z]+JpaRepository\.java</exclude-pattern>
+
+    <rule ref="category/java/codestyle.xml/LinguisticNaming"/>
+
+    <rule name="VagueMethodName"
+          language="java"
+          message="The method starts with a verb that does not say what it does to what"
+          class="net.sourceforge.pmd.lang.rule.xpath.XPathRule">
+        <description>A verb that fits every method says nothing. A framework's name is kept.</description>
+        <priority>3</priority>
+        <properties>
+            <property name="xpath">
+                <value><![CDATA[
+//MethodDeclaration
+    [matches(@Name, '^(handle|process|prepare|manage|check|do|perform)($|[A-Z0-9_])')]
+    [not(ModifierList/Annotation[@SimpleName = 'Override'])]
+                ]]></value>
+            </property>
+        </properties>
+    </rule>
+
+    <rule name="VagueTypeName"
+          language="java"
+          message="The type name holds a noun that does not say what the type is"
+          class="net.sourceforge.pmd.lang.rule.xpath.XPathRule">
+        <description>
+            An event payload keeps the Data of the CloudEvents attribute it fills. It is recognised
+            by the ending of the participle before it, since the participles of the vocabulary are
+            not repeated here: review catches another type ending the same way.
+        </description>
+        <priority>3</priority>
+        <properties>
+            <property name="xpath">
+                <value><![CDATA[
+(//ClassDeclaration | //InterfaceDeclaration | //EnumDeclaration | //RecordDeclaration
+        | //AnnotationTypeDeclaration)
+    [matches(@SimpleName, '(Manager|Helper|Helpers|Util|Utils|Utility|Info|Data|Stuff|Thing|Misc|Common|Tmp|Item|Object)($|[A-Z0-9_])')]
+    [not(matches(@SimpleName, 'edData$'))]
+                ]]></value>
+            </property>
+        </properties>
+    </rule>
+</ruleset>

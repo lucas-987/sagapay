@@ -1,0 +1,2 @@
+terms: [Transfer, Confirmation, Sender, Recipient, Screening, Activity]
+commandVerbs: [initiate, confirm, expire, resume, apply, advance, relay, open, mark, enqueue, send, close, post]

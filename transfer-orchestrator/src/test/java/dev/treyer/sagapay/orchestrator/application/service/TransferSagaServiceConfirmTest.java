@@ -1,0 +1,242 @@
+package dev.treyer.sagapay.orchestrator.application.service;
+
+import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
+import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferBacklogPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferInitiationPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferLookupPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferMetricsPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferSagaStepStorePort;
+import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
+import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
+import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
+import dev.treyer.sagapay.orchestrator.domain.TransferNotBlockedException;
+import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
+import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** The paths of the confirmation that need a transfer moving under the caller's feet, or no database. */
+class TransferSagaServiceConfirmTest {
+
+    private static final String CODE = "right-code";
+    private static final TransferSagaSettings SETTINGS = new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100);
+
+    private final TransferLookupPort transferLookup = mock(TransferLookupPort.class);
+    private final TransferSagaStepStorePort transferSagaStepStore = mock(TransferSagaStepStorePort.class);
+    private final LedgerFundsPort ledgerFunds = mock(LedgerFundsPort.class);
+    private final TransferSagaTransitionWriter writer = mock(TransferSagaTransitionWriter.class);
+    private final TransferSagaService service = new TransferSagaService(
+            mock(TransferInitiationPort.class),
+            transferLookup,
+            mock(TransferBacklogPort.class),
+            transferSagaStepStore,
+            mock(OutgoingTransferEventPublishingPort.class),
+            ledgerFunds,
+            writer,
+            mock(TransferMetricsPort.class),
+            new RecordingTransferTracing(),
+            Clock.systemUTC(),
+            SETTINGS,
+            CODE);
+
+    private static final UUID TRANSFER_ID = UUID.fromString("0a1b2c3d-0000-4000-8000-000000000001");
+    private static final UUID SENDER_ID = UUID.fromString("0a1b2c3d-0000-4000-8000-000000000002");
+
+    /** The status has no setter (transitions are conditional updates), so a test sets the state it needs. */
+    private static Transfer transferIn(TransferStatus status, TransferFailureReason failureReason) {
+        Transfer transfer = new Transfer(
+                TRANSFER_ID,
+                UUID.randomUUID(),
+                SENDER_ID,
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                new BigDecimal("25.0000"),
+                "EUR",
+                null,
+                Instant.now());
+        ReflectionTestUtils.setField(transfer, "status", status);
+        ReflectionTestUtils.setField(transfer, "failureReason", failureReason);
+        return transfer;
+    }
+
+    private static Transfer blockedTransfer() {
+        return transferIn(TransferStatus.BLOCKED, null);
+    }
+
+    private void blockedTransferOpenFor(long seconds) {
+        when(transferSagaStepStore.listStepsOfTransfer(TRANSFER_ID))
+                .thenReturn(List.of(new TransferSagaStep.Confirm.Opened(
+                        TRANSFER_ID,
+                        Instant.now(),
+                        Instant.now().plusSeconds(seconds),
+                        new BigDecimal("0.9000"),
+                        List.of("VELOCITY"))));
+    }
+
+    @Test
+    void aConfirmationLostToTheExpiryJobIsRefusedAsExpired() {
+        when(transferLookup.find(TRANSFER_ID))
+                .thenReturn(Optional.of(blockedTransfer()))
+                .thenReturn(Optional.of(transferIn(TransferStatus.FAILED, TransferFailureReason.VERIFICATION_EXPIRED)));
+        blockedTransferOpenFor(60);
+        when(writer.tryApplyConfirmed(eq(TRANSFER_ID), any(Instant.class))).thenReturn(false);
+
+        assertThatThrownBy(() -> service.confirmTransfer(TRANSFER_ID, SENDER_ID, CODE))
+                .isInstanceOf(ConfirmationExpiredException.class)
+                .hasMessage("the confirmation window of transfer " + TRANSFER_ID + " has closed");
+        verify(ledgerFunds, never()).postTransfer(any(), any(), any(), any());
+    }
+
+    @Test
+    void aConfirmationLostToAnotherConfirmationIsRefusedAsNotBlocked() {
+        when(transferLookup.find(TRANSFER_ID))
+                .thenReturn(Optional.of(blockedTransfer()))
+                .thenReturn(Optional.of(transferIn(TransferStatus.CLEARED, null)));
+        blockedTransferOpenFor(60);
+        when(writer.tryApplyConfirmed(eq(TRANSFER_ID), any(Instant.class))).thenReturn(false);
+
+        assertThatThrownBy(() -> service.confirmTransfer(TRANSFER_ID, SENDER_ID, CODE))
+                .isInstanceOf(TransferNotBlockedException.class)
+                .hasMessage("transfer " + TRANSFER_ID + " is not BLOCKED");
+    }
+
+    @Test
+    void aConfirmationLostToAnotherFailureIsRefusedAsNotBlocked() {
+        when(transferLookup.find(TRANSFER_ID))
+                .thenReturn(Optional.of(blockedTransfer()))
+                .thenReturn(Optional.of(transferIn(TransferStatus.FAILED, TransferFailureReason.POST_REJECTED)));
+        blockedTransferOpenFor(60);
+        when(writer.tryApplyConfirmed(eq(TRANSFER_ID), any(Instant.class))).thenReturn(false);
+
+        assertThatThrownBy(() -> service.confirmTransfer(TRANSFER_ID, SENDER_ID, CODE))
+                .isInstanceOf(TransferNotBlockedException.class)
+                .hasMessage("transfer " + TRANSFER_ID + " is not BLOCKED");
+    }
+
+    @Test
+    void aConfirmationRefusedWhileTheTransferIsStillBlockedIsRefusedAsExpired() {
+        when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
+        blockedTransferOpenFor(60);
+        when(writer.tryApplyConfirmed(eq(TRANSFER_ID), any(Instant.class))).thenReturn(false);
+
+        assertThatThrownBy(() -> service.confirmTransfer(TRANSFER_ID, SENDER_ID, CODE))
+                .isInstanceOf(ConfirmationExpiredException.class)
+                .hasMessage("the confirmation window of transfer " + TRANSFER_ID + " has closed");
+    }
+
+    @Test
+    void aWrongCodeNeverReachesTheTransition() {
+        when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
+        blockedTransferOpenFor(60);
+
+        assertThatThrownBy(() -> service.confirmTransfer(TRANSFER_ID, SENDER_ID, "wrong"))
+                .isInstanceOf(ConfirmationCodeInvalidException.class)
+                .hasMessage("wrong verification code for transfer " + TRANSFER_ID);
+        verify(writer, never()).tryApplyConfirmed(any(), any());
+    }
+
+    @Test
+    void aBlockedTransferWithoutAnOpenWindowStepIsAnInconsistency() {
+        when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
+        when(transferSagaStepStore.listStepsOfTransfer(TRANSFER_ID)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.confirmTransfer(TRANSFER_ID, SENDER_ID, CODE))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("blocked transfer " + TRANSFER_ID + " has no open confirmation window");
+    }
+
+    @Test
+    void theSenderReadingABlockedTransferWithoutAnOpenWindowStepMeetsTheInconsistency() {
+        when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
+        when(transferSagaStepStore.listStepsOfTransfer(TRANSFER_ID)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.getTransfer(TRANSFER_ID, SENDER_ID))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("blocked transfer " + TRANSFER_ID + " has no open confirmation window");
+    }
+
+    @Test
+    void theRecipientOfABlockedTransferWithoutAnOpenWindowStepReadsNoDeadlineAndNoError() {
+        Transfer blocked = blockedTransfer();
+        when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blocked));
+        when(transferSagaStepStore.listStepsOfTransfer(TRANSFER_ID)).thenReturn(List.of());
+
+        assertThat(service.getTransfer(TRANSFER_ID, blocked.getRecipientId()).confirmationDeadline())
+                .isNull();
+    }
+
+    @Test
+    void theWindowIsTheConfirmStepWhateverOtherStepsSurroundIt() {
+        Transfer blocked = blockedTransfer();
+        when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blocked));
+        Instant now = Instant.now();
+        when(transferSagaStepStore.listStepsOfTransfer(TRANSFER_ID))
+                .thenReturn(List.of(
+                        new TransferSagaStep.Reserve.Reserved(TRANSFER_ID, Instant.now()),
+                        new TransferSagaStep.Screen.Opened(TRANSFER_ID, Instant.now(), now.minusSeconds(600)),
+                        new TransferSagaStep.Confirm.Opened(
+                                TRANSFER_ID, Instant.now(), now.plusSeconds(60), new BigDecimal("0.9000"), List.of()),
+                        new TransferSagaStep.Confirm.Confirmed(TRANSFER_ID, Instant.now()),
+                        new TransferSagaStep.Release.Pending(TRANSFER_ID, Instant.now())));
+        when(writer.tryApplyConfirmed(eq(TRANSFER_ID), any(Instant.class))).thenReturn(true);
+
+        Transfer confirmed = service.confirmTransfer(TRANSFER_ID, SENDER_ID, CODE);
+
+        assertThat(confirmed).isSameAs(blocked);
+        verify(writer).tryApplyConfirmed(eq(TRANSFER_ID), any(Instant.class));
+    }
+
+    @Test
+    @Tag("M3-S47")
+    void anotherUserIsToldTheTransferDoesNotExist() {
+        when(transferLookup.find(TRANSFER_ID)).thenReturn(Optional.of(blockedTransfer()));
+
+        assertThatThrownBy(() -> service.confirmTransfer(TRANSFER_ID, UUID.randomUUID(), CODE))
+                .isInstanceOf(TransferNotFoundException.class);
+
+        verify(writer, never()).tryApplyConfirmed(any(), any());
+    }
+
+    @ParameterizedTest(name = "\"{0}\" is refused")
+    @ValueSource(strings = {"", " ", "\t"})
+    void aBlankVerificationCodeRefusesTheServiceStart(String blank) {
+        assertThatThrownBy(() -> new TransferSagaService(
+                        mock(TransferInitiationPort.class),
+                        transferLookup,
+                        mock(TransferBacklogPort.class),
+                        transferSagaStepStore,
+                        mock(OutgoingTransferEventPublishingPort.class),
+                        ledgerFunds,
+                        writer,
+                        mock(TransferMetricsPort.class),
+                        new RecordingTransferTracing(),
+                        Clock.systemUTC(),
+                        SETTINGS,
+                        blank))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("sagapay.fraud.verification-code must not be blank");
+    }
+}

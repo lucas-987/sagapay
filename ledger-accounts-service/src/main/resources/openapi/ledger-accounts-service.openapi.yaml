@@ -1,0 +1,265 @@
+openapi: 3.1.0
+info:
+  title: SagaPay Ledger / Accounts API (read-only REST surface)
+  version: 1.0.0
+  description: >-
+    Wallet reads (balance, available, postings). Money mutations go EXCLUSIVELY through gRPC
+    (ledger.proto), never REST. Every error is a problem document (RFC 9457) whose code is narrowed,
+    per operation and status, to the codes that status carries there.
+servers:
+  - url: https://api.sagapay.treyer.dev
+security:
+  - oidc: []
+
+paths:
+  /v1/wallet:
+    get:
+      operationId: getWallet
+      summary: My balance
+      description: >-
+        The wallet of the caller: the account is the subject of the bearer token, and a request
+        cannot name another one.
+      responses:
+        '200':
+          description: balance
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accountId: { type: string }
+                  currency: { type: string }
+                  balance: { $ref: '#/components/schemas/Money' }
+                  available: { $ref: '#/components/schemas/Money' }
+                  held: { $ref: '#/components/schemas/Money' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404':
+          description: the caller has no account (code ACCOUNT_NOT_FOUND)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [ACCOUNT_NOT_FOUND] }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/InternalError' }
+
+  /v1/wallet/postings:
+    get:
+      operationId: listPostings
+      summary: My ledger postings (append-only, cursor pagination)
+      description: >-
+        The postings of the caller's own account, taken from the subject of the bearer token, as on
+        GET /v1/wallet.
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - {
+            name: limit,
+            in: query,
+            schema: { type: integer, default: 100, minimum: 1, maximum: 500 },
+          }
+      responses:
+        '200':
+          description: page of postings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Posting' }
+                  nextCursor: { type: [string, 'null'] }
+        '400':
+          description: >-
+            a cursor this API did not issue (code INVALID_CURSOR), or a from or limit that is not a
+            date-time or an integer in its bounds (code MALFORMED_REQUEST)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [INVALID_CURSOR, MALFORMED_REQUEST] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404':
+          description: the caller has no account (code ACCOUNT_NOT_FOUND)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [ACCOUNT_NOT_FOUND] }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/InternalError' }
+
+  /v1/accounts:lookup:
+    get:
+      operationId: lookupAccount
+      summary: Resolve a handle to an account (recipient preview before a transfer)
+      description: >-
+        Recipient lookup served by ledger-accounts-service, because accounts already carry a handle
+        and a display name. Exact handle match only; never returns balance or currency.
+      parameters:
+        - name: handle
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: account resolved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accountId: { type: string }
+                  displayName: { type: string }
+        '400':
+          description: no handle given (code MALFORMED_REQUEST)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [MALFORMED_REQUEST] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404':
+          description: no account has this handle (code RECIPIENT_NOT_FOUND)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [RECIPIENT_NOT_FOUND] }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/InternalError' }
+
+  /v1/accounts:lookupNames:
+    get:
+      operationId: lookupAccountNames
+      summary: Display names of accounts, by id (counterparty names of a list)
+      description: >-
+        Answers the display name of each known account among at most 50 ids, in one request, for any
+        signed-in user: the token's subject is not used. One item per known id, each id once even
+        when repeated, in no guaranteed order; an unknown id is left out. Nothing else about an
+        account is returned. At least one id and at most 50 are required, each a UUID, otherwise 400
+        with code INVALID_ACCOUNT_IDS.
+      parameters:
+        - name: ids
+          in: query
+          description: Account ids, the parameter repeated once per id (at most 50).
+          schema:
+            type: array
+            items: { type: string }
+            minItems: 1
+            maxItems: 50
+          style: form
+          explode: true
+      responses:
+        '200':
+          description: names of the known accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AccountName' }
+        '400':
+          description: >-
+            no id, more than 50 ids, or an id that is not a UUID (code INVALID_ACCOUNT_IDS)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [INVALID_ACCOUNT_IDS] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/InternalError' }
+
+components:
+  securitySchemes:
+    oidc:
+      type: openIdConnect
+      openIdConnectUrl: https://keycloak.sagapay.treyer.dev/realms/sagapay/.well-known/openid-configuration
+  responses:
+    Unauthenticated:
+      description: >-
+        no token, or a token the realm does not accept; no body, the cause is in the
+        WWW-Authenticate challenge (RFC 6750)
+      headers:
+        WWW-Authenticate:
+          schema: { type: string }
+    ServiceUnavailable:
+      description: >-
+        the gateway's circuit breaker on this service is open: the gateway answers without calling
+        the service, which may be asked again after Retry-After seconds (code SERVICE_UNAVAILABLE)
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  status: { const: 503 }
+                  code: { enum: [SERVICE_UNAVAILABLE] }
+    InternalError:
+      description: >-
+        an unexpected failure (code INTERNAL_ERROR); the status is fixed at 500 so that no other
+        status passes for it
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  status: { const: 500 }
+                  code: { enum: [INTERNAL_ERROR] }
+  schemas:
+    Problem:
+      type: object
+      description: RFC 9457 problem document; code is the application error code.
+      required: [title, status, code]
+      additionalProperties: false
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code: { type: string }
+    AccountName:
+      type: object
+      required: [accountId, displayName]
+      properties:
+        accountId: { type: string, format: uuid }
+        displayName: { type: string }
+    Money:
+      type: object
+      properties: { currency: { type: string }, amount: { type: string } }
+    Posting:
+      type: object
+      properties:
+        id: { type: string }
+        entryGroup: { type: string }
+        leg: { type: string, enum: [DEBIT, CREDIT] }
+        reason:
+          {
+            type: string,
+            examples: [RESERVE_HOLD, RELEASE_HOLD, TRANSFER_SETTLE, TRANSFER_REVERSE],
+          }
+        amount: { $ref: '#/components/schemas/Money' }
+        refTransferId: { type: string }
+        createdAt: { type: string, format: date-time }

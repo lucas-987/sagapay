@@ -1,0 +1,10 @@
+package dev.treyer.sagapay.orchestrator.application.port.in;
+
+/** Resumes transfers stuck in {@code INITIATED} or {@code CLEARED} past the
+ * grace period, through the same code as the eager path. */
+public interface ResumeStuckTransfersUseCase {
+
+    /** @return how many stuck transfers were resumed before the run ended
+     * (it stops early if the ledger is unavailable). */
+    int resumeStuckTransfers();
+}

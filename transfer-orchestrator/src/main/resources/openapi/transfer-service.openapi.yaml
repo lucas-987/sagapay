@@ -1,0 +1,324 @@
+openapi: 3.1.0
+info:
+  title: SagaPay Transfer Orchestrator API
+  version: 1.0.0
+  description: >-
+    Creation and tracking of P2P transfers. Orchestrated saga. Exposed via api-gateway under `/v1`.
+    Every error is a problem document (RFC 9457) whose code is narrowed, per operation and status,
+    to the codes that status carries there.
+servers:
+  - url: https://api.sagapay.treyer.dev
+security:
+  - oidc: []
+
+paths:
+  /v1/transfers:
+    post:
+      operationId: initiateTransfer
+      summary: Send money to a user
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InitiateTransferRequest' }
+      responses:
+        '202':
+          description: >-
+            transfer accepted, new or the existing one of a repeated send (reservation in progress
+            or done)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Transfer' } } }
+        '400':
+          description: >-
+            no Idempotency-Key or one that is not a UUID, a body that cannot be read or lacks a
+            required field, a toUserId that is not a UUID, or an amount that is not a valid sum of
+            money (code MALFORMED_REQUEST)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [MALFORMED_REQUEST] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '422':
+          description: >-
+            the Idempotency-Key was already used by this sender for a different request (code
+            IDEMPOTENCY_KEY_REUSED). The ledger is not called before the 202: a refusal of the
+            ledger (insufficient funds, unknown recipient) ends the transfer FAILED with its reason.
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [IDEMPOTENCY_KEY_REUSED] }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/InternalError' }
+    get:
+      operationId: listTransfers
+      summary: My transfers
+      parameters:
+        - {
+            name: direction,
+            in: query,
+            schema: { type: string, enum: [SENT, RECEIVED, ALL], default: ALL },
+          }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/TransferStatus' } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - {
+            name: limit,
+            in: query,
+            schema: { type: integer, default: 50, minimum: 1, maximum: 200 },
+          }
+      responses:
+        '200':
+          description: page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Transfer' } }
+                  nextCursor: { type: [string, 'null'] }
+        '400':
+          description: >-
+            a cursor this API did not issue (code INVALID_CURSOR), or a direction, a status or a
+            limit outside what the parameter allows (code MALFORMED_REQUEST)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [INVALID_CURSOR, MALFORMED_REQUEST] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/InternalError' }
+
+  /v1/transfers/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getTransfer
+      summary: Detail + saga timeline
+      responses:
+        '200':
+          description: transfer
+          content: { application/json: { schema: { $ref: '#/components/schemas/TransferDetail' } } }
+        '400': { $ref: '#/components/responses/MalformedTransferId' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/TransferNotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/InternalError' }
+
+  /v1/transfers/{id}:confirm:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: confirmBlockedTransfer
+      summary: Confirm a BLOCKED transfer after verification (simulated 3-DS-like)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verificationToken]
+              properties: { verificationToken: { type: string } }
+      responses:
+        '202':
+          description: saga resumes
+          content: { application/json: { schema: { $ref: '#/components/schemas/Transfer' } } }
+        '400':
+          description: >-
+            an id that is not a UUID, or a body that cannot be read or has no verificationToken
+            (code MALFORMED_REQUEST)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [MALFORMED_REQUEST] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404': { $ref: '#/components/responses/TransferNotFound' }
+        '409':
+          description: the transfer is not BLOCKED (code TRANSFER_NOT_BLOCKED)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [TRANSFER_NOT_BLOCKED] }
+        '410':
+          description: the confirmation window has closed (code VERIFICATION_EXPIRED)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [VERIFICATION_EXPIRED] }
+        '422':
+          description: >-
+            the verification code is wrong; the transfer stays BLOCKED (code
+            INVALID_VERIFICATION_CODE)
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      code: { enum: [INVALID_VERIFICATION_CODE] }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+        default: { $ref: '#/components/responses/InternalError' }
+
+components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    MalformedTransferId:
+      description: an id that is not a UUID (code MALFORMED_REQUEST)
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  code: { enum: [MALFORMED_REQUEST] }
+    TransferNotFound:
+      description: >-
+        no transfer has this id, or the caller is not one of its parties (code TRANSFER_NOT_FOUND)
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  code: { enum: [TRANSFER_NOT_FOUND] }
+    Unauthenticated:
+      description: >-
+        no token, or a token the realm does not accept; no body, the cause is in the
+        WWW-Authenticate challenge (RFC 6750)
+      headers:
+        WWW-Authenticate:
+          schema: { type: string }
+    ServiceUnavailable:
+      description: >-
+        the gateway's circuit breaker on this service is open: the gateway answers without calling
+        the service, which may be asked again after Retry-After seconds (code SERVICE_UNAVAILABLE)
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  status: { const: 503 }
+                  code: { enum: [SERVICE_UNAVAILABLE] }
+    InternalError:
+      description: >-
+        an unexpected failure (code INTERNAL_ERROR); the status is fixed at 500 so that no other
+        status passes for it
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  status: { const: 500 }
+                  code: { enum: [INTERNAL_ERROR] }
+
+  securitySchemes:
+    oidc:
+      type: openIdConnect
+      openIdConnectUrl: https://keycloak.sagapay.treyer.dev/realms/sagapay/.well-known/openid-configuration
+
+  schemas:
+    Money:
+      type: object
+      required: [currency, amount]
+      properties:
+        currency: { type: string, examples: [EUR] }
+        amount: { type: string, examples: ['80.00'] }
+    TransferStatus:
+      type: string
+      enum: [INITIATED, RESERVED, SCREENING, CLEARED, POSTED, SETTLED, FAILED, BLOCKED, REVERSED]
+    InitiateTransferRequest:
+      type: object
+      required: [toUserId, amount]
+      properties:
+        toUserId:
+          type: string
+          description: >-
+            the recipient's user id; a client that knows only a handle resolves it first with the
+            ledger's GET /v1/accounts:lookup
+        amount: { $ref: '#/components/schemas/Money' }
+        note: { type: string, maxLength: 200 }
+    Transfer:
+      type: object
+      required: [id, senderId, amount, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        senderId: { type: string }
+        recipientId: { type: string }
+        amount: { $ref: '#/components/schemas/Money' }
+        note: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/TransferStatus' }
+        failureReason:
+          type: [string, 'null']
+          description: 'Code of the failure, given to the sender only: null for the recipient.'
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TransferStep:
+      type: object
+      properties:
+        at: { type: string, format: date-time }
+        step: { $ref: '#/components/schemas/TransferStepName' }
+        outcome: { $ref: '#/components/schemas/TransferStepOutcome' }
+    TransferStepName:
+      type: string
+      enum: [RESERVE, SCREEN, CONFIRM, POST, RELEASE, REVERSE]
+    TransferStepOutcome:
+      type: string
+      description: >-
+        RETRY: the step is still open, waiting for a verdict, a confirmation or a release.
+      enum: [OK, FAILED, RETRY, COMPENSATED]
+    TransferDetail:
+      allOf:
+        - $ref: '#/components/schemas/Transfer'
+        - type: object
+          properties:
+            steps:
+              type: array
+              description:
+                'Steps of the transfer, given to the sender only: empty for the recipient.'
+              items: { $ref: '#/components/schemas/TransferStep' }
+            confirmationDeadline:
+              type: [string, 'null']
+              format: date-time
+              description: >-
+                Instant by which the sender must confirm, given to the sender while the transfer is
+                BLOCKED: null otherwise and for the recipient.
+    Problem:
+      type: object
+      description: RFC 9457 problem document; code is the application error code.
+      required: [title, status, code]
+      additionalProperties: false
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code: { type: string }

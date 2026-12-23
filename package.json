@@ -1,0 +1,22 @@
+{
+  "name": "sagapay",
+  "private": true,
+  "scripts": {
+    "prettier:contracts": "prettier \"*/src/main/resources/{openapi,asyncapi}/*.yaml\"",
+    "format": "npm run prettier:contracts -- --write",
+    "format:check": "npm run prettier:contracts -- --check",
+    "test:contract-rules": "node --test --test-concurrency=2 \"spectral/*.test.mjs\"",
+    "test:infra-scripts": "node --test --test-concurrency=2 \"infra/scripts/**/*.test.mjs\" \"infra/load/*.test.mjs\"",
+    "lint:contracts": "buf lint && buf build --exclude-imports --output target/protobuf-descriptors.json && spectral lint --ruleset .spectral.js --fail-severity warn --fail-on-unmatched-globs \"*/src/main/resources/{openapi,asyncapi}/*.yaml\" target/protobuf-descriptors.json"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "1.76.0",
+    "@stoplight/spectral-cli": "6.17.1",
+    "ajv": "8.20.0",
+    "esbuild": "0.28.2",
+    "prettier": "3.10.3"
+  },
+  "scarfSettings": {
+    "enabled": false
+  }
+}

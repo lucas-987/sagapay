@@ -1,0 +1,164 @@
+{
+  "identities": [
+    {
+      "id": "00000000-0000-4000-a000-000000000001",
+      "handle": "alice",
+      "displayName": "Alice Martin",
+      "currency": "EUR",
+      "openingBalance": "0.00",
+      "login": false
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000002",
+      "handle": "bob",
+      "displayName": "Bob Dupont",
+      "currency": "EUR",
+      "openingBalance": "4.50",
+      "login": false
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000003",
+      "handle": "chloe",
+      "displayName": "Chloé Bernard",
+      "currency": "EUR",
+      "openingBalance": "12.00",
+      "login": false
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000004",
+      "handle": "david",
+      "displayName": "David Petit",
+      "currency": "EUR",
+      "openingBalance": "87.30",
+      "login": false
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000005",
+      "handle": "emma",
+      "displayName": "Emma Robert",
+      "currency": "EUR",
+      "openingBalance": "250.00",
+      "login": false
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000006",
+      "handle": "piotr",
+      "displayName": "Piotr Kowalski",
+      "currency": "EUR",
+      "openingBalance": "640.75",
+      "login": false
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000007",
+      "handle": "gina",
+      "displayName": "Gina Rossi",
+      "currency": "EUR",
+      "openingBalance": "1200.00",
+      "login": true
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000008",
+      "handle": "hugo",
+      "displayName": "Hugo Leroy",
+      "currency": "EUR",
+      "openingBalance": "3400.00",
+      "login": true
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000009",
+      "handle": "ines",
+      "displayName": "Inès Moreau",
+      "currency": "EUR",
+      "openingBalance": "8900.00",
+      "login": true
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000010",
+      "handle": "julien",
+      "displayName": "Julien Simon",
+      "currency": "EUR",
+      "openingBalance": "15000.00",
+      "login": true
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000011",
+      "handle": "wojciech",
+      "displayName": "Wojciech Nowak",
+      "currency": "EUR",
+      "openingBalance": "42000.00",
+      "login": false
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000012",
+      "handle": "lina",
+      "displayName": "Lina Fontaine",
+      "currency": "EUR",
+      "openingBalance": "99999.99",
+      "login": false
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000013",
+      "handle": "marco",
+      "displayName": "Marco Bianchi",
+      "currency": "EUR",
+      "openingBalance": "150000.00",
+      "login": true
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000014",
+      "handle": "nora",
+      "displayName": "Nora Faure",
+      "currency": "EUR",
+      "openingBalance": "0.05",
+      "login": false
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000015",
+      "handle": "tomasz",
+      "displayName": "Tomasz Zieliński",
+      "currency": "EUR",
+      "openingBalance": "310.20",
+      "login": false
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000016",
+      "handle": "priya",
+      "displayName": "Priya Nair",
+      "currency": "USD",
+      "openingBalance": "500.00",
+      "login": false
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000017",
+      "handle": "quentin",
+      "displayName": "Quentin Roy",
+      "currency": "USD",
+      "openingBalance": "27500.00",
+      "login": false
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000018",
+      "handle": "rosa",
+      "displayName": "Rosa Alvarez",
+      "currency": "USD",
+      "openingBalance": "0.00",
+      "login": false
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000019",
+      "handle": "krzysztof",
+      "displayName": "Krzysztof Wiśniewski",
+      "currency": "GBP",
+      "openingBalance": "1800.00",
+      "login": false
+    },
+    {
+      "id": "00000000-0000-4000-a000-000000000020",
+      "handle": "tara",
+      "displayName": "Tara Wilson",
+      "currency": "GBP",
+      "openingBalance": "64200.00",
+      "login": false
+    }
+  ]
+}

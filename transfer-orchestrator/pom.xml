@@ -36,6 +36,12 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-micrometer-tracing-opentelemetry</artifactId>
 		</dependency>
+		<!-- Sends the spans over OTLP/HTTP to the endpoint of management.opentelemetry.tracing.export.otlp;
+		     the version comes from the Spring Boot BOM. -->
+		<dependency>
+			<groupId>io.opentelemetry</groupId>
+			<artifactId>opentelemetry-exporter-otlp</artifactId>
+		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-actuator</artifactId>
@@ -64,6 +70,11 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+		</dependency>
+		<!-- The client library alone: the starter would also register web login machinery the service does not use. -->
+		<dependency>
+			<groupId>org.springframework.security</groupId>
+			<artifactId>spring-security-oauth2-client</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
@@ -152,6 +163,17 @@
 			<scope>test</scope>
 		</dependency>
 		<dependency>
+			<groupId>com.atlassian.oai</groupId>
+			<artifactId>openapi-request-validator-core</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!-- Validates the outgoing events against their AsyncAPI schemas. -->
+		<dependency>
+			<groupId>com.networknt</groupId>
+			<artifactId>json-schema-validator</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
 			<groupId>com.tngtech.archunit</groupId>
 			<artifactId>archunit-junit5</artifactId>
 			<scope>test</scope>
@@ -169,6 +191,16 @@
 
 		<dependency>
 			<groupId>dev.treyer.sagapay</groupId>
+			<artifactId>build-rules</artifactId>
+			<scope>test</scope>
+		</dependency>
+
+		<dependency>
+			<groupId>io.opentelemetry.semconv</groupId>
+			<artifactId>opentelemetry-semconv</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>dev.treyer.sagapay</groupId>
 			<artifactId>common</artifactId>
 		</dependency>
 		<dependency>
@@ -179,9 +211,87 @@
 
 	<build>
 		<plugins>
+			<!-- The interfaces and models generated from the OpenAPI document hold no
+			     hand-written logic: they stay out of the coverage ratio. -->
+			<plugin>
+				<groupId>org.jacoco</groupId>
+				<artifactId>jacoco-maven-plugin</artifactId>
+				<configuration>
+					<excludes>
+						<exclude>dev/treyer/sagapay/transfer/api/**</exclude>
+						<exclude>dev/treyer/sagapay/transfer/model/**</exclude>
+						<exclude>dev/treyer/sagapay/activity/model/**</exclude>
+					</excludes>
+				</configuration>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-pmd-plugin</artifactId>
+				<configuration>
+					<rulesets combine.children="append">
+						<ruleset>${maven.multiModuleProjectDirectory}/config/pmd/naming.xml</ruleset>
+					</rulesets>
+				</configuration>
+			</plugin>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
+			</plugin>
+			<plugin>
+				<groupId>org.openapitools</groupId>
+				<artifactId>openapi-generator-maven-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>transfer-api</id>
+						<goals>
+							<goal>generate</goal>
+						</goals>
+						<configuration>
+							<inputSpec>${project.basedir}/src/main/resources/openapi/transfer-service.openapi.yaml</inputSpec>
+							<output>${project.build.directory}/generated-sources/openapi-transfer</output>
+							<generatorName>spring</generatorName>
+							<apiPackage>dev.treyer.sagapay.transfer.api</apiPackage>
+							<modelPackage>dev.treyer.sagapay.transfer.model</modelPackage>
+							<configOptions>
+								<interfaceOnly>true</interfaceOnly>
+								<useSpringBoot3>true</useSpringBoot3>
+								<documentationProvider>none</documentationProvider>
+								<annotationLibrary>none</annotationLibrary>
+								<openApiNullable>false</openApiNullable>
+							</configOptions>
+						</configuration>
+					</execution>
+					<!-- Models only: the stream's endpoint stays written by hand (ADR 0031). Instants stay
+					     Instant, so that a deadline is written as the outbox writes it, and an absent field
+					     is left out as the contract has it. -->
+					<execution>
+						<id>activity-stream-models</id>
+						<goals>
+							<goal>generate</goal>
+						</goals>
+						<configuration>
+							<inputSpec>${project.basedir}/src/main/resources/openapi/activity-stream.openapi.yaml</inputSpec>
+							<output>${project.build.directory}/generated-sources/openapi-activity-stream</output>
+							<generatorName>spring</generatorName>
+							<modelPackage>dev.treyer.sagapay.activity.model</modelPackage>
+							<generateApis>false</generateApis>
+							<generateSupportingFiles>false</generateSupportingFiles>
+							<typeMappings>
+								<typeMapping>DateTime=Instant</typeMapping>
+							</typeMappings>
+							<importMappings>
+								<importMapping>Instant=java.time.Instant</importMapping>
+							</importMappings>
+							<configOptions>
+								<useSpringBoot3>true</useSpringBoot3>
+								<documentationProvider>none</documentationProvider>
+								<annotationLibrary>none</annotationLibrary>
+								<openApiNullable>false</openApiNullable>
+								<additionalModelTypeAnnotations>@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)</additionalModelTypeAnnotations>
+							</configOptions>
+						</configuration>
+					</execution>
+				</executions>
 			</plugin>
 		</plugins>
 	</build>

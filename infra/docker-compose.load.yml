@@ -1,0 +1,45 @@
+# The overrides of a load run, applied over docker-compose.yml by infra/scripts/run/load-run.mjs under a
+# project name of its own. The run starts an isolated stack, beside any other on the Docker host, so it publishes
+# nothing but the gateway and Keycloak, on host ports the script picks, and none of the fixed ports
+# of the local stack (8081 to 8083, 8180, the databases, Redis and Kafka). A run with the
+# observability profile also publishes Prometheus and Grafana, on ports the script picks through
+# PROMETHEUS_HOST_PORT and GRAFANA_HOST_PORT.
+services:
+  postgres:
+    ports: !reset []
+  ledger-accounts-service:
+    ports: !reset []
+    environment:
+      OAUTH2_ISSUER_URI: http://localhost:${LOAD_KEYCLOAK_PORT:?set by load-run.mjs}/realms/sagapay
+  postgres-orchestrator:
+    ports: !reset []
+  kafka:
+    ports: !reset []
+  transfer-orchestrator:
+    ports: !reset []
+    environment:
+      OAUTH2_ISSUER_URI: http://localhost:${LOAD_KEYCLOAK_PORT:?set by load-run.mjs}/realms/sagapay
+  postgres-fraud:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  # The workload controls the fraud rules here and nowhere else: no rule scores, and a score never
+  # reaches the threshold, so no transfer waits for a confirmation and the run is not a backlog of
+  # held transfers.
+  fraud-detection-service:
+    ports: !reset []
+    environment:
+      FRAUD_RULES_VELOCITY_WEIGHT: "0"
+      FRAUD_RULES_NEW_RECIPIENT_WEIGHT: "0"
+      FRAUD_RULES_AMOUNT_ROUND_WEIGHT: "0"
+      FRAUD_RULES_FLAG_THRESHOLD: "1"
+  api-gateway:
+    ports: !override
+      - "127.0.0.1:${LOAD_GATEWAY_PORT:?set by load-run.mjs}:8080"
+    environment:
+      OAUTH2_ISSUER_URI: http://localhost:${LOAD_KEYCLOAK_PORT:?set by load-run.mjs}/realms/sagapay
+  keycloak:
+    ports: !override
+      - "127.0.0.1:${LOAD_KEYCLOAK_PORT:?set by load-run.mjs}:8180"
+    environment:
+      KC_HOSTNAME: http://localhost:${LOAD_KEYCLOAK_PORT:?set by load-run.mjs}

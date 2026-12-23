@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const infra = (file) => fileURLToPath(new URL(`../../${file}`, import.meta.url));
+
+const RUN_DIRECTORY = mkdtempSync(join(tmpdir(), 'override-'));
+const COMPOSE_ENVIRONMENT = join(RUN_DIRECTORY, 'compose.env');
+writeFileSync(join(RUN_DIRECTORY, 'keycloak.env'), '');
+writeFileSync(
+  COMPOSE_ENVIRONMENT,
+  [
+    'SAGAPAY_DB_PASSWORD=a', 'LEDGER_APP_PASSWORD=a', 'ORCHESTRATOR_APP_PASSWORD=a', 'FRAUD_APP_PASSWORD=a',
+    'SCRAPER_PASSWORD=a', 'KEYCLOAK_ADMIN_PASSWORD=a', 'ORCHESTRATOR_CLIENT_ID=transfer-orchestrator',
+    'ORCHESTRATOR_CLIENT_SECRET=a', 'SAGAPAY_FRAUD_VERIFICATION_CODE=a',
+  ].join('\n'),
+);
+
+const resolvedConfig = () =>
+  JSON.parse(
+    execFileSync(
+      'docker',
+      [
+        'compose', '-p', 'sagapay-load-test', '--env-file', COMPOSE_ENVIRONMENT,
+        '-f', infra('docker-compose.yml'), '-f', infra('docker-compose.load.yml'),
+        'config', '--format', 'json',
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          SAGAPAY_SEED_MANIFEST: '/run/manifest.json',
+          KEYCLOAK_REALM_DIR: '/run/realm',
+          KEYCLOAK_ENV_FILE: join(RUN_DIRECTORY, 'keycloak.env'),
+          LOAD_GATEWAY_PORT: '18080',
+          LOAD_KEYCLOAK_PORT: '18180',
+        },
+      },
+    ),
+  ).services;
+
+const publishedPorts = (service) => (service.ports ?? []).map(({ host_ip, published, target }) => `${host_ip}:${published}:${target}`);
+
+describe('the load override of the Compose file', () => {
+  const services = resolvedConfig();
+
+  it('publishes only the gateway and Keycloak, on loopback and the ports it is given', () => {
+    assert.deepEqual(
+      Object.fromEntries(Object.entries(services).map(([name, service]) => [name, publishedPorts(service)]).filter(([, ports]) => ports.length > 0)),
+      { 'api-gateway': ['127.0.0.1:18080:8080'], keycloak: ['127.0.0.1:18180:8180'] },
+    );
+  });
+
+  it('gives Keycloak and the services that check tokens the issuer of the Keycloak port it is given', () => {
+    const issuer = 'http://localhost:18180/realms/sagapay';
+
+    assert.equal(services.keycloak.environment.KC_HOSTNAME, 'http://localhost:18180');
+    for (const name of ['api-gateway', 'ledger-accounts-service', 'transfer-orchestrator']) {
+      assert.equal(services[name].environment.OAUTH2_ISSUER_URI, issuer, name);
+    }
+  });
+
+  it('turns every fraud rule off and puts the flag threshold out of reach of a score', () => {
+    const rules = Object.fromEntries(
+      Object.entries(services['fraud-detection-service'].environment).filter(([name]) => name.startsWith('FRAUD_RULES_')),
+    );
+
+    assert.deepEqual(rules, {
+      FRAUD_RULES_AMOUNT_ROUND_WEIGHT: '0',
+      FRAUD_RULES_FLAG_THRESHOLD: '1',
+      FRAUD_RULES_NEW_RECIPIENT_WEIGHT: '0',
+      FRAUD_RULES_VELOCITY_WEIGHT: '0',
+    });
+  });
+
+  it('mounts the manifest of the run read-only into the ledger and the realm directory of the run into Keycloak', () => {
+    const mount = (service, target) => services[service].volumes.find((volume) => volume.target === target);
+
+    assert.deepEqual(
+      [mount('ledger-accounts-service', '/seed/manifest.json'), mount('keycloak', '/opt/keycloak/data/import')].map(
+        ({ source, read_only }) => [source, read_only],
+      ),
+      [['/run/manifest.json', true], ['/run/realm', true]],
+    );
+  });
+
+  it('keeps the defaults of the local stack when the override is not applied: the sample manifest and the fixed Keycloak port', () => {
+    const local = JSON.parse(
+      execFileSync('docker', ['compose', '--env-file', COMPOSE_ENVIRONMENT, '-f', infra('docker-compose.yml'), 'config', '--format', 'json'], {
+        encoding: 'utf8',
+        env: { ...process.env, KEYCLOAK_ENV_FILE: join(RUN_DIRECTORY, 'keycloak.env') },
+      }),
+    ).services;
+
+    assert.equal(
+      local['ledger-accounts-service'].volumes.find((volume) => volume.target === '/seed/manifest.json').source,
+      infra('seed/sample-manifest.json'),
+    );
+    assert.deepEqual(publishedPorts(local.keycloak), ['127.0.0.1:8180:8180']);
+  });
+});

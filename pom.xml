@@ -19,13 +19,13 @@
     <description>SagaPay payments MVP - multi-module</description>
 
     <modules>
+        <module>build-rules</module>
         <module>common</module>
         <module>contracts</module>
         <module>ledger-accounts-service</module>
         <module>transfer-orchestrator</module>
         <module>fraud-detection-service</module>
         <module>api-gateway</module>
-        <module>notification-consumer</module>
     </modules>
 
     <properties>
@@ -33,17 +33,28 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <spring-cloud.version>2025.1.3</spring-cloud.version>
         <!-- Must stay aligned with the protobuf-java runtime pulled in by grpc-bom below. -->
-        <protobuf.version>4.31.1</protobuf.version>
+        <protobuf.version>4.37.1</protobuf.version>
         <grpc.version>1.83.1</grpc.version>
-        <protobuf-plugin.version>5.1.8</protobuf-plugin.version>
+        <protobuf-plugin.version>5.1.13</protobuf-plugin.version>
         <maven-pmd-plugin.version>3.28.0</maven-pmd-plugin.version>
         <archunit.version>1.5.1</archunit.version>
+        <!-- The version maven-pmd-plugin brings, so that a rule is tested by the engine that runs it. -->
+        <pmd.version>7.17.0</pmd.version>
         <spotless.version>3.10.3</spotless.version>
         <palantir-java-format.version>2.101.0</palantir-java-format.version>
         <jacoco.version>0.8.15</jacoco.version>
         <jacoco.minimum.line>0.00</jacoco.minimum.line>
-        <openapi-generator.version>7.25.0</openapi-generator.version>
+        <frontend-maven-plugin.version>2.0.2</frontend-maven-plugin.version>
+        <node.version>v26.15.0</node.version>
+        <!-- The package.json script verify runs on the contracts: `format` rewrites them instead. -->
+        <contracts.npm.script>format:check</contracts.npm.script>
+        <openapi-generator.version>7.28.0</openapi-generator.version>
         <logstash-logback.version>9.0</logstash-logback.version>
+        <!-- The version the tracing dependencies bring, so that the build holds a single one. -->
+        <opentelemetry-semconv.version>1.41.1</opentelemetry-semconv.version>
+        <openapi-request-validator.version>3.0.0</openapi-request-validator.version>
+        <!-- The version openapi-request-validator-core brings, so that the build holds a single one. -->
+        <json-schema-validator.version>2.0.1</json-schema-validator.version>
     </properties>
 
     <dependencyManagement>
@@ -75,6 +86,16 @@
                 <version>${project.version}</version>
             </dependency>
             <dependency>
+                <groupId>dev.treyer.sagapay</groupId>
+                <artifactId>build-rules</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.tngtech.archunit</groupId>
+                <artifactId>archunit</artifactId>
+                <version>${archunit.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>com.tngtech.archunit</groupId>
                 <artifactId>archunit-junit5</artifactId>
                 <version>${archunit.version}</version>
@@ -85,9 +106,24 @@
                 <version>${project.version}</version>
             </dependency>
             <dependency>
+                <groupId>com.atlassian.oai</groupId>
+                <artifactId>openapi-request-validator-core</artifactId>
+                <version>${openapi-request-validator.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.networknt</groupId>
+                <artifactId>json-schema-validator</artifactId>
+                <version>${json-schema-validator.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>net.logstash.logback</groupId>
                 <artifactId>logstash-logback-encoder</artifactId>
                 <version>${logstash-logback.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry.semconv</groupId>
+                <artifactId>opentelemetry-semconv</artifactId>
+                <version>${opentelemetry-semconv.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -198,6 +234,81 @@
                         <goals>
                             <goal>check</goal>
                         </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <!--
+              Root only, since one npm project covers the contracts of every module. Bound to
+              verify so that the image builds, which stop at package, need no Node.
+            -->
+            <plugin>
+                <groupId>com.github.eirslett</groupId>
+                <artifactId>frontend-maven-plugin</artifactId>
+                <version>${frontend-maven-plugin.version}</version>
+                <inherited>false</inherited>
+                <configuration>
+                    <installDirectory>${project.build.directory}</installDirectory>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>install-node-and-npm</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>install-node-and-npm</goal>
+                        </goals>
+                        <configuration>
+                            <nodeVersion>${node.version}</nodeVersion>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>npm-ci</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>npm</goal>
+                        </goals>
+                        <configuration>
+                            <arguments>ci</arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>contracts-format</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>npm</goal>
+                        </goals>
+                        <configuration>
+                            <arguments>run ${contracts.npm.script}</arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>contract-rules-test</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>npm</goal>
+                        </goals>
+                        <configuration>
+                            <arguments>run test:contract-rules</arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>infra-scripts-test</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>npm</goal>
+                        </goals>
+                        <configuration>
+                            <arguments>run test:infra-scripts</arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>contracts-lint</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>npm</goal>
+                        </goals>
+                        <configuration>
+                            <arguments>run lint:contracts</arguments>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>

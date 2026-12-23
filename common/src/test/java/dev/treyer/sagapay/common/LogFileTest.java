@@ -82,6 +82,15 @@ class LogFileTest {
         return messages;
     }
 
+    // Stopping the context clears its properties before the file writer has emptied its queue, and
+    // a line encoded at that moment is lost: the writer is stopped first.
+    private static void stopTheFileWriterThenTheContext(LoggerContext context) {
+        context.getLogger(Logger.ROOT_LOGGER_NAME)
+                .getAppender("ASYNC_FILE_JSON")
+                .stop();
+        context.stop();
+    }
+
     // Lets the file writer empty its queue, so that a long loop never fills it.
     private static void waitUntilTheFileWriterIsIdle(LoggerContext context) throws InterruptedException {
         AsyncAppender queue =
@@ -101,7 +110,7 @@ class LogFileTest {
         Logger logger = context.getLogger("test");
 
         logger.info("transfer posted {}", net.logstash.logback.argument.StructuredArguments.kv("transfer.id", "t-1"));
-        context.stop();
+        stopTheFileWriterThenTheContext(context);
 
         List<String> lines = Files.readAllLines(directory.resolve("logs/ledger-accounts-service.log"));
         assertThat(lines).hasSize(1);
@@ -123,7 +132,7 @@ class LogFileTest {
         for (int i = 0; i < 400; i++) {
             logger.info("line {}", i);
         }
-        context.stop();
+        stopTheFileWriterThenTheContext(context);
 
         assertThat(filesOfLogDirectory())
                 .containsExactly(
@@ -146,7 +155,7 @@ class LogFileTest {
         for (int i = 0; i < 400; i++) {
             logger.info("line {}", i);
         }
-        context.stop();
+        stopTheFileWriterThenTheContext(context);
 
         List<String> retained = new java.util.ArrayList<>(messagesOf("ledger-accounts-service.log.1"));
         retained.addAll(messagesOf("ledger-accounts-service.log"));
@@ -166,7 +175,7 @@ class LogFileTest {
         for (int i = 0; i < 10; i++) {
             logger.info("line {}", i);
         }
-        context.stop();
+        stopTheFileWriterThenTheContext(context);
 
         assertThat(filesOfLogDirectory()).containsExactly("ledger-accounts-service.log");
         assertThat(messagesOf("ledger-accounts-service.log"))
@@ -181,7 +190,7 @@ class LogFileTest {
         for (int i = 0; i < 5000; i++) {
             logger.info("line {}", i);
         }
-        context.stop();
+        stopTheFileWriterThenTheContext(context);
 
         assertThat(filesOfLogDirectory()).containsExactly("ledger-accounts-service.log");
         assertThat(messagesOf("ledger-accounts-service.log"))
@@ -204,7 +213,7 @@ class LogFileTest {
         for (Thread writer : writers) {
             writer.join();
         }
-        context.stop();
+        stopTheFileWriterThenTheContext(context);
 
         List<String> expected = IntStream.range(0, 4)
                 .boxed()
@@ -238,7 +247,7 @@ class LogFileTest {
                 waitUntilTheFileWriterIsIdle(context);
             }
         }
-        context.stop();
+        stopTheFileWriterThenTheContext(context);
 
         assertThat(filesOfLogDirectory())
                 .containsExactly(

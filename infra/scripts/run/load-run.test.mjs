@@ -95,9 +95,9 @@ describe('runLoad', () => {
 });
 
 describe('buildK6Command', () => {
-  it('runs the workload in the k6 image on the host network, with the run directory writable and the scripts read-only', () => {
+  it('runs the workload in the k6 image on the host network, from the run directory, the only one it mounts', () => {
     assert.deepEqual(
-      buildK6Command({ runDirectory: '/tmp/run', infraDirectory: '/repo/infra', image: 'grafana/k6:1.0.0', user: '1000:1000' }),
+      buildK6Command({ runDirectory: '/tmp/run', image: 'grafana/k6:1.0.0', user: '1000:1000' }),
       {
         command: 'docker',
         args: [
@@ -105,10 +105,9 @@ describe('buildK6Command', () => {
           '--network', 'host',
           '--user', '1000:1000',
           '-v', '/tmp/run:/run-data',
-          '-v', '/repo/infra:/infra:ro',
           '-e', 'RUN_DIRECTORY=/run-data',
           'grafana/k6:1.0.0',
-          'run', '/infra/load/workload.mjs',
+          'run', '/run-data/workload.js',
         ],
       },
     );

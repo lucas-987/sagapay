@@ -1,5 +1,6 @@
 // The k6 entry point of the load run. The run script writes the run's files into one directory,
-// mounted at RUN_DIRECTORY: the settings, the manifest and the passwords of its identities.
+// mounted at RUN_DIRECTORY: the settings, the manifest, the passwords of its identities and the
+// bundle of this script, which is what k6 runs.
 import exec from 'k6/execution';
 import http from 'k6/http';
 import { check } from 'k6';

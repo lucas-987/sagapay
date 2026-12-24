@@ -143,6 +143,16 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 | `KEYCLOAK_ENV_FILE` | env file that gives the realm's users their passwords | `infra/keycloak.env` |
 | `MAVEN_MIRROR_URL` | optional Maven mirror used by the image builds | empty |
 
+### Recreating the Kafka data
+
+The broker keeps its data inside its container, not in a named volume. A broker may not read the data that a newer version wrote, so after a change of the Kafka version start from an empty broker. `docker compose up` does it when the image changes, since it replaces the container. To do it on demand, with the stack running:
+
+```bash
+docker compose --env-file .env -f infra/docker-compose.yml up -d --force-recreate kafka kafka-init
+```
+
+`kafka-init` creates the topics again. The databases are not touched, and the events that no service had read yet are lost: to start the whole stack from nothing instead, stop it with `docker compose --env-file .env -f infra/docker-compose.yml down --volumes`, then start it again.
+
 ### Observability
 
 `docker compose --profile observability up` adds Prometheus, the Kafka exporter, the OpenTelemetry Collector, Tempo, Loki and Grafana to the stack; a plain `docker compose up` leaves them out. Prometheus (`http://localhost:9090`) scrapes the four services on their management ports with the scraper credential, and the Kafka exporter, every 15 seconds, and evaluates the alert rules of `infra/observability/prometheus/alerts.yml`: the outbox not draining, a quarantined key, a shortened confirmation window and a circuit breaker of the gateway that stays open. A service that is down shows as `up == 0` in Prometheus. Grafana (`http://localhost:3000`) provisions its Prometheus data source and five views from `infra/observability/grafana`: services, saga, outbox, Kafka lag and ledger balance. The views are readable without signing in; the admin account is `admin` with `GRAFANA_ADMIN_PASSWORD`. The rules and their tests are checked with `promtool` (`PromtoolRulesTest`). The services export spans to the Collector, which forwards them to Tempo; every service always writes its JSON logs to a rolling file in its own named volume (`LOG_FILE_MAX_SIZE`, default 10MB, and `LOG_FILE_MAX_FILES` rotated files, default 4, both settable in `.env`), which the Collector reads, with its offsets kept in a volume, and forwards to Loki. The standard output of every container is bounded too, by Docker's `json-file` driver at 5 files of 10 MB. Loki, Tempo and the Collector publish no port; Grafana's Tempo and Loki data sources link a trace to its logs and a log line to its trace.

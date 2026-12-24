@@ -32,7 +32,7 @@ class SpringLedgerTokenProviderKeycloakTest {
     private static final Path REALM_FILE =
             Paths.get(System.getProperty("user.dir")).getParent().resolve("infra/keycloak/sagapay-realm.json");
 
-    private static final GenericContainer<?> KEYCLOAK = new GenericContainer<>("quay.io/keycloak/keycloak:26.4")
+    private static final GenericContainer<?> KEYCLOAK = new GenericContainer<>("quay.io/keycloak/keycloak:26.8.4")
             .withCommand("start-dev", "--import-realm")
             .withEnv(Map.of(
                     "KC_BOOTSTRAP_ADMIN_USERNAME", "admin",

@@ -104,7 +104,7 @@ services:
   # KRaft mode, no ZooKeeper; the same image family as Testcontainers' KafkaContainer.
   kafka:
     logging: *container-logs
-    image: apache/kafka:4.3.1
+    image: apache/kafka:4.2.2
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -135,7 +135,7 @@ services:
   # Creates the topics, then exits.
   kafka-init:
     logging: *container-logs
-    image: apache/kafka:4.3.1
+    image: apache/kafka:4.2.2
     depends_on:
       kafka:
         condition: service_healthy
@@ -325,7 +325,7 @@ services:
   # The identity provider. Local only: start-dev, an embedded database and plain HTTP.
   keycloak:
     logging: *container-logs
-    image: quay.io/keycloak/keycloak:26.4
+    image: quay.io/keycloak/keycloak:26.8.4
     command: ["start-dev", "--import-realm"]
     # The users' passwords, which the realm file refers to by name. The path can be overridden so
     # that a test or a load run brings its own file.

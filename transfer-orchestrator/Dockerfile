@@ -2,7 +2,7 @@
 #
 # Built from the repository root: the Maven reactor needs every module.
 
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM maven:3.9-eclipse-temurin-25 AS build
 WORKDIR /workspace
 COPY pom.xml .
 COPY build-rules/pom.xml build-rules/
@@ -22,7 +22,7 @@ RUN mvn -q -B -pl transfer-orchestrator -am dependency:go-offline -DexcludeGroup
 COPY . .
 RUN mvn -q -pl transfer-orchestrator -am package -DskipTests
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 WORKDIR /app
 RUN addgroup -S sagapay && adduser -S sagapay -G sagapay
 COPY --from=build /workspace/transfer-orchestrator/target/transfer-orchestrator-*.jar app.jar

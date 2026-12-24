@@ -17,7 +17,7 @@ class PmdNamingRulesTest {
     private static List<String> brokenRules(String path, String source) {
         PMDConfiguration configuration = new PMDConfiguration();
         configuration.setDefaultLanguageVersion(
-                LanguageRegistry.PMD.getLanguageById("java").getVersion("21"));
+                LanguageRegistry.PMD.getLanguageById("java").getVersion("25"));
         configuration.addRuleSet("../config/pmd/naming.xml");
         configuration.setIgnoreIncrementalAnalysis(true);
         try (PmdAnalysis analysis = PmdAnalysis.create(configuration)) {

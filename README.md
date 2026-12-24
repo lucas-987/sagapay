@@ -13,7 +13,7 @@ Part of **SagaPay**. Specification, milestones and design decisions:
 | | |
 |---|---|
 | Role | backend services, contracts, local infrastructure |
-| Stack | Java 21, Spring Boot 4, Maven multi-module |
+| Stack | Java 25, Spring Boot 4, Maven multi-module |
 | Related repositories | — |
 
 ## Package layout

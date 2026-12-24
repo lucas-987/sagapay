@@ -14,6 +14,10 @@
     <artifactId>common</artifactId>
     <description>Money, CloudEvents envelope, traceparent propagation</description>
 
+    <properties>
+        <mockito.agent.arguments/>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>

@@ -36,6 +36,7 @@ const resolvedConfig = () =>
           SAGAPAY_SEED_MANIFEST: '/run/manifest.json',
           KEYCLOAK_REALM_DIR: '/run/realm',
           KEYCLOAK_ENV_FILE: join(RUN_DIRECTORY, 'keycloak.env'),
+          SAGAPAY_CERTS_DIR: '/run/certs',
           LOAD_GATEWAY_PORT: '18080',
           LOAD_KEYCLOAK_PORT: '18180',
         },
@@ -88,6 +89,12 @@ describe('the load override of the Compose file', () => {
     );
   });
 
+  it('mounts the certificates of the run that are Keycloak’s, and no other service’s, read-only into Keycloak', () => {
+    const { source, read_only, bind } = services.keycloak.volumes.find((volume) => volume.target === '/etc/sagapay/certs');
+
+    assert.deepEqual([source, read_only, bind.create_host_path ?? false], ['/run/certs/keycloak', true, false]);
+  });
+
   it('keeps the defaults of the local stack when the override is not applied: the sample manifest and the fixed Keycloak port', () => {
     const local = JSON.parse(
       execFileSync('docker', ['compose', '--env-file', COMPOSE_ENVIRONMENT, '-f', infra('docker-compose.yml'), 'config', '--format', 'json'], {
@@ -101,5 +108,6 @@ describe('the load override of the Compose file', () => {
       infra('seed/sample-manifest.json'),
     );
     assert.deepEqual(publishedPorts(local.keycloak), ['127.0.0.1:8180:8180']);
+    assert.equal(local.keycloak.volumes.find((volume) => volume.target === '/etc/sagapay/certs').source, infra('certs/keycloak'));
   });
 });

@@ -80,6 +80,7 @@ export const createComposeProject = ({ project, infraDirectory, files, ports, ob
     SAGAPAY_SEED_MANIFEST: files.manifest,
     KEYCLOAK_REALM_DIR: files.realmDirectory,
     KEYCLOAK_ENV_FILE: files.keycloakEnvironment,
+    SAGAPAY_CERTS_DIR: files.certificatesDirectory,
     LOAD_GATEWAY_PORT: String(ports.gateway),
     LOAD_KEYCLOAK_PORT: String(ports.keycloak),
     ...(observability === undefined

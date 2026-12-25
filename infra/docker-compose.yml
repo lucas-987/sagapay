@@ -322,7 +322,8 @@ services:
       retries: 10
       start_period: 20s
 
-  # The identity provider. Local only: start-dev, an embedded database and plain HTTP.
+  # The identity provider. Local only: start-dev and an embedded database. Browsers reach it over plain
+  # HTTP; the services also have a TLS address, keycloak:8443, which is not published.
   keycloak:
     logging: *container-logs
     image: quay.io/keycloak/keycloak:26.8.4
@@ -340,11 +341,29 @@ services:
       # whether it was fetched from the host or from inside the network (keycloak:8180).
       KC_HOSTNAME: http://localhost:8180
       KC_HTTP_PORT: 8180
+      KC_HTTPS_PORT: 8443
+      KC_HTTPS_CERTIFICATE_FILE: /etc/sagapay/certs/tls.crt
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /etc/sagapay/certs/tls.key
+      # A client certificate is checked against the local authority and no other, and is not required:
+      # a browser has none.
+      KC_HTTPS_TRUST_STORE_FILE: /etc/sagapay/certs/ca.crt
+      KC_HTTPS_TRUST_STORE_TYPE: PEM
+      KC_HTTPS_CLIENT_AUTH: request
+      # The management port would follow the main one to TLS; the health check speaks HTTP.
+      KC_HTTP_MANAGEMENT_SCHEME: http
       KC_HEALTH_ENABLED: "true"
     volumes:
       # The realm directory: the generated realm of the sample manifest by default, a run's own
       # through KEYCLOAK_REALM_DIR.
       - ${KEYCLOAK_REALM_DIR:-./keycloak}:/opt/keycloak/data/import:ro
+      # Made by infra/scripts/certs/generate-certificates.sh. Docker would create a missing directory
+      # itself, owned by root and empty: the start fails instead.
+      - type: bind
+        source: ${SAGAPAY_CERTS_DIR:-./certs}/keycloak
+        target: /etc/sagapay/certs
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "127.0.0.1:8180:8180"
     healthcheck:

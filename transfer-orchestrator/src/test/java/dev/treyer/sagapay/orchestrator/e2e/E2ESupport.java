@@ -12,7 +12,11 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
@@ -22,6 +26,27 @@ import java.util.UUID;
 final class E2ESupport {
 
     private E2ESupport() {}
+
+    /** The certificates the Compose stack mounts, issued into {@code directory} by the README script. */
+    static void generateCertificates(Path directory) {
+        Path script = Paths.get(System.getProperty("user.dir"))
+                .getParent()
+                .resolve("infra/scripts/certs/generate-certificates.sh");
+        try {
+            int status = new ProcessBuilder("sh", script.toString(), directory.toString())
+                    .inheritIO()
+                    .start()
+                    .waitFor();
+            if (status != 0) {
+                throw new IllegalStateException(script + " failed with status " + status);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
 
     static PostgreSQLContainer ledgerPostgres(Network network) {
         return LedgerContainer.postgres(network);

@@ -1,9 +1,12 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, isAbsolute } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PROFILES, getSubmissionCount } from '../../load/profiles.mjs';
 import { generateLoadManifest } from '../seed/manifest.mjs';
 import { generateRealm, renderPasswordEnvironment } from '../seed/realm.mjs';
 
+const CERTIFICATES_SCRIPT = fileURLToPath(new URL('../certs/generate-certificates.sh', import.meta.url));
 const CURRENCY = 'EUR';
 const AMOUNTS = ['1.00', '2.50', '5.00', '10.00'];
 const RUN_DIRECTORY_MODE = 0o700;
@@ -49,6 +52,7 @@ export const prepareRunFiles = ({ profileName, seed, runDirectory, repositoryRoo
     manifest: join(runDirectory, 'manifest.json'),
     realmDirectory: join(runDirectory, 'realm'),
     keycloakEnvironment: join(runDirectory, 'keycloak.env'),
+    certificatesDirectory: join(runDirectory, 'certs'),
     composeEnvironment: join(runDirectory, 'compose.env'),
     settings: join(runDirectory, 'settings.json'),
     snapshot: join(runDirectory, 'snapshot.json'),
@@ -91,6 +95,8 @@ export const prepareRunFiles = ({ profileName, seed, runDirectory, repositoryRoo
     mode: SECRET_FILE_MODE,
   });
   writeFileSync(files.composeEnvironment, `${composeVariables.join('\n')}\n`, { mode: SECRET_FILE_MODE });
+  // Its own output would mix with the settings the command prints.
+  execFileSync('sh', [CERTIFICATES_SCRIPT, files.certificatesDirectory], { stdio: 'pipe' });
   writeFileSync(files.settings, `${JSON.stringify(settings, null, 2)}\n`);
 
   return { project: getProjectName(runDirectory), files, settings };

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -143,6 +144,16 @@ describe('prepareRunFiles', () => {
     });
   });
 
+  it('issues the certificates of the isolated stack in the run directory', () => {
+    const { runDirectory } = prepare();
+
+    const certificate = new X509Certificate(readFileSync(join(runDirectory, 'certs/keycloak/tls.crt')));
+    const authority = new X509Certificate(readFileSync(join(runDirectory, 'certs/ca/ca.crt')));
+
+    assert.equal(certificate.subjectAltName, 'DNS:keycloak');
+    assert.equal(certificate.verify(authority.publicKey), true);
+  });
+
   it('gives the project the name of the run directory and its files', () => {
     const { run, runDirectory } = prepare();
     const name = runDirectory.slice(runDirectory.lastIndexOf('/') + 1);
@@ -154,12 +165,13 @@ describe('prepareRunFiles', () => {
         manifest: join(runDirectory, 'manifest.json'),
         realmDirectory: join(runDirectory, 'realm'),
         keycloakEnvironment: join(runDirectory, 'keycloak.env'),
+        certificatesDirectory: join(runDirectory, 'certs'),
         composeEnvironment: join(runDirectory, 'compose.env'),
         settings: join(runDirectory, 'settings.json'),
         snapshot: join(runDirectory, 'snapshot.json'),
       },
     });
-    assert.deepEqual(readdirSync(runDirectory).sort(), ['compose.env', 'keycloak.env', 'manifest.json', 'realm', 'settings.json']);
+    assert.deepEqual(readdirSync(runDirectory).sort(), ['certs', 'compose.env', 'keycloak.env', 'manifest.json', 'realm', 'settings.json']);
   });
 
   it('refuses a run directory inside the repository, whose tracked files must stay clean', () => {

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.MediaType;
@@ -49,6 +50,9 @@ class ObservabilityStackE2ETest {
     private static final int GATEWAY_PORT = 8080;
     private static final int KEYCLOAK_PORT = 8180;
 
+    @TempDir
+    private static Path certificates;
+
     private static ComposeContainer stack;
     private static RestClient prometheus;
     private static RestClient grafana;
@@ -61,6 +65,7 @@ class ObservabilityStackE2ETest {
                 .getParent()
                 .resolve("infra/docker-compose.yml")
                 .toFile();
+        E2ESupport.generateCertificates(certificates);
         stack = new ComposeContainer(compose)
                 .withBuild(true)
                 .withOptions("--profile=observability")
@@ -72,6 +77,7 @@ class ObservabilityStackE2ETest {
                         Map.entry("FRAUD_APP_PASSWORD", "compose-fraud-password"),
                         Map.entry("KEYCLOAK_ADMIN_PASSWORD", "compose-keycloak-password"),
                         Map.entry("KEYCLOAK_ENV_FILE", sampleUserPasswords().toString()),
+                        Map.entry("SAGAPAY_CERTS_DIR", certificates.toString()),
                         Map.entry("ORCHESTRATOR_CLIENT_ID", "transfer-orchestrator"),
                         Map.entry("ORCHESTRATOR_CLIENT_SECRET", "compose-client-secret"),
                         Map.entry("SCRAPER_PASSWORD", SCRAPER_PASSWORD),

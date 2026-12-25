@@ -6,6 +6,7 @@ const FILES = {
   manifest: '/run/manifest.json',
   realmDirectory: '/run/realm',
   keycloakEnvironment: '/run/keycloak.env',
+  certificatesDirectory: '/run/certs',
   composeEnvironment: '/run/compose.env',
 };
 
@@ -37,6 +38,7 @@ const ENVIRONMENT = {
   SAGAPAY_SEED_MANIFEST: '/run/manifest.json',
   KEYCLOAK_REALM_DIR: '/run/realm',
   KEYCLOAK_ENV_FILE: '/run/keycloak.env',
+  SAGAPAY_CERTS_DIR: '/run/certs',
   LOAD_GATEWAY_PORT: '18080',
   LOAD_KEYCLOAK_PORT: '18180',
 };

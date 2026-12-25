@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -72,6 +73,9 @@ class LocalStackFraudFlowE2ETest {
     private static final String PKCE_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
     private static final String ISSUER = "http://localhost:8180/realms/sagapay";
 
+    @TempDir
+    private static Path certificates;
+
     private static ComposeContainer stack;
     private static RestClient gateway;
     private static RestClient ledger;
@@ -84,6 +88,7 @@ class LocalStackFraudFlowE2ETest {
                 .getParent()
                 .resolve("infra/docker-compose.yml")
                 .toFile();
+        E2ESupport.generateCertificates(certificates);
         stack = new ComposeContainer(compose)
                 .withBuild(true)
                 .withEnv(Map.ofEntries(
@@ -94,6 +99,7 @@ class LocalStackFraudFlowE2ETest {
                         Map.entry("FRAUD_APP_PASSWORD", "compose-fraud-password"),
                         Map.entry("KEYCLOAK_ADMIN_PASSWORD", "compose-keycloak-password"),
                         Map.entry("KEYCLOAK_ENV_FILE", sampleUserPasswords().toString()),
+                        Map.entry("SAGAPAY_CERTS_DIR", certificates.toString()),
                         Map.entry("ORCHESTRATOR_CLIENT_ID", "transfer-orchestrator"),
                         Map.entry("ORCHESTRATOR_CLIENT_SECRET", "compose-client-secret"),
                         Map.entry("SCRAPER_PASSWORD", SCRAPER_PASSWORD),

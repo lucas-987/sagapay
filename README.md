@@ -108,12 +108,19 @@ The stack sends the client secret and the bearer tokens over plain HTTP and gRPC
 ```bash
 cp .env.example .env     # then fill in every empty password
 cp infra/keycloak.env.example infra/keycloak.env    # and the sample users' passwords
+sh infra/scripts/certs/generate-certificates.sh    # the certificates of the stack, needs openssl
 docker compose --env-file .env -f infra/docker-compose.yml up --build
 ```
 
 The published ports (8080 to 8083, 8180, the databases, Redis and Kafka) are bound on
 `127.0.0.1` only: the stack sends its tokens over plain HTTP, so no other machine reaches it.
 They must be free on the host, so stop any other stack first.
+
+### Certificates
+
+`sh infra/scripts/certs/generate-certificates.sh` creates a local certificate authority and, with P-384 keys, one certificate for each of Keycloak, the orchestrator and the ledger, named after its Compose service (`keycloak`, `transfer-orchestrator`, `ledger-accounts-service`), in `infra/certs/`. Git ignores the directory and the image builds leave it out. Only its owner can enter it, which keeps the keys private on the host, while a container reads the files of the one directory mounted into it. The authority is valid five years and a certificate one year. Running the script again changes nothing, except that it replaces a certificate with less than 30 days left, or one that no longer fits (missing, other name, other key type, not signed by the authority); an authority with less than a year left is replaced with every certificate. `--replace` replaces them all on demand. A last argument writes them to another directory, which `SAGAPAY_CERTS_DIR` then names. After a certificate changes, restart what reads it: `docker compose --env-file .env -f infra/docker-compose.yml restart keycloak`.
+
+Keycloak listens twice. Browsers and the commands below use `http://localhost:8180`, which stays the issuer of every token. Inside the Compose network it also serves TLS at `https://keycloak:8443`, which is not published on the host: it asks for a client certificate without requiring one, and accepts only a certificate of the local authority.
 
 Actuator has a port of its own on every service, never published to the host: gateway 9080, ledger 9081, orchestrator 9082, fraud service 9083. Only the stack's network reaches them, and the application ports serve no Actuator endpoint. `GET /actuator/health` answers `{"status":"UP"}` there with no credential, and the Compose health checks read it. `GET /actuator/prometheus` answers only to the scraper's credential (HTTP Basic, user `SCRAPER_USERNAME`, password `SCRAPER_PASSWORD`): `401` with no credential or with a user token. Health and Prometheus are the only endpoints exposed.
 
@@ -141,6 +148,7 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 | `SAGAPAY_SEED_MANIFEST` | manifest of the accounts the ledger seeds at startup, mounted read-only into it | `infra/seed/sample-manifest.json` |
 | `KEYCLOAK_REALM_DIR` | directory of the realm file Keycloak imports | `infra/keycloak` |
 | `KEYCLOAK_ENV_FILE` | env file that gives the realm's users their passwords | `infra/keycloak.env` |
+| `SAGAPAY_CERTS_DIR` | directory of the certificates made by `generate-certificates.sh` | `infra/certs` |
 | `MAVEN_MIRROR_URL` | optional Maven mirror used by the image builds | empty |
 
 ### Recreating the Kafka data
@@ -172,7 +180,7 @@ node infra/scripts/seed/generate-realm.mjs --manifest infra/seed/sample-manifest
 
 `node infra/scripts/run/load-run.mjs [--profile functional|reference] [--seed 1] [--run-dir <directory>] [--keep]` runs a k6 workload against a stack of its own. It needs Docker, Node and the development dependencies (`npm ci`), and runs k6 from its image (`K6_IMAGE`, default `grafana/k6:2.4.0`) on the host network.
 
-1. It generates a manifest of synthetic identities, the realm that matches it, a password for each identity and the secrets of the stack into the run directory (`--run-dir`, by default a new directory under the system's temporary directory; a directory inside the repository is refused, so nothing of the run is ever tracked). Only its owner can enter the directory it creates, and the files that hold secrets (`keycloak.env`, `compose.env`) are readable by the owner alone. The directory is bind-mounted into containers: the Docker daemon must see the same path, which a daemon on another machine does not unless the path is shared.
+1. It generates a manifest of synthetic identities, the realm that matches it, a password for each identity, the secrets of the stack and its certificates into the run directory (`--run-dir`, by default a new directory under the system's temporary directory; a directory inside the repository is refused, so nothing of the run is ever tracked). Only its owner can enter the directory it creates, and the files that hold secrets (`keycloak.env`, `compose.env`) are readable by the owner alone. The directory is bind-mounted into containers: the Docker daemon must see the same path, which a daemon on another machine does not unless the path is shared.
 2. It starts a Compose project of its own (`sagapay-load-<run>`, `infra/docker-compose.yml` with `infra/docker-compose.load.yml`) that publishes only the gateway and Keycloak, on free ports of the loopback address: any other stack on the same Docker host keeps running beside it, untouched. The ledger seeds the run's manifest at startup. The override turns every fraud rule off so that no transfer waits for a confirmation.
 3. It prints the active settings (the run's settings and the fraud rules of the resolved Compose file).
 4. It snapshots the ledger's opening state into `snapshot.json` of the run directory: the balance of each account, the balances and the debit and credit postings of each currency.
@@ -238,9 +246,7 @@ to its hosts file. The services check that issuer and keep fetching keys and ser
 
 ## Running the frontend stack
 
-Set up `.env` and `infra/keycloak.env` as above. From the backend checkout, use Docker
-Compose 2.24.4 or later and point `SAGAPAY_FRONTEND_DIR` at an absolute path to the
-[frontend checkout](https://github.com/lucas-987/sagapay-frontend). For sibling checkouts:
+Set up `.env`, `infra/keycloak.env` and the certificates as above. From the backend checkout, use Docker Compose 2.24.4 or later and point `SAGAPAY_FRONTEND_DIR` at an absolute path to the [frontend checkout](https://github.com/lucas-987/sagapay-frontend). For sibling checkouts:
 
 ```bash
 export SAGAPAY_FRONTEND_DIR="$(realpath ../sagapay-frontend)"

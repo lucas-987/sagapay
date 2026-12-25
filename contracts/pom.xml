@@ -14,6 +14,10 @@
     <artifactId>contracts</artifactId>
     <description>Contracts shared between modules: gRPC definitions (proto) that several modules compile against, and the AsyncAPI document of the Kafka events</description>
 
+    <properties>
+        <mockito.agent.arguments/>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>io.grpc</groupId>

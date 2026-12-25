@@ -13,7 +13,7 @@ Part of **SagaPay**. Specification, milestones and design decisions:
 | | |
 |---|---|
 | Role | backend services, contracts, local infrastructure |
-| Stack | Java 21, Spring Boot 4, Maven multi-module |
+| Stack | Java 25, Spring Boot 4, Maven multi-module |
 | Related repositories | — |
 
 ## Package layout
@@ -142,6 +142,16 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 | `KEYCLOAK_REALM_DIR` | directory of the realm file Keycloak imports | `infra/keycloak` |
 | `KEYCLOAK_ENV_FILE` | env file that gives the realm's users their passwords | `infra/keycloak.env` |
 | `MAVEN_MIRROR_URL` | optional Maven mirror used by the image builds | empty |
+
+### Recreating the Kafka data
+
+The broker keeps its data inside its container, not in a named volume. A broker may not read the data that a newer version wrote, so after a change of the Kafka version start from an empty broker. `docker compose up` does it when the image changes, since it replaces the container. To do it on demand, with the stack running:
+
+```bash
+docker compose --env-file .env -f infra/docker-compose.yml up -d --force-recreate kafka kafka-init
+```
+
+`kafka-init` creates the topics again. The databases are not touched, and the events that no service had read yet are lost: to start the whole stack from nothing instead, stop it with `docker compose --env-file .env -f infra/docker-compose.yml down --volumes`, then start it again.
 
 ### Observability
 

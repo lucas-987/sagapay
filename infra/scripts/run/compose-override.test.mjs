@@ -95,6 +95,12 @@ describe('the load override of the Compose file', () => {
     assert.deepEqual([source, read_only, bind.create_host_path ?? false], ['/run/certs/keycloak', true, false]);
   });
 
+  it('mounts the certificates of the run that are the ledger’s, and no other service’s, read-only into the ledger', () => {
+    const { source, read_only, bind } = services['ledger-accounts-service'].volumes.find((volume) => volume.target === '/etc/sagapay/certs');
+
+    assert.deepEqual([source, read_only, bind.create_host_path ?? false], ['/run/certs/ledger-accounts-service', true, false]);
+  });
+
   it('keeps the defaults of the local stack when the override is not applied: the sample manifest and the fixed Keycloak port', () => {
     const local = JSON.parse(
       execFileSync('docker', ['compose', '--env-file', COMPOSE_ENVIRONMENT, '-f', infra('docker-compose.yml'), 'config', '--format', 'json'], {

@@ -10,8 +10,8 @@ import java.util.List;
 
 /**
  * Certificates made for one run of the tests, so that no private key is committed: the local
- * authority and certificates of the Compose stack, from the script of the README, and a server
- * certificate the same authority signs for the address the tests reach.
+ * authority and certificates of the Compose stack, from the script of the README, and others the
+ * same authority signs for what the stack never issues.
  */
 public final class TestCertificates {
 
@@ -30,17 +30,37 @@ public final class TestCertificates {
                 directory.toString()));
     }
 
+    /** The authority and certificates of the stack, made once per JVM, on first use. */
+    public static Path shared() {
+        return Shared.DIRECTORY;
+    }
+
     /**
      * A server certificate for the loopback address, which the certificate of the stack does not
      * name, signed by the authority of {@code authorityDirectory}: {@code tls.crt} and
      * {@code tls.key} in {@code directory}.
      */
     public static void issueLoopbackServer(Path authorityDirectory, Path directory) {
+        issue(authorityDirectory, directory, "keycloak", "serverAuth", "DNS:localhost,IP:127.0.0.1", 1);
+    }
+
+    /**
+     * A directory laid out as a service's ({@code tls.crt}, {@code tls.key}, {@code ca.crt}), its
+     * certificate signed by the authority of {@code authorityDirectory}. A negative number of days
+     * makes a certificate that has already expired.
+     */
+    public static Path issue(
+            Path authorityDirectory,
+            Path directory,
+            String commonName,
+            String usage,
+            String alternativeNames,
+            int days) {
         try {
             Files.createDirectories(directory);
             Path extensions = Files.writeString(
                     directory.resolve("extensions.cnf"),
-                    "extendedKeyUsage = serverAuth%nsubjectAltName = DNS:localhost,IP:127.0.0.1%n".formatted());
+                    "extendedKeyUsage = %s%nsubjectAltName = %s%n".formatted(usage, alternativeNames));
             Path request = directory.resolve("tls.csr");
             run(List.of(
                     "openssl",
@@ -52,7 +72,7 @@ public final class TestCertificates {
                     "ec_paramgen_curve:P-384",
                     "-nodes",
                     "-subj",
-                    "/CN=keycloak",
+                    "/CN=" + commonName,
                     "-keyout",
                     directory.resolve("tls.key").toString(),
                     "-out",
@@ -70,11 +90,13 @@ public final class TestCertificates {
                     "-set_serial",
                     String.valueOf(System.nanoTime()),
                     "-days",
-                    "1",
+                    String.valueOf(days),
                     "-extfile",
                     extensions.toString(),
                     "-out",
                     directory.resolve("tls.crt").toString()));
+            Files.copy(authorityDirectory.resolve("ca/ca.crt"), directory.resolve("ca.crt"));
+            return directory;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -98,6 +120,21 @@ public final class TestCertificates {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
+        }
+    }
+
+    private static final class Shared {
+
+        private static final Path DIRECTORY = create();
+
+        private static Path create() {
+            try {
+                Path directory = Files.createTempDirectory("ledger-certs");
+                generate(directory);
+                return directory;
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
         }
     }
 }

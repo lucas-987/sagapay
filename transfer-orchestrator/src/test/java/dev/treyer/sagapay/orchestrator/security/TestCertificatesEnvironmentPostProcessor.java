@@ -6,10 +6,6 @@ import org.springframework.core.Ordered;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Map;
 
 /**
@@ -27,7 +23,12 @@ public class TestCertificatesEnvironmentPostProcessor implements EnvironmentPost
             environment
                     .getPropertySources()
                     .addLast(new MapPropertySource(
-                            "testCertificates", Map.of("ORCHESTRATOR_CERTS_DIR", Generated.ORCHESTRATOR.toString())));
+                            "testCertificates",
+                            Map.of(
+                                    "ORCHESTRATOR_CERTS_DIR",
+                                    TestCertificates.shared()
+                                            .resolve("transfer-orchestrator")
+                                            .toString())));
         }
     }
 
@@ -35,21 +36,5 @@ public class TestCertificatesEnvironmentPostProcessor implements EnvironmentPost
     @Override
     public int getOrder() {
         return Ordered.LOWEST_PRECEDENCE;
-    }
-
-    /** Made once per JVM, on the first context that asks. */
-    private static final class Generated {
-
-        private static final Path ORCHESTRATOR = generate();
-
-        private static Path generate() {
-            try {
-                Path directory = Files.createTempDirectory("orchestrator-certs");
-                TestCertificates.generate(directory);
-                return directory.resolve("transfer-orchestrator");
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }
     }
 }

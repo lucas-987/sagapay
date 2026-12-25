@@ -50,11 +50,19 @@ services:
       # SAGAPAY_SEED_MANIFEST.
       - ${SAGAPAY_SEED_MANIFEST:-./seed/sample-manifest.json}:/seed/manifest.json:ro
       - ledger-accounts-service-logs:/var/log/sagapay
+      # The certificate of its gRPC port, its key and the local authority its callers come from.
+      - type: bind
+        source: ${SAGAPAY_CERTS_DIR:-./certs}/ledger-accounts-service
+        target: /etc/sagapay/certs
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       <<: *log-file-bounds
       # `local` seeds the accounts of the manifest. REST takes a token of the realm and serves its owner's
-      # wallet; gRPC admits only the orchestrator's token. Both are checked against the keys and
-      # issuer below. The gRPC port is not published: only the services of this network reach it.
+      # wallet; gRPC admits only the orchestrator's token, over mutual TLS. Tokens are checked against
+      # the keys and issuer below. The gRPC port is not published: only the services of this network
+      # reach it.
       SPRING_PROFILES_ACTIVE: local
       LEDGER_SEED_MANIFEST_PATH: /seed/manifest.json
       # Spans go to the Collector, which only exists under the observability profile: without it
@@ -169,8 +177,8 @@ services:
       - "127.0.0.1:8082:8082"
     volumes:
       - transfer-orchestrator-logs:/var/log/sagapay
-      # The certificate it logs in to Keycloak with, its key and the local authority, made like
-      # Keycloak's.
+      # The certificate it logs in to Keycloak and calls the ledger with, its key and the local
+      # authority, made like Keycloak's.
       - type: bind
         source: ${SAGAPAY_CERTS_DIR:-./certs}/transfer-orchestrator
         target: /etc/sagapay/certs
@@ -188,8 +196,7 @@ services:
       OAUTH2_ISSUER_URI: http://localhost:8180/realms/sagapay
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
       # The orchestrator's own token for the ledger, which it gets over TLS with its certificate; no
-      # fallback for the client id, it does not start without it. The bearer tokens travel over plain
-      # gRPC here, which only a local stack allows: anywhere else it needs TLS.
+      # fallback for the client id, it does not start without it.
       OAUTH2_TOKEN_URI: https://keycloak:8443/realms/sagapay/protocol/openid-connect/token
       ORCHESTRATOR_CLIENT_ID: ${ORCHESTRATOR_CLIENT_ID}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-orchestrator:5432/orchestrator_svc

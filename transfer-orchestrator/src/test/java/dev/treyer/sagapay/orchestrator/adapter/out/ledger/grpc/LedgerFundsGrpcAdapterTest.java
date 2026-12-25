@@ -12,7 +12,6 @@ import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import dev.treyer.sagapay.orchestrator.security.LedgerContainer;
 import io.grpc.ManagedChannel;
-import io.grpc.ManagedChannelBuilder;
 import io.grpc.Server;
 import io.grpc.Status;
 import io.grpc.inprocess.InProcessChannelBuilder;
@@ -57,9 +56,7 @@ class LedgerFundsGrpcAdapterTest {
 
     @BeforeAll
     static void setUp() {
-        channel = ManagedChannelBuilder.forAddress(LEDGER.getHost(), LEDGER.getMappedPort(9091))
-                .usePlaintext()
-                .build();
+        channel = LedgerContainer.channel(LEDGER);
         adapter = new LedgerFundsGrpcAdapter(
                 channel,
                 new LedgerProperties(new LedgerProperties.Grpc(5000)),

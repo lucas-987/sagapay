@@ -10,13 +10,14 @@ import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
+import dev.treyer.sagapay.orchestrator.security.TestCertificates;
 import dev.treyer.sagapay.orchestrator.security.TestJwtConfiguration;
 import dev.treyer.sagapay.orchestrator.security.TestTokens;
 import io.grpc.Context;
 import io.grpc.Contexts;
+import io.grpc.Grpc;
 import io.grpc.Metadata;
 import io.grpc.Server;
-import io.grpc.ServerBuilder;
 import io.grpc.ServerCall;
 import io.grpc.ServerCallHandler;
 import io.grpc.ServerInterceptor;
@@ -106,7 +107,7 @@ class LedgerCallTracePropagationTest {
             }
         };
         try {
-            return ServerBuilder.forPort(0)
+            return Grpc.newServerBuilderForPort(0, TestCertificates.loopbackLedgerCredentials())
                     .intercept(remember)
                     .addService(new LedgerServiceGrpc.LedgerServiceImplBase() {
                         @Override

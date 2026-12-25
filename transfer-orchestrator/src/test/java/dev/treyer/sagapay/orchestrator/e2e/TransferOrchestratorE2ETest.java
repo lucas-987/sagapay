@@ -8,7 +8,6 @@ import dev.treyer.sagapay.orchestrator.adapter.out.ledger.grpc.FixedLedgerTokenP
 import dev.treyer.sagapay.orchestrator.security.LedgerContainer;
 import dev.treyer.sagapay.orchestrator.security.TestJwtConfiguration;
 import io.grpc.ManagedChannel;
-import io.grpc.ManagedChannelBuilder;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -74,9 +73,7 @@ class TransferOrchestratorE2ETest {
 
     @BeforeAll
     static void setUpLedgerGrpcStub() {
-        ledgerChannel = ManagedChannelBuilder.forAddress(LEDGER.getHost(), LEDGER.getMappedPort(9091))
-                .usePlaintext()
-                .build();
+        ledgerChannel = LedgerContainer.channel(LEDGER);
         ledgerStub = LedgerServiceGrpc.newBlockingStub(ledgerChannel).withInterceptors(LedgerContainer.serviceToken());
     }
 

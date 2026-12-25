@@ -70,6 +70,18 @@ class ComposeCredentialsTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void theLedgerMountsItsOwnCertificatesAndNoOtherServices() throws IOException {
+        assertThat((List<Object>) serviceOf("ledger-accounts-service").get("volumes"))
+                .contains(Map.of(
+                        "type", "bind",
+                        "source", "${SAGAPAY_CERTS_DIR:-./certs}/ledger-accounts-service",
+                        "target", "/etc/sagapay/certs",
+                        "read_only", true,
+                        "bind", Map.of("create_host_path", false)));
+    }
+
+    @Test
     void theLedgerChecksTokensAgainstTheRealmOfTheOrchestrator() throws IOException {
         Map<String, Object> ledger = environmentOf("ledger-accounts-service");
         Map<String, Object> orchestrator = environmentOf("transfer-orchestrator");

@@ -1,5 +1,8 @@
 package dev.treyer.sagapay.orchestrator.security;
 
+import io.grpc.ServerCredentials;
+import io.grpc.TlsServerCredentials;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -30,12 +33,51 @@ public final class TestCertificates {
                 directory.toString()));
     }
 
+    /** The authority and certificates of the stack, made once per JVM, on first use. */
+    public static Path shared() {
+        return Shared.DIRECTORY;
+    }
+
+    /**
+     * The directory of a ledger the tests reach on the loopback address, which the certificate of the
+     * stack does not name: the shared authority signs one that does.
+     */
+    public static Path loopbackLedger() {
+        return LoopbackLedger.DIRECTORY;
+    }
+
+    /** The TLS of a stand-in ledger on the loopback address, which requires a client certificate. */
+    public static ServerCredentials loopbackLedgerCredentials() {
+        try {
+            return TlsServerCredentials.newBuilder()
+                    .keyManager(
+                            loopbackLedger().resolve("tls.crt").toFile(),
+                            loopbackLedger().resolve("tls.key").toFile())
+                    .trustManager(loopbackLedger().resolve("ca.crt").toFile())
+                    .clientAuth(TlsServerCredentials.ClientAuth.REQUIRE)
+                    .build();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     /**
      * A directory laid out as a service's ({@code tls.crt}, {@code tls.key}, {@code ca.crt}), its
      * certificate signed by the authority of {@code authorityDirectory}.
      */
     public static Path issue(
             Path authorityDirectory, Path directory, String commonName, String usage, String alternativeNames) {
+        return issue(authorityDirectory, directory, commonName, usage, alternativeNames, 1);
+    }
+
+    /** A negative number of days makes a certificate that has already expired. */
+    public static Path issue(
+            Path authorityDirectory,
+            Path directory,
+            String commonName,
+            String usage,
+            String alternativeNames,
+            int days) {
         try {
             Files.createDirectories(directory);
             Path extensions = Files.writeString(
@@ -70,7 +112,7 @@ public final class TestCertificates {
                     "-set_serial",
                     String.valueOf(System.nanoTime()),
                     "-days",
-                    "1",
+                    String.valueOf(days),
                     "-extfile",
                     extensions.toString(),
                     "-out",
@@ -100,6 +142,39 @@ public final class TestCertificates {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
+        }
+    }
+
+    private static final class Shared {
+
+        private static final Path DIRECTORY = create();
+
+        private static Path create() {
+            try {
+                Path directory = Files.createTempDirectory("orchestrator-certs");
+                generate(directory);
+                return directory;
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+    }
+
+    private static final class LoopbackLedger {
+
+        private static final Path DIRECTORY = create();
+
+        private static Path create() {
+            try {
+                return issue(
+                        shared(),
+                        Files.createTempDirectory("ledger-server-cert"),
+                        "ledger-accounts-service",
+                        "serverAuth",
+                        "DNS:localhost,IP:127.0.0.1");
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
         }
     }
 }

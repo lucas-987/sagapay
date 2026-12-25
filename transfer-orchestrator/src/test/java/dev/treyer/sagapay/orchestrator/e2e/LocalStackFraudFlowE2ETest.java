@@ -1,6 +1,18 @@
 package dev.treyer.sagapay.orchestrator.e2e;
 
+import dev.treyer.sagapay.common.v1.Money;
+import dev.treyer.sagapay.ledger.v1.GetBalanceRequest;
+import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
+import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
 import dev.treyer.sagapay.orchestrator.adapter.in.rest.ActivityStreamSupport;
+import dev.treyer.sagapay.orchestrator.security.TestCertificates;
+import io.grpc.Grpc;
+import io.grpc.ManagedChannel;
+import io.grpc.Metadata;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import io.grpc.TlsChannelCredentials;
+import io.grpc.stub.MetadataUtils;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -11,6 +23,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.ssl.SslBundle;
+import org.springframework.boot.ssl.pem.PemSslStoreBundle;
+import org.springframework.boot.ssl.pem.PemSslStoreDetails;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -43,9 +58,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -70,6 +89,9 @@ class LocalStackFraudFlowE2ETest {
     private static final int ORCHESTRATOR_PORT = 8082;
     private static final int FRAUD_PORT = 8083;
     private static final int KEYCLOAK_PORT = 8180;
+    // Neither is published by the stack: the test reaches them as a program inside its network would.
+    private static final int LEDGER_GRPC_PORT = 9091;
+    private static final int KEYCLOAK_TLS_PORT = 8443;
     private static final String PKCE_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
     private static final String ISSUER = "http://localhost:8180/realms/sagapay";
 
@@ -112,6 +134,10 @@ class LocalStackFraudFlowE2ETest {
                         LEDGER_PORT,
                         Wait.forHealthcheck().withStartupTimeout(Duration.ofMinutes(10)))
                 .withExposedService(
+                        "ledger-accounts-service",
+                        LEDGER_GRPC_PORT,
+                        Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(10)))
+                .withExposedService(
                         "transfer-orchestrator",
                         ORCHESTRATOR_PORT,
                         Wait.forHealthcheck().withStartupTimeout(Duration.ofMinutes(10)))
@@ -122,7 +148,11 @@ class LocalStackFraudFlowE2ETest {
                 .withExposedService(
                         "keycloak",
                         KEYCLOAK_PORT,
-                        Wait.forHttp("/realms/sagapay").withStartupTimeout(Duration.ofMinutes(10)));
+                        Wait.forHttp("/realms/sagapay").withStartupTimeout(Duration.ofMinutes(10)))
+                .withExposedService(
+                        "keycloak",
+                        KEYCLOAK_TLS_PORT,
+                        Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(10)));
         stack.start();
         gateway = clientOf("api-gateway", GATEWAY_PORT);
         ledger = clientOf("ledger-accounts-service", LEDGER_PORT);
@@ -301,9 +331,120 @@ class LocalStackFraudFlowE2ETest {
         return (String) token.get("access_token");
     }
 
+    /**
+     * The token the orchestrator calls the ledger with, as it obtains it: over TLS, with its
+     * certificate. The connection is made to the mapped port, but Keycloak's certificate is checked
+     * for the name it has inside the network.
+     */
+    private static String orchestratorToken() throws Exception {
+        String form = "grant_type=client_credentials&client_id=transfer-orchestrator";
+        String request = "POST /realms/sagapay/protocol/openid-connect/token HTTP/1.0\r\n"
+                + "Host: keycloak:" + KEYCLOAK_TLS_PORT + "\r\n"
+                + "Content-Type: application/x-www-form-urlencoded\r\n"
+                + "Content-Length: " + form.length() + "\r\n\r\n"
+                + form;
+        String directory = "file:" + certificates.resolve("transfer-orchestrator") + "/";
+        SSLContext context = SslBundle.of(new PemSslStoreBundle(
+                        PemSslStoreDetails.forCertificate(directory + "tls.crt").withPrivateKey(directory + "tls.key"),
+                        PemSslStoreDetails.forCertificate(directory + "ca.crt")))
+                .createSslContext();
+        try (Socket plain = new Socket(
+                        stack.getServiceHost("keycloak", KEYCLOAK_TLS_PORT),
+                        stack.getServicePort("keycloak", KEYCLOAK_TLS_PORT));
+                SSLSocket tls = (SSLSocket)
+                        context.getSocketFactory().createSocket(plain, "keycloak", KEYCLOAK_TLS_PORT, true)) {
+            SSLParameters parameters = tls.getSSLParameters();
+            parameters.setEndpointIdentificationAlgorithm("HTTPS");
+            tls.setSSLParameters(parameters);
+            tls.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+            String answer = new String(tls.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            Map<?, ?> body =
+                    JsonMapper.builder().build().readValue(answer.substring(answer.indexOf("\r\n\r\n") + 4), Map.class);
+            return (String) body.get("access_token");
+        }
+    }
+
+    private static ManagedChannel ledgerGrpcChannel(Path clientCertificate) throws IOException {
+        return Grpc.newChannelBuilder(
+                        stack.getServiceHost("ledger-accounts-service", LEDGER_GRPC_PORT) + ":"
+                                + stack.getServicePort("ledger-accounts-service", LEDGER_GRPC_PORT),
+                        TlsChannelCredentials.newBuilder()
+                                .trustManager(
+                                        clientCertificate.resolve("ca.crt").toFile())
+                                .keyManager(
+                                        clientCertificate.resolve("tls.crt").toFile(),
+                                        clientCertificate.resolve("tls.key").toFile())
+                                .build())
+                .overrideAuthority("ledger-accounts-service")
+                .build();
+    }
+
+    private static LedgerServiceGrpc.LedgerServiceBlockingStub ledgerGrpc(ManagedChannel channel, String token) {
+        Metadata headers = new Metadata();
+        headers.put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), "Bearer " + token);
+        return LedgerServiceGrpc.newBlockingStub(channel)
+                .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
+                .withDeadlineAfter(30, TimeUnit.SECONDS);
+    }
+
     private static Map<?, ?> claimsOf(String jwt) {
         byte[] payload = Base64.getUrlDecoder().decode(jwt.split("\\.")[1]);
         return JsonMapper.builder().build().readValue(payload, Map.class);
+    }
+
+    @Test
+    @DisplayName("A token stolen from the orchestrator is refused with another certificate of the authority")
+    void aTokenStolenFromTheOrchestratorIsRefusedWithAnotherCertificate() throws Exception {
+        String stolenToken = orchestratorToken();
+        Path thief = TestCertificates.issue(
+                certificates,
+                certificates.resolve("thief"),
+                "transfer-orchestrator",
+                "clientAuth",
+                "DNS:transfer-orchestrator");
+        String victimToken = tokenFor("julien");
+        UUID victim = E2ESupport.lookupAccountId(ledger, "julien", victimToken);
+        UUID accomplice = E2ESupport.lookupAccountId(ledger, "gina", victimToken);
+        Map<?, ?> walletBefore = walletOf(victimToken);
+        ManagedChannel orchestratorChannel = ledgerGrpcChannel(certificates.resolve("transfer-orchestrator"));
+        ManagedChannel thiefChannel = ledgerGrpcChannel(thief);
+        try {
+            // The token itself is good: with the certificate it is bound to, the ledger answers.
+            assertThat(ledgerGrpc(orchestratorChannel, stolenToken)
+                            .getBalance(GetBalanceRequest.newBuilder()
+                                    .setAccountId(victim.toString())
+                                    .build())
+                            .getBalance()
+                            .getCurrency())
+                    .isEqualTo("EUR");
+
+            assertThatThrownBy(() -> ledgerGrpc(thiefChannel, stolenToken)
+                            .reserveFunds(ReserveFundsRequest.newBuilder()
+                                    .setTransferId(UUID.randomUUID().toString())
+                                    .setFromAccountId(victim.toString())
+                                    .setToAccountId(accomplice.toString())
+                                    .setAmount(Money.newBuilder()
+                                            .setCurrency("EUR")
+                                            .setAmount("40.00")
+                                            .build())
+                                    .build()))
+                    .isInstanceOfSatisfying(
+                            StatusRuntimeException.class,
+                            e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.UNAUTHENTICATED));
+
+            assertThat(walletOf(victimToken)).isEqualTo(walletBefore);
+        } finally {
+            orchestratorChannel.shutdownNow();
+            thiefChannel.shutdownNow();
+        }
+    }
+
+    private static Map<?, ?> walletOf(String token) {
+        return ledger.get()
+                .uri("/v1/wallet")
+                .headers(headers -> headers.setBearerAuth(token))
+                .retrieve()
+                .body(Map.class);
     }
 
     @Test

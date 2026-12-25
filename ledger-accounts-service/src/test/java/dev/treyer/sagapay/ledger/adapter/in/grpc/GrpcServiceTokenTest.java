@@ -217,6 +217,17 @@ class GrpcServiceTokenTest {
     }
 
     @Test
+    void aServiceTokenBoundToAClientCertificateIsAccepted() {
+        String token = TestTokens.token()
+                .boundToCertificate("sX9SdiHAq2HyXpHTmNh5GQ5AFDiUzXZmg3wH0dGdWqM")
+                .build();
+
+        assertThat(reserve(UUID.randomUUID().toString(), newAccount(), "Bearer " + token)
+                        .getStatus())
+                .isEqualTo(ReserveFundsResponse.Status.STATUS_OK);
+    }
+
+    @Test
     void theKeysAreNotReadAgainOnceCached() {
         UUID accountId = newAccount();
         reserve(

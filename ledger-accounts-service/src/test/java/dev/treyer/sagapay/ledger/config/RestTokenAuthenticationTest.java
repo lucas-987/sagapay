@@ -97,6 +97,16 @@ class RestTokenAuthenticationTest {
         assertThat(get("/v1/wallet", tokenOf(UUID.randomUUID())).statusCode()).isEqualTo(404);
     }
 
+    @Test
+    void aTokenBoundToACertificateIsRefusedWithoutThatCertificate() throws Exception {
+        String bound = TestTokens.token()
+                .subject(UUID.randomUUID().toString())
+                .boundToCertificate("sX9SdiHAq2HyXpHTmNh5GQ5AFDiUzXZmg3wH0dGdWqM")
+                .build();
+
+        assertThat(get("/v1/wallet", bound).statusCode()).isEqualTo(401);
+    }
+
     private HttpResponse<String> call(String method, String path, String token) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .method(method, HttpRequest.BodyPublishers.noBody());

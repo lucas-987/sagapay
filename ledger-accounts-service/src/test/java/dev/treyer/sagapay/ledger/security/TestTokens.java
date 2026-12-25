@@ -20,6 +20,7 @@ import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Tokens signed with keys generated for the test JVM only: no private key is committed. A
@@ -70,6 +71,7 @@ public final class TestTokens {
         private String keyId = KEY_ID;
         private String subject = "service-account-test";
         private Instant expiresAt = Instant.now().plusSeconds(300);
+        private String certificateThumbprint;
 
         public Builder signedByAnotherKey() {
             this.key = OTHER_KEY;
@@ -104,6 +106,12 @@ public final class TestTokens {
             return this;
         }
 
+        /** The confirmation claim of a token bound to a client certificate (RFC 8705). */
+        public Builder boundToCertificate(String thumbprint) {
+            this.certificateThumbprint = thumbprint;
+            return this;
+        }
+
         public Builder expired() {
             this.expiresAt = Instant.now().minusSeconds(3600);
             return this;
@@ -119,6 +127,9 @@ public final class TestTokens {
                         .expirationTime(Date.from(expiresAt));
                 if (scope != null) {
                     claims.claim("scope", scope);
+                }
+                if (certificateThumbprint != null) {
+                    claims.claim("cnf", Map.of("x5t#S256", certificateThumbprint));
                 }
                 SignedJWT jwt = new SignedJWT(
                         new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(keyId).build(), claims.build());

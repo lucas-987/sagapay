@@ -94,6 +94,30 @@ class SecretPropertyRulesTest {
     }
 
     @Test
+    void theFileLocationOfAPrivateKeyPasses() throws IOException {
+        write(
+                "application.properties",
+                "spring.ssl.bundle.pem.client.keystore.private-key=file:${CERTS_DIR:/etc/certs}/tls.key\n");
+
+        assertThat(SecretPropertyRules.listBreaches(resources)).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0} is refused")
+    @ValueSource(
+            strings = {
+                // Key material, not a location.
+                "spring.ssl.bundle.pem.client.keystore.private-key=-----BEGIN PRIVATE KEY-----",
+                "spring.ssl.bundle.pem.client.keystore.private-key=${PRIVATE_KEY:fallback}",
+                // Only the key of a certificate is given as a file.
+                "spring.datasource.password=file:/etc/secrets/password"
+            })
+    void aSecretThatIsNotThePrivateKeyOfAFileIsRefused(String property) throws IOException {
+        write("application.properties", property + "\n");
+
+        assertThat(SecretPropertyRules.listBreaches(resources)).hasSize(1);
+    }
+
+    @Test
     void theFileOfAProfileIsReadAndOtherFilesAreNot() throws IOException {
         write("application-local.properties", "spring.datasource.password=local\n");
         write("other.properties", "spring.datasource.password=other\n");

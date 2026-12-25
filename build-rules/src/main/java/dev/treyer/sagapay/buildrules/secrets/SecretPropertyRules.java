@@ -18,7 +18,9 @@ import java.util.stream.Stream;
 /**
  * The rules of the secrets a service reads from its committed properties files, shared by the tests
  * of the services. A secret is read from the environment with no fallback, so an absent value fails
- * the startup rather than leaving a guessable credential in the repository.
+ * the startup rather than leaving a guessable credential in the repository. The private key of a
+ * certificate may be given as the location of its file, which holds no secret: key material never
+ * starts with that prefix.
  */
 public final class SecretPropertyRules {
 
@@ -33,6 +35,9 @@ public final class SecretPropertyRules {
     // Read from the environment by relaxed binding, never from a file: a placeholder with no value
     // would bind as its own text.
     private static final String SCRAPER_PREFIX = "scraper.";
+
+    private static final String PRIVATE_KEY_SUFFIX = ".private-key";
+    private static final String FILE_LOCATION_PREFIX = "file:";
 
     private static final Set<String> SECRET_WORDS =
             Set.of("password", "secret", "token", "credential", "credentials", "key", "code");
@@ -54,6 +59,7 @@ public final class SecretPropertyRules {
                 if (key.startsWith(SCRAPER_PREFIX)) {
                     breaches.add(where + " sets the scraper's credential, which only the environment sets");
                 } else if (isSecret(key)
+                        && !isFileOfPrivateKey(key, value)
                         && !PLACEHOLDER_WITHOUT_DEFAULT.matcher(value).matches()) {
                     breaches.add(where + " is a secret: its value must be ${ENVIRONMENT_VARIABLE} with no default");
                 }
@@ -66,6 +72,10 @@ public final class SecretPropertyRules {
         String lastSegment = key.substring(key.lastIndexOf('.') + 1);
         String[] words = WORD_BOUNDARY.split(lastSegment);
         return SECRET_WORDS.contains(words[words.length - 1].toLowerCase(Locale.ROOT));
+    }
+
+    private static boolean isFileOfPrivateKey(String key, String value) {
+        return key.endsWith(PRIVATE_KEY_SUFFIX) && value.startsWith(FILE_LOCATION_PREFIX);
     }
 
     private static List<Path> listPropertiesFiles(Path resources) {

@@ -1,4 +1,4 @@
-# Every published port binds the loopback address: the stack carries its tokens and secrets over
+# Every published port binds the loopback address: the stack carries its tokens and passwords over
 # plain HTTP, so only the machine that runs it may reach it. The management ports (9080 to 9083)
 # carry Actuator and are never published: only the services' network reaches them.
 # Every container's standard output is bounded on disk: Docker's default driver keeps it all
@@ -169,22 +169,29 @@ services:
       - "127.0.0.1:8082:8082"
     volumes:
       - transfer-orchestrator-logs:/var/log/sagapay
+      # The certificate it logs in to Keycloak with, its key and the local authority, made like
+      # Keycloak's.
+      - type: bind
+        source: ${SAGAPAY_CERTS_DIR:-./certs}/transfer-orchestrator
+        target: /etc/sagapay/certs
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       <<: *log-file-bounds
       SPRING_PROFILES_ACTIVE: local
       # Spans go to the Collector, which only exists under the observability profile: without it
       # the exporter reports a failed export and the service carries on.
       OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
-      # The issuer a token names is Keycloak's public address; keys and service tokens stay on the
-      # internal address, which every container resolves.
+      # The issuer a token names is Keycloak's public address; keys and service tokens are fetched at
+      # the internal addresses, which every container resolves.
       OAUTH2_ISSUER_URI: http://localhost:8180/realms/sagapay
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
-      # The orchestrator's own credential for the ledger; no fallback, it does not start without them.
-      # The secret and the bearer tokens travel over plain HTTP and gRPC here, which only a local
-      # stack allows: anywhere else both need TLS.
-      OAUTH2_TOKEN_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/token
+      # The orchestrator's own token for the ledger, which it gets over TLS with its certificate; no
+      # fallback for the client id, it does not start without it. The bearer tokens travel over plain
+      # gRPC here, which only a local stack allows: anywhere else it needs TLS.
+      OAUTH2_TOKEN_URI: https://keycloak:8443/realms/sagapay/protocol/openid-connect/token
       ORCHESTRATOR_CLIENT_ID: ${ORCHESTRATOR_CLIENT_ID}
-      ORCHESTRATOR_CLIENT_SECRET: ${ORCHESTRATOR_CLIENT_SECRET:?set ORCHESTRATOR_CLIENT_SECRET in .env}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-orchestrator:5432/orchestrator_svc
       SPRING_DATASOURCE_USERNAME: ${ORCHESTRATOR_APP_USERNAME:-orchestrator_app}
       SPRING_DATASOURCE_PASSWORD: ${ORCHESTRATOR_APP_PASSWORD}
@@ -335,8 +342,6 @@ services:
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
-      # Read by the realm import as the secret of the orchestrator's client.
-      ORCHESTRATOR_CLIENT_SECRET: ${ORCHESTRATOR_CLIENT_SECRET:?set ORCHESTRATOR_CLIENT_SECRET in .env}
       # One fixed public address, the one a browser reaches, so a token carries the same issuer
       # whether it was fetched from the host or from inside the network (keycloak:8180).
       KC_HOSTNAME: http://localhost:8180

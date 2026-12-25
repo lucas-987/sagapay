@@ -14,13 +14,11 @@ import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.Base64;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -29,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.ExpectedCount.once;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.headerDoesNotExist;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
@@ -46,20 +45,11 @@ class SpringLedgerTokenProviderTest {
             .build();
     private final AdjustableClock clock = new AdjustableClock();
 
-    private SpringLedgerTokenProvider provider(String secret) {
+    private SpringLedgerTokenProvider provider() {
         return new SpringLedgerTokenProvider(
                 builder.build(),
-                new LedgerAuthProperties("transfer-orchestrator", secret, URI.create(TOKEN_URL), SKEW_MS, 2000),
+                new LedgerAuthProperties("transfer-orchestrator", URI.create(TOKEN_URL), SKEW_MS, 2000),
                 clock);
-    }
-
-    private SpringLedgerTokenProvider provider() {
-        return provider("s3cret");
-    }
-
-    private static String basic(String id, String encodedSecret) {
-        return "Basic "
-                + Base64.getEncoder().encodeToString((id + ":" + encodedSecret).getBytes(StandardCharsets.UTF_8));
     }
 
     private static String grant(String token, int expiresIn) {
@@ -72,26 +62,15 @@ class SpringLedgerTokenProviderTest {
     }
 
     @Test
-    void theTokenIsFetchedWithTheClientCredentialsGrant() {
+    void theTokenIsFetchedWithTheClientCredentialsGrantAndNoCredentialInTheRequest() {
         idp.expect(once(), requestTo(TOKEN_URL))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("Content-Type", "application/x-www-form-urlencoded"))
-                .andExpect(header("Authorization", basic("transfer-orchestrator", "s3cret")))
-                .andExpect(content().string("grant_type=client_credentials"))
+                .andExpect(headerDoesNotExist("Authorization"))
+                .andExpect(content().string("grant_type=client_credentials&client_id=transfer-orchestrator"))
                 .andRespond(withSuccess(grant("t1", 300), MediaType.APPLICATION_JSON));
 
         assertThat(provider().token()).isEqualTo("t1");
-
-        idp.verify();
-    }
-
-    @Test
-    void theSecretIsFormEncodedBeforeBasicEncodingSoThatNoCharacterChangesItsMeaning() {
-        idp.expect(once(), requestTo(TOKEN_URL))
-                .andExpect(header("Authorization", basic("transfer-orchestrator", "p%2Bs%2Fw%3Dd%26x+y")))
-                .andRespond(withSuccess(grant("t1", 300), MediaType.APPLICATION_JSON));
-
-        assertThat(provider("p+s/w=d&x y").token()).isEqualTo("t1");
 
         idp.verify();
     }

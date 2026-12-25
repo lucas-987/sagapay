@@ -4,13 +4,15 @@ import com.sun.net.httpserver.HttpServer;
 import dev.treyer.sagapay.orchestrator.config.LedgerAuthProperties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.ssl.DefaultSslBundleRegistry;
+import org.springframework.boot.ssl.SslBundle;
+import org.springframework.boot.ssl.SslStoreBundle;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
-import java.util.Base64;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -36,6 +38,14 @@ class SpringLedgerTokenProviderHttpTest {
         return URI.create("http://localhost:" + server.getAddress().getPort() + "/token");
     }
 
+    /** The JVM's default trust is enough: the server of this test speaks plain HTTP. */
+    private static SpringLedgerTokenProvider provider(URI tokenUri, long requestTimeoutMs) {
+        return new SpringLedgerTokenProvider(
+                new LedgerAuthProperties("transfer-orchestrator", tokenUri, 30_000, requestTimeoutMs),
+                Clock.systemUTC(),
+                new DefaultSslBundleRegistry("ledger-auth", SslBundle.of(SslStoreBundle.NONE)));
+    }
+
     @Test
     void theGrantIsPostedAsAFormAndTheTokenIsRead() throws IOException {
         AtomicReference<String> method = new AtomicReference<>();
@@ -54,18 +64,14 @@ class SpringLedgerTokenProviderHttpTest {
             exchange.getResponseBody().write(answer);
             exchange.close();
         });
-        SpringLedgerTokenProvider provider = new SpringLedgerTokenProvider(
-                new LedgerAuthProperties("transfer-orchestrator", "s3cret", tokenUri, 30_000, 2000), Clock.systemUTC());
+        SpringLedgerTokenProvider provider = provider(tokenUri, 2000);
 
         assertThat(provider.token()).isEqualTo("t1");
 
         assertThat(method).hasValue("POST");
         assertThat(contentType).hasValue("application/x-www-form-urlencoded");
-        assertThat(authorization)
-                .hasValue("Basic "
-                        + Base64.getEncoder()
-                                .encodeToString("transfer-orchestrator:s3cret".getBytes(StandardCharsets.UTF_8)));
-        assertThat(body).hasValue("grant_type=client_credentials");
+        assertThat(authorization).hasValue(null);
+        assertThat(body).hasValue("grant_type=client_credentials&client_id=transfer-orchestrator");
     }
 
     @Test
@@ -78,8 +84,7 @@ class SpringLedgerTokenProviderHttpTest {
             }
             exchange.close();
         });
-        SpringLedgerTokenProvider provider = new SpringLedgerTokenProvider(
-                new LedgerAuthProperties("transfer-orchestrator", "s3cret", tokenUri, 30_000, 200), Clock.systemUTC());
+        SpringLedgerTokenProvider provider = provider(tokenUri, 200);
 
         assertThatThrownBy(provider::token)
                 .isInstanceOf(LedgerTokenUnavailableException.class)

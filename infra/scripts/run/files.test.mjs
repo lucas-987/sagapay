@@ -63,7 +63,7 @@ describe('prepareRunFiles', () => {
     // The eight passwords of the stack are drawn first, then one for each identity in manifest order.
     assert.deepEqual(
       passwords,
-      Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`load-${String(index + 1).padStart(6, '0')}`, `password-${index + 9}`])),
+      Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`load-${String(index + 1).padStart(6, '0')}`, `password-${index + 8}`])),
     );
     for (const file of ['manifest.json', 'realm/sagapay-realm.json']) {
       assert.ok(Object.values(passwords).every((password) => !readFileSync(join(runDirectory, file), 'utf8').includes(password)));
@@ -83,8 +83,7 @@ describe('prepareRunFiles', () => {
         'SCRAPER_PASSWORD=password-5',
         'KEYCLOAK_ADMIN_PASSWORD=password-6',
         'ORCHESTRATOR_CLIENT_ID=transfer-orchestrator',
-        'ORCHESTRATOR_CLIENT_SECRET=password-7',
-        'SAGAPAY_FRAUD_VERIFICATION_CODE=password-8',
+        'SAGAPAY_FRAUD_VERIFICATION_CODE=password-7',
         '',
       ].join('\n'),
     );
@@ -95,7 +94,7 @@ describe('prepareRunFiles', () => {
 
     assert.equal(
       readFileSync(join(runDirectory, 'compose.env'), 'utf8').split('\n').at(-2),
-      'GRAFANA_ADMIN_PASSWORD=password-9',
+      'GRAFANA_ADMIN_PASSWORD=password-8',
     );
   });
 

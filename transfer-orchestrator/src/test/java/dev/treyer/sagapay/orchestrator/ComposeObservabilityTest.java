@@ -67,7 +67,6 @@ class ComposeObservabilityTest {
                 .toList();
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.environment().put("SCRAPER_PASSWORD", "any");
-        builder.environment().put("ORCHESTRATOR_CLIENT_SECRET", "any");
         Process process = builder.start();
         String services = new String(process.getInputStream().readAllBytes());
         assertThat(process.waitFor()).isZero();

@@ -102,8 +102,8 @@ with the `local` profile: the ledger seeds sample accounts (`marco` holds 150000
 The orchestrator and the ledger refuse a call without a valid token, and the orchestrator's own
 calls to the ledger carry a token of its own, which the ledger's gRPC API admits. The ledger's
 REST API serves each token's owner their own wallet.
-The stack sends the client secret and the bearer tokens over plain HTTP and gRPC, with the realm's
-`sslRequired` at `none`: that is for a local stack only, anywhere else both need TLS.
+
+The orchestrator logs in to Keycloak with its certificate, over TLS, and its token is bound to that certificate (RFC 8705); it has no client secret and does not start without its certificate and key. The stack still sends the bearer tokens over plain HTTP and gRPC, with the realm's `sslRequired` at `none`: that is for a local stack only, anywhere else both need TLS.
 
 ```bash
 cp .env.example .env     # then fill in every empty password
@@ -118,9 +118,9 @@ They must be free on the host, so stop any other stack first.
 
 ### Certificates
 
-`sh infra/scripts/certs/generate-certificates.sh` creates a local certificate authority and, with P-384 keys, one certificate for each of Keycloak, the orchestrator and the ledger, named after its Compose service (`keycloak`, `transfer-orchestrator`, `ledger-accounts-service`), in `infra/certs/`. Git ignores the directory and the image builds leave it out. Only its owner can enter it, which keeps the keys private on the host, while a container reads the files of the one directory mounted into it. The authority is valid five years and a certificate one year. Running the script again changes nothing, except that it replaces a certificate with less than 30 days left, or one that no longer fits (missing, other name, other key type, not signed by the authority); an authority with less than a year left is replaced with every certificate. `--replace` replaces them all on demand. A last argument writes them to another directory, which `SAGAPAY_CERTS_DIR` then names. After a certificate changes, restart what reads it: `docker compose --env-file .env -f infra/docker-compose.yml restart keycloak`.
+`sh infra/scripts/certs/generate-certificates.sh` creates a local certificate authority and, with P-384 keys, one certificate for each of Keycloak, the orchestrator and the ledger, named after its Compose service (`keycloak`, `transfer-orchestrator`, `ledger-accounts-service`), in `infra/certs/`. Git ignores the directory and the image builds leave it out. Only its owner can enter it, which keeps the keys private on the host, while a container reads the files of the one directory mounted into it. The authority is valid five years and a certificate one year. Running the script again changes nothing, except that it replaces a certificate with less than 30 days left, or one that no longer fits (missing, other name, other key type, not signed by the authority); an authority with less than a year left is replaced with every certificate. `--replace` replaces them all on demand. A last argument writes them to another directory, which `SAGAPAY_CERTS_DIR` then names. After a certificate changes, restart what reads it: `docker compose --env-file .env -f infra/docker-compose.yml restart keycloak transfer-orchestrator`.
 
-Keycloak listens twice. Browsers and the commands below use `http://localhost:8180`, which stays the issuer of every token. Inside the Compose network it also serves TLS at `https://keycloak:8443`, which is not published on the host: it asks for a client certificate without requiring one, and accepts only a certificate of the local authority.
+Keycloak listens twice. Browsers and the commands below use `http://localhost:8180`, which stays the issuer of every token. Inside the Compose network it also serves TLS at `https://keycloak:8443`, which is not published on the host: it asks for a client certificate without requiring one, and accepts only a certificate of the local authority. The orchestrator logs in there with its own certificate: the realm admits the certificate whose subject is `CN=transfer-orchestrator`, and writes its fingerprint into the token (`cnf`, `x5t#S256`).
 
 Actuator has a port of its own on every service, never published to the host: gateway 9080, ledger 9081, orchestrator 9082, fraud service 9083. Only the stack's network reaches them, and the application ports serve no Actuator endpoint. `GET /actuator/health` answers `{"status":"UP"}` there with no credential, and the Compose health checks read it. `GET /actuator/prometheus` answers only to the scraper's credential (HTTP Basic, user `SCRAPER_USERNAME`, password `SCRAPER_PASSWORD`): `401` with no credential or with a user token. Health and Prometheus are the only endpoints exposed.
 
@@ -133,7 +133,6 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 | `SCRAPER_USERNAME` | user name of the metrics scraper | `scraper` |
 | `KEYCLOAK_ADMIN_PASSWORD` | password of the Keycloak admin console (user `admin`, port 8180) | none, required |
 | `ORCHESTRATOR_CLIENT_ID` | client id the orchestrator presents to Keycloak to call the ledger (`transfer-orchestrator`) | none, required |
-| `ORCHESTRATOR_CLIENT_SECRET` | its secret: Keycloak imports it into the realm and the orchestrator presents it; neither starts without it | none, required |
 | `SAGAPAY_FRAUD_VERIFICATION_CODE` | code the sender submits to confirm a blocked transfer; the curl commands below read it from the shell | none, required |
 | `SAGA_CONFIRMATION_WINDOW_MS` | how long a blocked transfer waits for its confirmation, less if its reservation expires first | `120000` |
 | `SAGA_SCREENING_TIMEOUT_MS` | how long the orchestrator waits for the fraud verdict | `10000` |

@@ -43,7 +43,7 @@ class LedgerAuthPropertiesTest {
     void theServiceDoesNotStartWithoutAClientId() {
         SpringApplicationBuilder application = application();
 
-        assertThatThrownBy(() -> application.run(SHIPPED_ONLY, NO_ENV_FILE, "--ORCHESTRATOR_CLIENT_SECRET=s3cret"))
+        assertThatThrownBy(() -> application.run(SHIPPED_ONLY, NO_ENV_FILE))
                 .rootCause()
                 .isInstanceOf(PlaceholderResolutionException.class)
                 .hasMessage("Could not resolve placeholder 'ORCHESTRATOR_CLIENT_ID'"
@@ -51,67 +51,26 @@ class LedgerAuthPropertiesTest {
     }
 
     @Test
-    void theServiceDoesNotStartWithoutAClientSecret() {
-        SpringApplicationBuilder application = application();
-
-        assertThatThrownBy(() -> application.run(SHIPPED_ONLY, NO_ENV_FILE, "--ORCHESTRATOR_CLIENT_ID=orchestrator"))
-                .rootCause()
-                .isInstanceOf(PlaceholderResolutionException.class)
-                .hasMessage("Could not resolve placeholder 'ORCHESTRATOR_CLIENT_SECRET'"
-                        + " in value \"${ORCHESTRATOR_CLIENT_SECRET}\" <-- \"${ledger.auth.client-secret}\"");
-    }
-
-    @Test
     void theServiceDoesNotStartWithABlankClientId() {
         SpringApplicationBuilder application = application();
 
-        assertThatThrownBy(() -> application.run(
-                        SHIPPED_ONLY, NO_ENV_FILE, "--ORCHESTRATOR_CLIENT_ID= ", "--ORCHESTRATOR_CLIENT_SECRET=s3cret"))
+        assertThatThrownBy(() -> application.run(SHIPPED_ONLY, NO_ENV_FILE, "--ORCHESTRATOR_CLIENT_ID= "))
                 .rootCause()
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("ledger.auth.client-id must not be blank");
     }
 
     @Test
-    void theServiceDoesNotStartWithABlankClientSecret() {
-        SpringApplicationBuilder application = application();
-
-        assertThatThrownBy(() -> application.run(
-                        SHIPPED_ONLY,
-                        NO_ENV_FILE,
-                        "--ORCHESTRATOR_CLIENT_ID=orchestrator",
-                        "--ORCHESTRATOR_CLIENT_SECRET="))
-                .rootCause()
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("ledger.auth.client-secret must not be blank");
-    }
-
-    @Test
     void theCredentialAndTheDefaultsComeFromTheShippedConfiguration() {
-        try (ConfigurableApplicationContext context = application()
-                .run(
-                        SHIPPED_ONLY,
-                        NO_ENV_FILE,
-                        "--ORCHESTRATOR_CLIENT_ID=orchestrator",
-                        "--ORCHESTRATOR_CLIENT_SECRET=s3cret")) {
+        try (ConfigurableApplicationContext context =
+                application().run(SHIPPED_ONLY, NO_ENV_FILE, "--ORCHESTRATOR_CLIENT_ID=orchestrator")) {
             assertThat(context.getBean(LedgerAuthProperties.class))
                     .isEqualTo(new LedgerAuthProperties(
                             "orchestrator",
-                            "s3cret",
-                            URI.create("http://keycloak:8180/realms/sagapay/protocol/openid-connect/token"),
+                            URI.create("https://keycloak:8443/realms/sagapay/protocol/openid-connect/token"),
                             30000,
                             2000));
         }
-    }
-
-    @Test
-    void thePropertiesNeverPrintTheSecret() {
-        LedgerAuthProperties properties = new LedgerAuthProperties(
-                "transfer-orchestrator", "s3cret", URI.create("http://idp.test/token"), 30000, 2000);
-
-        assertThat(properties)
-                .hasToString(
-                        "LedgerAuthProperties[clientId=transfer-orchestrator, clientSecret=***, tokenUri=http://idp.test/token]");
     }
 
     static Stream<Arguments> invalidCredentials() {
@@ -119,23 +78,19 @@ class LedgerAuthPropertiesTest {
         return Stream.of(
                 Arguments.of(
                         "no client id",
-                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties(null, "s3cret", uri, 1, 1),
+                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties(null, uri, 1, 1),
                         "ledger.auth.client-id must not be blank"),
                 Arguments.of(
-                        "no client secret",
-                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties("id", null, uri, 1, 1),
-                        "ledger.auth.client-secret must not be blank"),
-                Arguments.of(
                         "no token endpoint",
-                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties("id", "s3cret", null, 1, 1),
+                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties("id", null, 1, 1),
                         "ledger.auth.token-uri must be set"),
                 Arguments.of(
                         "a refresh margin of zero",
-                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties("id", "s3cret", uri, 0, 1),
+                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties("id", uri, 0, 1),
                         "ledger.auth.refresh-skew-ms must be positive"),
                 Arguments.of(
                         "a request timeout of zero",
-                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties("id", "s3cret", uri, 1, 0),
+                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties("id", uri, 1, 0),
                         "ledger.auth.request-timeout-ms must be positive"));
     }
 

@@ -65,7 +65,6 @@ export const prepareRunFiles = ({ profileName, seed, runDirectory, repositoryRoo
   const composeVariables = [
     ...SECRET_VARIABLES.map((name) => `${name}=${createPassword()}`),
     `ORCHESTRATOR_CLIENT_ID=${ORCHESTRATOR_CLIENT_ID}`,
-    `ORCHESTRATOR_CLIENT_SECRET=${createPassword()}`,
     `SAGAPAY_FRAUD_VERIFICATION_CODE=${createPassword()}`,
     ...(observability ? [`GRAFANA_ADMIN_PASSWORD=${createPassword()}`] : []),
   ];

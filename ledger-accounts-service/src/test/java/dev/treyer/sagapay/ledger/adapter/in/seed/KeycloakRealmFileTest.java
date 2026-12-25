@@ -106,18 +106,32 @@ class KeycloakRealmFileTest {
     }
 
     @Test
-    @DisplayName(
-            "The orchestrator's client is confidential, service-account only, with its secret read from the environment")
+    @DisplayName("The orchestrator's client is confidential, service-account only, authenticated by its certificate")
     void theOrchestratorsClientIsConfidentialServiceAccountOnly() {
         JsonNode client = client("transfer-orchestrator");
 
         assertThat(client.get("publicClient").asBoolean()).isFalse();
-        assertThat(client.get("clientAuthenticatorType").asString()).isEqualTo("client-secret");
-        assertThat(client.get("secret").asString()).isEqualTo("${ORCHESTRATOR_CLIENT_SECRET}");
+        assertThat(client.get("clientAuthenticatorType").asString()).isEqualTo("client-x509");
+        assertThat(client.has("secret")).isFalse();
+        assertThat(client.get("attributes").get("x509.subjectdn").asString()).isEqualTo("CN=transfer-orchestrator");
+        assertThat(client.get("attributes")
+                        .get("x509.allow.regex.pattern.comparison")
+                        .asString())
+                .isEqualTo("false");
         assertThat(client.get("serviceAccountsEnabled").asBoolean()).isTrue();
         assertThat(client.get("standardFlowEnabled").asBoolean()).isFalse();
         assertThat(client.get("implicitFlowEnabled").asBoolean()).isFalse();
         assertThat(client.get("directAccessGrantsEnabled").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("The orchestrator's access token is bound to the certificate it logged in with")
+    void theOrchestratorsAccessTokenIsBoundToItsCertificate() {
+        assertThat(client("transfer-orchestrator")
+                        .get("attributes")
+                        .get("tls.client.certificate.bound.access.tokens")
+                        .asString())
+                .isEqualTo("true");
     }
 
     @Test

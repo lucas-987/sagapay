@@ -27,7 +27,6 @@ const environment = {
   SAGAPAY_CERTS_DIR: certificates,
   KEYCLOAK_ENV_FILE: keycloakEnvironment,
   SCRAPER_PASSWORD: 'test-scraper-password',
-  ORCHESTRATOR_CLIENT_SECRET: 'test-client-secret',
   KEYCLOAK_ADMIN_PASSWORD: 'test-admin-password',
 };
 

@@ -1,12 +1,17 @@
 package dev.treyer.sagapay.orchestrator;
 
+import dev.treyer.sagapay.orchestrator.security.TestCertificates;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.util.PlaceholderResolutionException;
+
+import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -18,7 +23,17 @@ class VerificationCodeStartupTest {
     private static final String SHIPPED_ONLY = "--spring.config.location=optional:classpath:/application.properties";
     // The other required settings are given, so the verification code is the only one missing.
     private static final String LEDGER_CLIENT_ID = "--ORCHESTRATOR_CLIENT_ID=orchestrator";
-    private static final String LEDGER_CLIENT_SECRET = "--ORCHESTRATOR_CLIENT_SECRET=s3cret";
+
+    @TempDir
+    private static Path certificates;
+
+    private static String ledgerCertificates;
+
+    @BeforeAll
+    static void issueCertificates() {
+        TestCertificates.generate(certificates);
+        ledgerCertificates = "--ORCHESTRATOR_CERTS_DIR=" + certificates.resolve("transfer-orchestrator");
+    }
 
     @Test
     @Tag("M3-S28")
@@ -29,7 +44,7 @@ class VerificationCodeStartupTest {
                 .web(WebApplicationType.NONE)
                 .environment(environmentWithoutTheProcessEnvironment());
 
-        assertThatThrownBy(() -> application.run(SHIPPED_ONLY, LEDGER_CLIENT_ID, LEDGER_CLIENT_SECRET))
+        assertThatThrownBy(() -> application.run(SHIPPED_ONLY, LEDGER_CLIENT_ID, ledgerCertificates))
                 .rootCause()
                 .isInstanceOf(PlaceholderResolutionException.class)
                 .hasMessage("Could not resolve placeholder 'SAGAPAY_FRAUD_VERIFICATION_CODE'"
@@ -53,7 +68,7 @@ class VerificationCodeStartupTest {
         try (var context = application.run(
                 SHIPPED_ONLY,
                 LEDGER_CLIENT_ID,
-                LEDGER_CLIENT_SECRET,
+                ledgerCertificates,
                 "--SAGAPAY_FRAUD_VERIFICATION_CODE=from-the-environment")) {
             assertThat(context.getEnvironment().getProperty("sagapay.fraud.verification-code"))
                     .isEqualTo("from-the-environment");

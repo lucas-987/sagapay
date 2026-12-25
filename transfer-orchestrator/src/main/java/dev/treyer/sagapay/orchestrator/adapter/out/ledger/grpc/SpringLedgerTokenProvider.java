@@ -4,6 +4,7 @@ import dev.treyer.sagapay.orchestrator.config.LedgerAuthProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.ssl.SslBundles;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.converter.FormHttpMessageConverter;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -29,16 +30,16 @@ import org.springframework.web.client.RestClientResponseException;
 import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
+import javax.net.ssl.SSLContext;
 
 import static net.logstash.logback.argument.StructuredArguments.kv;
 
 /**
- * The orchestrator's token for the ledger, from Spring Security's OAuth 2.0 client: the client
- * credentials grant, a token kept until shortly before it expires, the secret sent as HTTP Basic.
- * Calls arrive from executors, schedulers and listeners with no request behind them, which the
- * service-tier manager is made for. Concurrent callers near expiry may each fetch a token of their
- * own: every one is valid, and the ledger client's circuit breaker bounds what an identity provider
- * outage costs. Messages never carry the answer of the identity provider or the secret.
+ * The orchestrator's token for the ledger, got with its certificate and bound to it (RFC 8705), then
+ * kept until shortly before it expires. Calls arrive from executors, schedulers and listeners with no
+ * request behind them, which the service-tier manager is made for. Concurrent callers near expiry may
+ * each fetch a token: every one is valid, and the ledger client's circuit breaker bounds what an
+ * identity provider outage costs. Messages never carry the answer of the identity provider.
  */
 @Component
 class SpringLedgerTokenProvider implements LedgerTokenProvider {
@@ -46,6 +47,8 @@ class SpringLedgerTokenProvider implements LedgerTokenProvider {
     private static final Logger log = LoggerFactory.getLogger(SpringLedgerTokenProvider.class);
 
     private static final String REGISTRATION_ID = "ledger";
+    // The certificate, key and trusted authority of the calls to the identity provider.
+    private static final String SSL_BUNDLE_NAME = "ledger-auth";
     // The client credentials grant has no user: the name only keys the cached token.
     private static final String PRINCIPAL_NAME = "transfer-orchestrator";
     // The token type that carries the principal requires a key and an authority, whatever their
@@ -58,15 +61,19 @@ class SpringLedgerTokenProvider implements LedgerTokenProvider {
     private final OAuth2AuthorizedClientService clients;
 
     @Autowired
-    SpringLedgerTokenProvider(LedgerAuthProperties properties, Clock clock) {
-        this(restClient(properties), properties, clock);
+    SpringLedgerTokenProvider(LedgerAuthProperties properties, Clock clock, SslBundles bundles) {
+        // Creating the context reads the certificate and the key: a file that cannot be read stops
+        // the start, not the first transfer.
+        this(restClient(properties, bundles.getBundle(SSL_BUNDLE_NAME).createSslContext()), properties, clock);
     }
 
     SpringLedgerTokenProvider(RestClient restClient, LedgerAuthProperties properties, Clock clock) {
         ClientRegistration registration = ClientRegistration.withRegistrationId(REGISTRATION_ID)
                 .clientId(properties.clientId())
-                .clientSecret(properties.clientSecret())
-                .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+                // The request carries the client id alone: the certificate of the TLS connection is
+                // the credential. The library's token client refuses the method named
+                // tls_client_auth unless a converter is added, and sends this very request for none.
+                .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
                 .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
                 .tokenUri(properties.tokenUri().toString())
                 .build();
@@ -86,10 +93,12 @@ class SpringLedgerTokenProvider implements LedgerTokenProvider {
     }
 
     /** The timeout bounds a caller whatever the identity provider does. */
-    private static RestClient restClient(LedgerAuthProperties properties) {
+    private static RestClient restClient(LedgerAuthProperties properties, SSLContext sslContext) {
         Duration timeout = Duration.ofMillis(properties.requestTimeoutMs());
-        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().connectTimeout(timeout).build());
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+                .sslContext(sslContext)
+                .connectTimeout(timeout)
+                .build());
         requestFactory.setReadTimeout(timeout);
         return withTokenConverters(RestClient.builder().requestFactory(requestFactory))
                 .build();

@@ -70,7 +70,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class LedgerServiceCredentialsTest {
 
     private static final String TOKEN_URL = "http://idp.test/token";
-    private static final String CLIENT_SECRET = "the-client-secret";
+    private static final String ECHOED_ASSERTION = "echoed-credential";
     private static final Metadata.Key<String> AUTHORIZATION =
             Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER);
 
@@ -191,7 +191,7 @@ class LedgerServiceCredentialsTest {
         }
         return new SpringLedgerTokenProvider(
                 builder.build(),
-                new LedgerAuthProperties("transfer-orchestrator", CLIENT_SECRET, URI.create(TOKEN_URL), 30_000, 2000),
+                new LedgerAuthProperties("transfer-orchestrator", URI.create(TOKEN_URL), 30_000, 2000),
                 Clock.systemUTC());
     }
 
@@ -209,7 +209,7 @@ class LedgerServiceCredentialsTest {
                 .andRespond(withStatus(HttpStatus.UNAUTHORIZED).body(body));
         return new SpringLedgerTokenProvider(
                 builder.build(),
-                new LedgerAuthProperties("transfer-orchestrator", CLIENT_SECRET, URI.create(TOKEN_URL), 30_000, 2000),
+                new LedgerAuthProperties("transfer-orchestrator", URI.create(TOKEN_URL), 30_000, 2000),
                 Clock.systemUTC());
     }
 
@@ -377,7 +377,7 @@ class LedgerServiceCredentialsTest {
     }
 
     @Test
-    void neitherTheSecretNorATokenIsLoggedWhateverTheOutcome() {
+    void noTokenIsLoggedWhateverTheOutcome() {
         LedgerFundsGrpcAdapter adapter = adapterWith(providerFetching("token-one-abc", "token-two-def"));
         Rpc.RELEASE_RESERVATION.call.accept(adapter);
         answer = Status.UNAUTHENTICATED.withDescription("token refused");
@@ -391,14 +391,12 @@ class LedgerServiceCredentialsTest {
 
         assertThat(loggedLines())
                 .isNotEmpty()
-                .noneMatch(line -> line.contains(CLIENT_SECRET)
-                        || line.contains("token-one-abc")
-                        || line.contains("token-two-def"));
+                .noneMatch(line -> line.contains("token-one-abc") || line.contains("token-two-def"));
     }
 
     @Test
-    void anErrorBodyOfTheIdentityProviderThatEchoesTheSecretIsNeverLoggedNorChained() {
-        String echoed = "{\"error\":\"invalid_client\",\"client_secret\":\"" + CLIENT_SECRET
+    void anErrorBodyOfTheIdentityProviderIsNeverLoggedNorChained() {
+        String echoed = "{\"error\":\"invalid_client\",\"error_description\":\"" + ECHOED_ASSERTION
                 + "\",\"access_token\":\"leaked-token-xyz\"}";
 
         Throwable thrown =
@@ -410,10 +408,10 @@ class LedgerServiceCredentialsTest {
             chain.add(t + " " + Arrays.toString(t.getSuppressed()));
         }
         assertThat(chain).anyMatch(line -> line.contains("token endpoint answered HTTP 401"));
-        assertThat(chain).noneMatch(line -> line.contains(CLIENT_SECRET) || line.contains("leaked-token-xyz"));
+        assertThat(chain).noneMatch(line -> line.contains(ECHOED_ASSERTION) || line.contains("leaked-token-xyz"));
         assertThat(loggedLines())
                 .isNotEmpty()
-                .noneMatch(line -> line.contains(CLIENT_SECRET) || line.contains("leaked-token-xyz"));
+                .noneMatch(line -> line.contains(ECHOED_ASSERTION) || line.contains("leaked-token-xyz"));
     }
 
     @Test

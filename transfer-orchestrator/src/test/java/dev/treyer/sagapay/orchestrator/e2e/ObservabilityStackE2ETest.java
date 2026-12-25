@@ -79,7 +79,6 @@ class ObservabilityStackE2ETest {
                         Map.entry("KEYCLOAK_ENV_FILE", sampleUserPasswords().toString()),
                         Map.entry("SAGAPAY_CERTS_DIR", certificates.toString()),
                         Map.entry("ORCHESTRATOR_CLIENT_ID", "transfer-orchestrator"),
-                        Map.entry("ORCHESTRATOR_CLIENT_SECRET", "compose-client-secret"),
                         Map.entry("SCRAPER_PASSWORD", SCRAPER_PASSWORD),
                         Map.entry("GRAFANA_ADMIN_PASSWORD", GRAFANA_ADMIN_PASSWORD),
                         Map.entry("SAGAPAY_FRAUD_VERIFICATION_CODE", "compose-verification-code"),

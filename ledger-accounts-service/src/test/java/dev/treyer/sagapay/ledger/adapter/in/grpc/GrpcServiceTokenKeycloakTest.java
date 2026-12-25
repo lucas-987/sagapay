@@ -5,6 +5,7 @@ import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.AccountJpaRepository;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.security.TestCertificates;
+import dev.treyer.sagapay.ledger.security.TestGrpcCertificateConfiguration;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
 import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
 import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
@@ -34,11 +35,8 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.MountableFile;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
@@ -56,7 +54,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 @SpringBootTest
 @AutoConfigureTestGrpcTransport
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, TestGrpcCertificateConfiguration.class})
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class GrpcServiceTokenKeycloakTest {
 
@@ -99,15 +97,14 @@ class GrpcServiceTokenKeycloakTest {
         KEYCLOAK.start();
     }
 
+    /**
+     * The certificates of the run, so that the token Keycloak binds to the orchestrator's one is
+     * presented with it.
+     */
     private static Path issueCertificates() {
-        try {
-            Path directory = Files.createTempDirectory("keycloak-certs");
-            TestCertificates.generate(directory);
-            TestCertificates.issueLoopbackServer(directory, directory.resolve("server"));
-            return directory;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        Path directory = TestCertificates.shared();
+        TestCertificates.issueLoopbackServer(directory, directory.resolve("server"));
+        return directory;
     }
 
     private static String realmUrl() {
@@ -202,11 +199,11 @@ class GrpcServiceTokenKeycloakTest {
 
     @Test
     @Order(2)
-    void aUserTokenOfTheSameRealmIsRefusedWithPermissionDenied() {
+    void aUserTokenOfTheSameRealmIsRefusedAsUnauthenticated() {
         assertThatThrownBy(() -> reserve(userToken()))
                 .isInstanceOfSatisfying(
                         StatusRuntimeException.class,
-                        e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.PERMISSION_DENIED));
+                        e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.UNAUTHENTICATED));
     }
 
     @Test

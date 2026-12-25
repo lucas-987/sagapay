@@ -145,7 +145,7 @@ class GrpcMutualTlsTest {
         Metadata headers = new Metadata();
         headers.put(
                 Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER),
-                "Bearer " + TestTokens.token().build());
+                "Bearer " + TestTokens.serviceToken().build());
         try {
             return LedgerServiceGrpc.newBlockingStub(channel)
                     .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))

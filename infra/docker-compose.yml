@@ -60,7 +60,7 @@ services:
     environment:
       <<: *log-file-bounds
       # `local` seeds the accounts of the manifest. REST takes a token of the realm and serves its owner's
-      # wallet; gRPC admits only the orchestrator's token, over mutual TLS. Tokens are checked against
+      # wallet; gRPC admits only the orchestrator's token, over mutual TLS with the certificate the token is bound to. Tokens are checked against
       # the keys and issuer below. The gRPC port is not published: only the services of this network
       # reach it.
       SPRING_PROFILES_ACTIVE: local

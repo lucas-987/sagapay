@@ -4,11 +4,17 @@ import io.grpc.ServerCredentials;
 import io.grpc.TlsServerCredentials;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.cert.CertificateException;
+import java.security.cert.CertificateFactory;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 
 /**
@@ -36,6 +42,22 @@ public final class TestCertificates {
     /** The authority and certificates of the stack, made once per JVM, on first use. */
     public static Path shared() {
         return Shared.DIRECTORY;
+    }
+
+    /** What a token bound to the certificate of {@code directory} carries (RFC 8705, x5t#S256). */
+    public static String thumbprint(Path directory) {
+        try (InputStream certificate = Files.newInputStream(directory.resolve("tls.crt"))) {
+            byte[] encoded = CertificateFactory.getInstance("X.509")
+                    .generateCertificate(certificate)
+                    .getEncoded();
+            return Base64.getUrlEncoder()
+                    .withoutPadding()
+                    .encodeToString(MessageDigest.getInstance("SHA-256").digest(encoded));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (CertificateException | NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /**

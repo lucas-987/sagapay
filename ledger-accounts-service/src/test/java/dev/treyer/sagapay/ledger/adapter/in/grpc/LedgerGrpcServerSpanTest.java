@@ -4,6 +4,7 @@ import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
 import dev.treyer.sagapay.ledger.application.service.LedgerService;
+import dev.treyer.sagapay.ledger.security.TestGrpcCertificateConfiguration;
 import dev.treyer.sagapay.ledger.security.TestJwtConfiguration;
 import dev.treyer.sagapay.ledger.security.TestTokens;
 import dev.treyer.sagapay.ledger.v1.GetBalanceRequest;
@@ -55,7 +56,12 @@ import static org.mockito.Mockito.when;
 @SpringBootTest
 @AutoConfigureTestGrpcTransport
 @AutoConfigureTracing
-@Import({TestcontainersConfiguration.class, TestJwtConfiguration.class, LedgerGrpcServerSpanTest.Recording.class})
+@Import({
+    TestcontainersConfiguration.class,
+    TestJwtConfiguration.class,
+    LedgerGrpcServerSpanTest.Recording.class,
+    TestGrpcCertificateConfiguration.class
+})
 class LedgerGrpcServerSpanTest {
 
     private static final String GET_BALANCE = "sagapay.ledger.v1.LedgerService/GetBalance";

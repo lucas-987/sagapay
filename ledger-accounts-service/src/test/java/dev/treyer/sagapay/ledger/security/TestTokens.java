@@ -54,12 +54,20 @@ public final class TestTokens {
     /** The credential of a gRPC client of the ledger: a valid service token. */
     public static ClientInterceptor serviceCredentials() {
         Metadata headers = new Metadata();
-        headers.put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), "Bearer " + token().build());
+        headers.put(
+                Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER),
+                "Bearer " + serviceToken().build());
         return MetadataUtils.newAttachHeadersInterceptor(headers);
     }
 
     public static Builder token() {
         return new Builder();
+    }
+
+    /** A token as the orchestrator obtains it: bound to its certificate. */
+    public static Builder serviceToken() {
+        return token().boundToCertificate(
+                        TestCertificates.thumbprint(TestCertificates.shared().resolve("transfer-orchestrator")));
     }
 
     public static final class Builder {
@@ -71,7 +79,7 @@ public final class TestTokens {
         private String keyId = KEY_ID;
         private String subject = "service-account-test";
         private Instant expiresAt = Instant.now().plusSeconds(300);
-        private String certificateThumbprint;
+        private Object confirmation;
 
         public Builder signedByAnotherKey() {
             this.key = OTHER_KEY;
@@ -108,7 +116,12 @@ public final class TestTokens {
 
         /** The confirmation claim of a token bound to a client certificate (RFC 8705). */
         public Builder boundToCertificate(String thumbprint) {
-            this.certificateThumbprint = thumbprint;
+            return confirmation(Map.of("x5t#S256", thumbprint));
+        }
+
+        /** The {@code cnf} claim as given, well formed or not. Null leaves the claim out. */
+        public Builder confirmation(Object confirmation) {
+            this.confirmation = confirmation;
             return this;
         }
 
@@ -128,8 +141,8 @@ public final class TestTokens {
                 if (scope != null) {
                     claims.claim("scope", scope);
                 }
-                if (certificateThumbprint != null) {
-                    claims.claim("cnf", Map.of("x5t#S256", certificateThumbprint));
+                if (confirmation != null) {
+                    claims.claim("cnf", confirmation);
                 }
                 SignedJWT jwt = new SignedJWT(
                         new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(keyId).build(), claims.build());

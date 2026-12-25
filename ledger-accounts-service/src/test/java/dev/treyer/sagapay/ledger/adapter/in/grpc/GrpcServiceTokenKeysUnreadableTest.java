@@ -2,6 +2,7 @@ package dev.treyer.sagapay.ledger.adapter.in.grpc;
 
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import dev.treyer.sagapay.ledger.security.KeySetServer;
+import dev.treyer.sagapay.ledger.security.TestGrpcCertificateConfiguration;
 import dev.treyer.sagapay.ledger.security.TestTokens;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
 import dev.treyer.sagapay.ledger.v1.ReleaseReservationRequest;
@@ -36,7 +37,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest
 @AutoConfigureTestGrpcTransport
 @AutoConfigureTracing
-@Import({TestcontainersConfiguration.class, LedgerGrpcServerSpanTest.Recording.class})
+@Import({
+    TestcontainersConfiguration.class,
+    LedgerGrpcServerSpanTest.Recording.class,
+    TestGrpcCertificateConfiguration.class
+})
 class GrpcServiceTokenKeysUnreadableTest {
 
     private static final String UNREACHABLE_KEY_SET = unreachableKeySet();
@@ -62,7 +67,7 @@ class GrpcServiceTokenKeysUnreadableTest {
 
     @Test
     void aValidTokenIsRefusedAsUnauthenticatedWhenTheKeysCannotBeRead(CapturedOutput output) {
-        String token = TestTokens.token().build();
+        String token = TestTokens.serviceToken().build();
         Metadata headers = new Metadata();
         headers.put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), "Bearer " + token);
         spans.forget();

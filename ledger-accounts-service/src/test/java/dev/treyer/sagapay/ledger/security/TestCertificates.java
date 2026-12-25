@@ -1,11 +1,19 @@
 package dev.treyer.sagapay.ledger.security;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.cert.CertificateEncodingException;
+import java.security.cert.CertificateException;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 
 /**
@@ -33,6 +41,28 @@ public final class TestCertificates {
     /** The authority and certificates of the stack, made once per JVM, on first use. */
     public static Path shared() {
         return Shared.DIRECTORY;
+    }
+
+    /** What a token bound to the certificate of {@code directory} carries (RFC 8705, x5t#S256). */
+    public static String thumbprint(Path directory) {
+        try {
+            return Base64.getUrlEncoder()
+                    .withoutPadding()
+                    .encodeToString(MessageDigest.getInstance("SHA-256")
+                            .digest(read(directory).getEncoded()));
+        } catch (CertificateEncodingException | NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public static X509Certificate read(Path directory) {
+        try (InputStream certificate = Files.newInputStream(directory.resolve("tls.crt"))) {
+            return (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(certificate);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (CertificateException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /**

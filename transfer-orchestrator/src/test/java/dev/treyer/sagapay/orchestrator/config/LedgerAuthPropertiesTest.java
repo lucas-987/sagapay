@@ -69,7 +69,8 @@ class LedgerAuthPropertiesTest {
                             "orchestrator",
                             URI.create("https://keycloak:8443/realms/sagapay/protocol/openid-connect/token"),
                             30000,
-                            2000));
+                            2000,
+                            "ledger-auth"));
         }
     }
 
@@ -78,19 +79,23 @@ class LedgerAuthPropertiesTest {
         return Stream.of(
                 Arguments.of(
                         "no client id",
-                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties(null, uri, 1, 1),
+                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties(null, uri, 1, 1, "bundle"),
                         "ledger.auth.client-id must not be blank"),
                 Arguments.of(
+                        "a blank SSL bundle name",
+                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties("id", uri, 1, 1, " "),
+                        "ledger.auth.ssl-bundle must not be blank"),
+                Arguments.of(
                         "no token endpoint",
-                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties("id", null, 1, 1),
+                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties("id", null, 1, 1, "bundle"),
                         "ledger.auth.token-uri must be set"),
                 Arguments.of(
                         "a refresh margin of zero",
-                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties("id", uri, 0, 1),
+                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties("id", uri, 0, 1, "bundle"),
                         "ledger.auth.refresh-skew-ms must be positive"),
                 Arguments.of(
                         "a request timeout of zero",
-                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties("id", uri, 1, 0),
+                        (Supplier<LedgerAuthProperties>) () -> new LedgerAuthProperties("id", uri, 1, 0, "bundle"),
                         "ledger.auth.request-timeout-ms must be positive"));
     }
 

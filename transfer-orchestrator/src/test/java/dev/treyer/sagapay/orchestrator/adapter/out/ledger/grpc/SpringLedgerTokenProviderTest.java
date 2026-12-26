@@ -48,7 +48,7 @@ class SpringLedgerTokenProviderTest {
     private SpringLedgerTokenProvider provider() {
         return new SpringLedgerTokenProvider(
                 builder.build(),
-                new LedgerAuthProperties("transfer-orchestrator", URI.create(TOKEN_URL), SKEW_MS, 2000),
+                new LedgerAuthProperties("transfer-orchestrator", URI.create(TOKEN_URL), SKEW_MS, 2000, "ledger-auth"),
                 clock);
     }
 

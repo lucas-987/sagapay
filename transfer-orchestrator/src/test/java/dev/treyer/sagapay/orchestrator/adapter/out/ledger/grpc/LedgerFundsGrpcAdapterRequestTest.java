@@ -52,7 +52,7 @@ class LedgerFundsGrpcAdapterRequestTest {
         UUID to = UUID.randomUUID();
         try {
             new LedgerFundsGrpcAdapter(
-                            channel,
+                            new LedgerGrpcConnection(channel),
                             new LedgerProperties(new LedgerProperties.Grpc(5000)),
                             new FixedLedgerTokenProvider("service-token"),
                             new LedgerRejectedCallTracer(Tracer.NOOP))

@@ -160,7 +160,7 @@ class SpringLedgerTokenProviderKeycloakTest {
                 null, PemSslStoreDetails.forCertificate("file:" + orchestrator().resolve("ca.crt"))));
         SslBundles bundles = new DefaultSslBundleRegistry("ledger-auth", trustOnly);
         LedgerTokenProvider provider = new SpringLedgerTokenProvider(
-                new LedgerAuthProperties("transfer-orchestrator", tokenUri(), 30_000, 5000),
+                new LedgerAuthProperties("transfer-orchestrator", tokenUri(), 30_000, 5000, "ledger-auth"),
                 Clock.systemUTC(),
                 bundles);
 

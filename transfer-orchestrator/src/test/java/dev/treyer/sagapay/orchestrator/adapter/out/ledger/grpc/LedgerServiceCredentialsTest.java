@@ -168,7 +168,7 @@ class LedgerServiceCredentialsTest {
 
     private LedgerFundsGrpcAdapter adapterWith(LedgerTokenProvider tokens, long deadlineMs) {
         return new LedgerFundsGrpcAdapter(
-                channel,
+                new LedgerGrpcConnection(channel),
                 new LedgerProperties(new LedgerProperties.Grpc(deadlineMs)),
                 tokens,
                 new LedgerRejectedCallTracer(Tracer.NOOP));
@@ -191,7 +191,7 @@ class LedgerServiceCredentialsTest {
         }
         return new SpringLedgerTokenProvider(
                 builder.build(),
-                new LedgerAuthProperties("transfer-orchestrator", URI.create(TOKEN_URL), 30_000, 2000),
+                new LedgerAuthProperties("transfer-orchestrator", URI.create(TOKEN_URL), 30_000, 2000, "ledger-auth"),
                 Clock.systemUTC());
     }
 
@@ -209,7 +209,7 @@ class LedgerServiceCredentialsTest {
                 .andRespond(withStatus(HttpStatus.UNAUTHORIZED).body(body));
         return new SpringLedgerTokenProvider(
                 builder.build(),
-                new LedgerAuthProperties("transfer-orchestrator", URI.create(TOKEN_URL), 30_000, 2000),
+                new LedgerAuthProperties("transfer-orchestrator", URI.create(TOKEN_URL), 30_000, 2000, "ledger-auth"),
                 Clock.systemUTC());
     }
 

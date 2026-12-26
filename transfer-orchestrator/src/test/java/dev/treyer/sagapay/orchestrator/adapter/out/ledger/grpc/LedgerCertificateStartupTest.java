@@ -7,7 +7,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -88,16 +87,23 @@ class LedgerCertificateStartupTest {
     }
 
     @ParameterizedTest(name = "without {0} the service does not start, and says which file")
-    @ValueSource(strings = {"tls.crt", "tls.key", "ca.crt"})
-    void aMissingFileStopsTheStart(String file, CapturedOutput output) throws IOException {
+    @CsvSource(
+            delimiter = '|',
+            quoteCharacter = '"',
+            value = {
+                "tls.crt | Error reading certificate or key from file 'file:%s'",
+                "tls.key | Error reading certificate or key from file 'file:%s'",
+                // Nothing reads the authority before the files are watched for a renewal.
+                "ca.crt | '%s' is neither a file nor a directory"
+            })
+    void aMissingFileStopsTheStart(String file, String ending, CapturedOutput output) throws IOException {
         copyCertificates();
         Files.delete(directory.resolve(file));
 
         Throwable failure = startupFailure();
 
         assertThat(messagesOf(failure))
-                .anyMatch(message -> message.endsWith(
-                        "Error reading certificate or key from file 'file:" + directory.resolve(file) + "'"));
+                .anyMatch(message -> message.endsWith(ending.formatted(directory.resolve(file))));
         assertNoKeyIn(failure, output);
     }
 

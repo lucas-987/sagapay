@@ -16,7 +16,8 @@ class LedgerAuthConfig {
             @Value("${ledger.auth.client-id}") String clientId,
             @Value("${ledger.auth.token-uri}") URI tokenUri,
             @Value("${ledger.auth.refresh-skew-ms}") long refreshSkewMs,
-            @Value("${ledger.auth.request-timeout-ms}") long requestTimeoutMs) {
-        return new LedgerAuthProperties(clientId, tokenUri, refreshSkewMs, requestTimeoutMs);
+            @Value("${ledger.auth.request-timeout-ms}") long requestTimeoutMs,
+            @Value("${ledger.auth.ssl-bundle}") String sslBundle) {
+        return new LedgerAuthProperties(clientId, tokenUri, refreshSkewMs, requestTimeoutMs, sslBundle);
     }
 }

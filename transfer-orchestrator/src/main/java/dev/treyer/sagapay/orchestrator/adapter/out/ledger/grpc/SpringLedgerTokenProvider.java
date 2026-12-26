@@ -30,6 +30,7 @@ import org.springframework.web.client.RestClientResponseException;
 import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.function.Supplier;
 import javax.net.ssl.SSLContext;
 
 import static net.logstash.logback.argument.StructuredArguments.kv;
@@ -39,7 +40,8 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
  * kept until shortly before it expires. Calls arrive from executors, schedulers and listeners with no
  * request behind them, which the service-tier manager is made for. Concurrent callers near expiry may
  * each fetch a token: every one is valid, and the ledger client's circuit breaker bounds what an
- * identity provider outage costs. Messages never carry the answer of the identity provider.
+ * identity provider outage costs. Messages never carry the answer of the identity provider. A renewed
+ * certificate takes a new HTTP client, the TLS context of the previous one being fixed.
  */
 @Component
 class SpringLedgerTokenProvider implements LedgerTokenProvider {
@@ -47,27 +49,38 @@ class SpringLedgerTokenProvider implements LedgerTokenProvider {
     private static final Logger log = LoggerFactory.getLogger(SpringLedgerTokenProvider.class);
 
     private static final String REGISTRATION_ID = "ledger";
-    // The certificate, key and trusted authority of the calls to the identity provider.
-    private static final String SSL_BUNDLE_NAME = "ledger-auth";
-    // The client credentials grant has no user: the name only keys the cached token.
-    private static final String PRINCIPAL_NAME = "transfer-orchestrator";
     // The token type that carries the principal requires a key and an authority, whatever their
     // value: the flow only needs the principal's name.
     private static final String PRINCIPAL_KEY = "service";
     private static final String PRINCIPAL_AUTHORITY = "ROLE_SERVICE";
     private static final String TOKEN_FAILURE_MESSAGE_LOG_FIELD = "failure";
 
-    private final AuthorizedClientServiceOAuth2AuthorizedClientManager manager;
-    private final OAuth2AuthorizedClientService clients;
+    private final Supplier<RestClient> restClientFactory;
+    private final RestClientClientCredentialsTokenResponseClient tokenClient;
+    private final AuthorizedClientServiceOAuth2AuthorizedClientManager authorizedClientManager;
+    private final OAuth2AuthorizedClientService authorizedClients;
+    // The client credentials grant has no user: the name only keys the cached token.
+    private final String principalName;
 
     @Autowired
     SpringLedgerTokenProvider(LedgerAuthProperties properties, Clock clock, SslBundles bundles) {
         // Creating the context reads the certificate and the key: a file that cannot be read stops
         // the start, not the first transfer.
-        this(restClient(properties, bundles.getBundle(SSL_BUNDLE_NAME).createSslContext()), properties, clock);
+        this(
+                () -> restClient(
+                        properties, bundles.getBundle(properties.sslBundle()).createSslContext()),
+                properties,
+                clock);
     }
 
     SpringLedgerTokenProvider(RestClient restClient, LedgerAuthProperties properties, Clock clock) {
+        this(() -> restClient, properties, clock);
+    }
+
+    private SpringLedgerTokenProvider(
+            Supplier<RestClient> restClientFactory, LedgerAuthProperties properties, Clock clock) {
+        this.restClientFactory = restClientFactory;
+        this.principalName = properties.clientId();
         ClientRegistration registration = ClientRegistration.withRegistrationId(REGISTRATION_ID)
                 .clientId(properties.clientId())
                 // The request carries the client id alone: the certificate of the TLS connection is
@@ -77,19 +90,18 @@ class SpringLedgerTokenProvider implements LedgerTokenProvider {
                 .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
                 .tokenUri(properties.tokenUri().toString())
                 .build();
-        this.clients =
+        this.authorizedClients =
                 new InMemoryOAuth2AuthorizedClientService(new InMemoryClientRegistrationRepository(registration));
-        RestClientClientCredentialsTokenResponseClient tokenClient =
-                new RestClientClientCredentialsTokenResponseClient();
-        tokenClient.setRestClient(restClient);
+        this.tokenClient = new RestClientClientCredentialsTokenResponseClient();
+        tokenClient.setRestClient(restClientFactory.get());
         ClientCredentialsOAuth2AuthorizedClientProvider provider =
                 new ClientCredentialsOAuth2AuthorizedClientProvider();
         provider.setAccessTokenResponseClient(tokenClient);
         provider.setClockSkew(Duration.ofMillis(properties.refreshSkewMs()));
         provider.setClock(clock);
-        this.manager = new AuthorizedClientServiceOAuth2AuthorizedClientManager(
-                new InMemoryClientRegistrationRepository(registration), clients);
-        this.manager.setAuthorizedClientProvider(provider);
+        this.authorizedClientManager = new AuthorizedClientServiceOAuth2AuthorizedClientManager(
+                new InMemoryClientRegistrationRepository(registration), authorizedClients);
+        this.authorizedClientManager.setAuthorizedClientProvider(provider);
     }
 
     /** The timeout bounds a caller whatever the identity provider does. */
@@ -120,9 +132,9 @@ class SpringLedgerTokenProvider implements LedgerTokenProvider {
     public String token() {
         OAuth2AuthorizedClient client;
         try {
-            client = manager.authorize(OAuth2AuthorizeRequest.withClientRegistrationId(REGISTRATION_ID)
+            client = authorizedClientManager.authorize(OAuth2AuthorizeRequest.withClientRegistrationId(REGISTRATION_ID)
                     .principal(new AnonymousAuthenticationToken(
-                            PRINCIPAL_KEY, PRINCIPAL_NAME, AuthorityUtils.createAuthorityList(PRINCIPAL_AUTHORITY)))
+                            PRINCIPAL_KEY, principalName, AuthorityUtils.createAuthorityList(PRINCIPAL_AUTHORITY)))
                     .build());
         } catch (OAuth2AuthorizationException | IllegalArgumentException e) {
             // An answer the library cannot build a token from (a missing field) surfaces as the latter.
@@ -138,7 +150,13 @@ class SpringLedgerTokenProvider implements LedgerTokenProvider {
 
     @Override
     public void drop() {
-        clients.removeAuthorizedClient(REGISTRATION_ID, PRINCIPAL_NAME);
+        authorizedClients.removeAuthorizedClient(REGISTRATION_ID, principalName);
+    }
+
+    @Override
+    public void renewCertificate() {
+        tokenClient.setRestClient(restClientFactory.get());
+        drop();
     }
 
     /** The exception's own text carries what the identity provider answered: only its kind is kept. */

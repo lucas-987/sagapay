@@ -76,7 +76,7 @@ class LedgerStatusClassificationTest {
                 .start();
         channel = InProcessChannelBuilder.forName(name).directExecutor().build();
         adapter = new LedgerFundsGrpcAdapter(
-                channel,
+                new LedgerGrpcConnection(channel),
                 new LedgerProperties(new LedgerProperties.Grpc(5000)),
                 new FixedLedgerTokenProvider("service-token"),
                 new LedgerRejectedCallTracer(Tracer.NOOP));

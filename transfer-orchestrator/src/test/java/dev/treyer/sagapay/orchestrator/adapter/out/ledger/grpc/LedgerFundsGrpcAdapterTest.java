@@ -58,7 +58,7 @@ class LedgerFundsGrpcAdapterTest {
     static void setUp() {
         channel = LedgerContainer.channel(LEDGER);
         adapter = new LedgerFundsGrpcAdapter(
-                channel,
+                new LedgerGrpcConnection(channel),
                 new LedgerProperties(new LedgerProperties.Grpc(5000)),
                 FixedLedgerTokenProvider.acceptedByTheLedger(),
                 new LedgerRejectedCallTracer(Tracer.NOOP));
@@ -110,7 +110,7 @@ class LedgerFundsGrpcAdapterTest {
                 InProcessChannelBuilder.forName(serverName).directExecutor().build();
         try {
             LedgerFundsGrpcAdapter adapterOfAnOldLedger = new LedgerFundsGrpcAdapter(
-                    inProcess,
+                    new LedgerGrpcConnection(inProcess),
                     new LedgerProperties(new LedgerProperties.Grpc(5000)),
                     new FixedLedgerTokenProvider("service-token"),
                     new LedgerRejectedCallTracer(Tracer.NOOP));
@@ -150,7 +150,7 @@ class LedgerFundsGrpcAdapterTest {
                 InProcessChannelBuilder.forName(serverName).directExecutor().build();
         try {
             LedgerFundsGrpcAdapter adapterOfAnUnknownLedger = new LedgerFundsGrpcAdapter(
-                    inProcess,
+                    new LedgerGrpcConnection(inProcess),
                     new LedgerProperties(new LedgerProperties.Grpc(5000)),
                     new FixedLedgerTokenProvider("service-token"),
                     new LedgerRejectedCallTracer(Tracer.NOOP));
@@ -222,7 +222,7 @@ class LedgerFundsGrpcAdapterTest {
                 InProcessChannelBuilder.forName(serverName).directExecutor().build();
         try {
             LedgerFundsGrpcAdapter refusing = new LedgerFundsGrpcAdapter(
-                    inProcess,
+                    new LedgerGrpcConnection(inProcess),
                     new LedgerProperties(new LedgerProperties.Grpc(5000)),
                     new FixedLedgerTokenProvider("service-token"),
                     new LedgerRejectedCallTracer(Tracer.NOOP));

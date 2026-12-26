@@ -41,7 +41,7 @@ class SpringLedgerTokenProviderHttpTest {
     /** The JVM's default trust is enough: the server of this test speaks plain HTTP. */
     private static SpringLedgerTokenProvider provider(URI tokenUri, long requestTimeoutMs) {
         return new SpringLedgerTokenProvider(
-                new LedgerAuthProperties("transfer-orchestrator", tokenUri, 30_000, requestTimeoutMs),
+                new LedgerAuthProperties("transfer-orchestrator", tokenUri, 30_000, requestTimeoutMs, "ledger-auth"),
                 Clock.systemUTC(),
                 new DefaultSslBundleRegistry("ledger-auth", SslBundle.of(SslStoreBundle.NONE)));
     }

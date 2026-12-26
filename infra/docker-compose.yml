@@ -295,8 +295,22 @@ services:
       retries: 10
       start_period: 20s
 
-  # The public entry. It keeps no state: no store of its own, only the identity provider's keys to
-  # validate tokens and the two services it routes to.
+  # The gateway's counters of requests per user, apart from the fraud service's Redis. Each lives a few
+  # seconds, so nothing is persisted.
+  redis-gateway:
+    logging: *container-logs
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # The public entry. It keeps no state of its own: the counters shared by its instances are in its
+  # Redis, and it reads the identity provider's keys to validate tokens.
   api-gateway:
     logging: *container-logs
     build:
@@ -306,6 +320,8 @@ services:
         MAVEN_MIRROR_URL: ${MAVEN_MIRROR_URL:-}
     depends_on:
       keycloak:
+        condition: service_healthy
+      redis-gateway:
         condition: service_healthy
       transfer-orchestrator:
         condition: service_healthy
@@ -326,6 +342,8 @@ services:
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
       ORCHESTRATOR_URI: http://transfer-orchestrator:8082
       LEDGER_URI: http://ledger-accounts-service:8081
+      SPRING_DATA_REDIS_HOST: redis-gateway
+      SPRING_DATA_REDIS_PORT: 6379
       SCRAPER_USERNAME: ${SCRAPER_USERNAME:-scraper}
       SCRAPER_PASSWORD: ${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}
     healthcheck:

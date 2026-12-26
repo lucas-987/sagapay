@@ -23,6 +23,8 @@ services:
     ports: !reset []
   redis:
     ports: !reset []
+  redis-gateway:
+    ports: !reset []
   # The workload controls the fraud rules here and nowhere else: no rule scores, and a score never
   # reaches the threshold, so no transfer waits for a confirmation and the run is not a backlog of
   # held transfers.

@@ -104,21 +104,27 @@ describe('prepareRunFiles', () => {
     assert.doesNotMatch(readFileSync(join(runDirectory, 'compose.env'), 'utf8'), /GRAFANA/);
   });
 
-  it('lets only the owner enter the run directory and read the files that hold secrets', () => {
+  it('lets only the owner enter the run directory, and Keycloak\'s user read the file it mounts', () => {
     const runDirectory = join(mkdtempSync(join(tmpdir(), 'run-')), 'new', 'run');
-    prepareRunFiles({
-      profileName: 'functional',
-      seed: 7,
-      runDirectory,
-      repositoryRoot: '/repository',
-      baseRealm: BASE_REALM,
-      ports: { gateway: 18080, keycloak: 18180 },
-      createPassword: () => 'secret',
-    });
+    // The strictest umask: what a container has to read does not depend on it.
+    const umask = process.umask(0o077);
+    try {
+      prepareRunFiles({
+        profileName: 'functional',
+        seed: 7,
+        runDirectory,
+        repositoryRoot: '/repository',
+        baseRealm: BASE_REALM,
+        ports: { gateway: 18080, keycloak: 18180 },
+        createPassword: () => 'secret',
+      });
+    } finally {
+      process.umask(umask);
+    }
 
     assert.deepEqual(
       [runDirectory, join(runDirectory, 'keycloak.env'), join(runDirectory, 'compose.env')].map((path) => statSync(path).mode & 0o777),
-      [0o700, 0o600, 0o600],
+      [0o700, 0o644, 0o600],
     );
   });
 

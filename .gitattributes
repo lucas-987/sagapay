@@ -1,3 +1,5 @@
 # Prettier checks line endings too: a checkout converting them to CRLF would fail verify.
 */src/main/resources/openapi/*.yaml text eol=lf
 */src/main/resources/asyncapi/*.yaml text eol=lf
+# Run inside a Linux container as checked out: bash refuses CRLF line endings.
+infra/scripts/keycloak/*.sh text eol=lf

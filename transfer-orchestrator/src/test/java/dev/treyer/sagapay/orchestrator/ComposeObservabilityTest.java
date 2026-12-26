@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.orchestrator;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -65,9 +66,7 @@ class ComposeObservabilityTest {
                                 INFRA.resolve("docker-compose.yml").toString()),
                         Stream.concat(Stream.of(composeArguments), Stream.of("config", "--services")))
                 .toList();
-        ProcessBuilder builder = new ProcessBuilder(command);
-        builder.environment().put("SCRAPER_PASSWORD", "any");
-        Process process = builder.start();
+        Process process = new ProcessBuilder(command).start();
         String services = new String(process.getInputStream().readAllBytes());
         assertThat(process.waitFor()).isZero();
         return new TreeSet<>(List.of(services.split("\\R")));
@@ -516,23 +515,27 @@ class ComposeObservabilityTest {
                 .toList();
     }
 
-    @Test
-    void grafanaRefusesToStartWithoutAnAdminPassword() throws Exception {
+    @ParameterizedTest(name = "grafana refuses to start with a secret file that is {0}")
+    @ValueSource(strings = {"missing", "empty"})
+    void grafanaRefusesToStartWithoutAnAdminPassword(String state, @TempDir Path secrets) throws Exception {
         Map<String, Object> grafana = servicesOfCompose().get("grafana");
         List<?> command = (List<?>) grafana.get("command");
 
         assertThat(grafana.get("environment"))
                 .isEqualTo(Map.of(
-                        "GRAFANA_ADMIN_PASSWORD", "${GRAFANA_ADMIN_PASSWORD:-}",
+                        "GF_SECURITY_ADMIN_PASSWORD__FILE", "/run/secrets/grafana_admin_password",
                         "GF_AUTH_ANONYMOUS_ENABLED", "true",
                         "GF_AUTH_ANONYMOUS_ORG_ROLE", "Viewer",
                         "GF_ANALYTICS_REPORTING_ENABLED", "false"));
         assertThat(grafana.get("entrypoint")).isEqualTo(List.of("/bin/sh", "-c"));
         assertThat(command).hasSize(1);
 
-        ProcessBuilder builder = new ProcessBuilder("/bin/sh", "-c", ((String) command.getFirst()).replace("$$", "$"));
-        builder.environment().put("GRAFANA_ADMIN_PASSWORD", "");
-        Process process = builder.start();
+        Path secret = secrets.resolve("grafana_admin_password");
+        if (state.equals("empty")) {
+            Files.createFile(secret);
+        }
+        String script = ((String) command.getFirst()).replace("/run/secrets/grafana_admin_password", secret.toString());
+        Process process = new ProcessBuilder("/bin/sh", "-c", script).start();
         String refusal = new String(process.getErrorStream().readAllBytes());
 
         assertThat(process.waitFor()).isEqualTo(1);

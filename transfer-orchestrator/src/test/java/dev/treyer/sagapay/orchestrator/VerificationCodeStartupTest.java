@@ -9,9 +9,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.core.env.StandardEnvironment;
-import org.springframework.util.PlaceholderResolutionException;
 
 import java.nio.file.Path;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -22,6 +22,9 @@ class VerificationCodeStartupTest {
 
     private static final String SHIPPED_ONLY = "--spring.config.location=optional:classpath:/application.properties";
     // The other required settings are given, so the verification code is the only one missing.
+    private static final String[] OTHER_SECRETS = {
+        "--SAGAPAY_DB_PASSWORD=owner", "--ORCHESTRATOR_APP_PASSWORD=application", "--scraper.password=scraper"
+    };
     private static final String LEDGER_CLIENT_ID = "--ORCHESTRATOR_CLIENT_ID=orchestrator";
 
     @TempDir
@@ -44,12 +47,13 @@ class VerificationCodeStartupTest {
                 .web(WebApplicationType.NONE)
                 .environment(environmentWithoutTheProcessEnvironment());
 
-        assertThatThrownBy(() -> application.run(SHIPPED_ONLY, LEDGER_CLIENT_ID, ledgerCertificates))
-                .rootCause()
-                .isInstanceOf(PlaceholderResolutionException.class)
-                .hasMessage("Could not resolve placeholder 'SAGAPAY_FRAUD_VERIFICATION_CODE'"
-                        + " in value \"${SAGAPAY_FRAUD_VERIFICATION_CODE}\""
-                        + " <-- \"${sagapay.fraud.verification-code}\"");
+        assertThatThrownBy(() -> application.run(arguments(SHIPPED_ONLY, LEDGER_CLIENT_ID, ledgerCertificates)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("missing or empty secrets: SAGAPAY_FRAUD_VERIFICATION_CODE");
+    }
+
+    private static String[] arguments(String... arguments) {
+        return Stream.concat(Stream.of(OTHER_SECRETS), Stream.of(arguments)).toArray(String[]::new);
     }
 
     /** The variable may be set on the machine running the test: the process environment is left out. */
@@ -65,11 +69,11 @@ class VerificationCodeStartupTest {
                         TransferOrchestratorApplication.class, TestcontainersConfiguration.class)
                 .web(WebApplicationType.NONE);
 
-        try (var context = application.run(
+        try (var context = application.run(arguments(
                 SHIPPED_ONLY,
                 LEDGER_CLIENT_ID,
                 ledgerCertificates,
-                "--SAGAPAY_FRAUD_VERIFICATION_CODE=from-the-environment")) {
+                "--SAGAPAY_FRAUD_VERIFICATION_CODE=from-the-environment"))) {
             assertThat(context.getEnvironment().getProperty("sagapay.fraud.verification-code"))
                     .isEqualTo("from-the-environment");
         }

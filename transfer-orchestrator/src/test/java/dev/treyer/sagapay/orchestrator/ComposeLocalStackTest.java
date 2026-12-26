@@ -131,17 +131,6 @@ class ComposeLocalStackTest {
                 .noneMatch(port -> Stream.of(port.split(":")).anyMatch(MANAGEMENT_PORTS::contains));
     }
 
-    @Test
-    @SuppressWarnings("unchecked")
-    void everyServiceBuiltHereGetsTheScraperPasswordWithNoFallback() throws IOException {
-        Map<String, Map<String, Object>> built = builtServices();
-
-        assertThat(built.values())
-                .allSatisfy(service -> assertThat((Map<String, Object>) service.get("environment"))
-                        .containsEntry("SCRAPER_PASSWORD", "${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}")
-                        .containsEntry("SCRAPER_USERNAME", "${SCRAPER_USERNAME:-scraper}"));
-    }
-
     private static Map<String, Map<String, Object>> builtServices() throws IOException {
         Map<String, Map<String, Object>> built = new TreeMap<>();
         servicesOf("docker-compose.yml").forEach((name, service) -> {

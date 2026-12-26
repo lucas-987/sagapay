@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PROFILES, getSubmissionCount } from '../../load/profiles.mjs';
@@ -11,6 +11,7 @@ const CURRENCY = 'EUR';
 const AMOUNTS = ['1.00', '2.50', '5.00', '10.00'];
 const RUN_DIRECTORY_MODE = 0o700;
 const SECRET_FILE_MODE = 0o600;
+const CONTAINER_READABLE_MODE = 0o644;
 const HOT_SHARE = 0.2;
 const ZIPF_EXPONENT = 1.1;
 const DUPLICATE_SHARE = 0.05;
@@ -84,15 +85,16 @@ export const prepareRunFiles = ({ profileName, seed, runDirectory, repositoryRoo
     tokenUrl: `http://localhost:${ports.keycloak}${TOKEN_PATH}`,
   };
 
-  // Only the owner enters the run directory: the files with secrets are readable by the owner alone.
-  // The manifest and the realm hold none, and the containers that mount them need to read them.
+  // Only the owner enters the run directory, so no other user of the host reaches what it holds. The
+  // file of the users' passwords is still readable by all: Keycloak's container mounts it with these
+  // permissions and runs as a user of its own. The manifest and the realm hold no secret.
   mkdirSync(runDirectory, { recursive: true, mode: RUN_DIRECTORY_MODE });
   mkdirSync(files.realmDirectory, { recursive: true });
   writeFileSync(files.manifest, `${JSON.stringify({ identities }, null, 2)}\n`);
   writeFileSync(join(files.realmDirectory, 'sagapay-realm.json'), `${JSON.stringify(generateRealm(baseRealm, identities), null, 2)}\n`);
-  writeFileSync(files.keycloakEnvironment, renderPasswordEnvironment(identities, createPassword), {
-    mode: SECRET_FILE_MODE,
-  });
+  writeFileSync(files.keycloakEnvironment, renderPasswordEnvironment(identities, createPassword));
+  // The mode given at creation is narrowed by the umask, which chmod ignores.
+  chmodSync(files.keycloakEnvironment, CONTAINER_READABLE_MODE);
   writeFileSync(files.composeEnvironment, `${composeVariables.join('\n')}\n`, { mode: SECRET_FILE_MODE });
   // Its own output would mix with the settings the command prints.
   execFileSync('sh', [CERTIFICATES_SCRIPT, files.certificatesDirectory], { stdio: 'pipe' });

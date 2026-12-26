@@ -136,8 +136,19 @@ Keycloak listens twice. Browsers and the commands below use `http://localhost:81
 
 Actuator has a port of its own on every service, never published to the host: gateway 9080, ledger 9081, orchestrator 9082, fraud service 9083. Only the stack's network reaches them, and the application ports serve no Actuator endpoint. `GET /actuator/health` answers `{"status":"UP"}` there with no credential, and the Compose health checks read it. `GET /actuator/prometheus` answers only to the scraper's credential (HTTP Basic, user `SCRAPER_USERNAME`, password `SCRAPER_PASSWORD`): `401` with no credential or with a user token. Health and Prometheus are the only endpoints exposed.
 
-Settings read from `.env` or the shell (a variable marked required makes every Compose command of the stack
-fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
+### Secrets
+
+Compose takes each secret from its variable in `.env` or the shell and mounts it as a file of `/run/secrets` in the containers that need it, so that `docker inspect` shows none in the environment of any container. The services read that folder as a [configuration tree](https://docs.spring.io/spring-boot/reference/features/external-config.html#features.external-config.files.configtree), one file per property: `SAGAPAY_DB_PASSWORD`, `LEDGER_APP_PASSWORD`, `ORCHESTRATOR_APP_PASSWORD`, `FRAUD_APP_PASSWORD`, `SAGAPAY_FRAUD_VERIFICATION_CODE` and `scraper.password`. A line break that ends a file is not part of the value. A service with a secret missing or empty does not start, and names it: `missing or empty secrets: LEDGER_APP_PASSWORD`. `docker compose up` itself fails when a variable of a secret it has to mount is not set.
+
+Compose does not recreate a container when only the value of a secret changes, and one it created while a variable was unset has no file for it. After a change in `.env`, add `--force-recreate` to the `up` command. A database keeps the passwords it was created with: changing one also takes `down --volumes`, which deletes the data.
+
+Keycloak reads the password of its administrator and those of the sample users (`<HANDLE>_PASSWORD`) from its environment only. Its container mounts them as files, `KEYCLOAK_ADMIN_PASSWORD` and `infra/keycloak.env`, and its startup script (`infra/scripts/keycloak/start-keycloak.sh`) sets them in the environment of the Keycloak process. `infra/keycloak.env` is mounted with its permissions on the host and Keycloak runs as a user of its own, so the file must be readable by all (`chmod 644`). Each of its lines is `NAME=value`, and the value is taken as it is written: quotes would be part of the password.
+
+A service started from an IDE or with `./mvnw spring-boot:run` needs no file. It reads the same names from its environment, and the ledger, the orchestrator and the fraud service also read them from the repository's `.env` when their working directory is their own module. The scraper's password is the exception: set it as the `SCRAPER_PASSWORD` environment variable. To give the secrets as files instead, name their folder in `SECRETS_DIR` (default `/run/secrets`).
+
+### Settings
+
+Read from `.env` or the shell:
 
 | Variable | Meaning | Default |
 |---|---|---|

@@ -17,8 +17,8 @@ import java.util.stream.Stream;
 
 /**
  * The rules of the secrets a service reads from its committed properties files, shared by the tests
- * of the services. A secret is read from the environment with no fallback, so an absent value fails
- * the startup rather than leaving a guessable credential in the repository. The private key of a
+ * of the services. A secret is read through a placeholder with no fallback, filled by a secret file or
+ * the environment, so that no guessable credential stands in the repository. The private key of a
  * certificate may be given as the location of its file, which holds no secret: key material never
  * starts with that prefix.
  */

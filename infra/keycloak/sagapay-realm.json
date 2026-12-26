@@ -2,6 +2,13 @@
   "realm": "sagapay",
   "enabled": true,
   "sslRequired": "none",
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 1800,
+  "maxFailureWaitSeconds": 1800,
+  "maxDeltaTimeSeconds": 43200,
+  "quickLoginCheckMilliSeconds": 0,
   "users": [
     {
       "id": "00000000-0000-4000-a000-000000000007",

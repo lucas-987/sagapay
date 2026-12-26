@@ -54,6 +54,27 @@ class KeycloakRealmFileTest {
         assertThat(realm().get("realm").asString()).isEqualTo("sagapay");
     }
 
+    @Test
+    @DisplayName("Five failed logins lock an account for thirty minutes, never permanently")
+    void fiveFailedLoginsLockAnAccountForThirtyMinutesNeverPermanently() {
+        JsonNode realm = realm();
+
+        assertThat(realm.get("bruteForceProtected").asBoolean()).isTrue();
+        assertThat(realm.get("permanentLockout").asBoolean()).isFalse();
+        assertThat(realm.get("failureFactor").asInt()).isEqualTo(5);
+        assertThat(realm.get("waitIncrementSeconds").asInt()).isEqualTo(1800);
+        assertThat(realm.get("maxFailureWaitSeconds").asInt()).isEqualTo(1800);
+    }
+
+    @Test
+    @DisplayName("Failures are counted for twelve hours, and two quick ones lock nothing by themselves")
+    void failuresAreCountedForTwelveHoursAndQuickOnesLockNothingByThemselves() {
+        JsonNode realm = realm();
+
+        assertThat(realm.get("maxDeltaTimeSeconds").asInt()).isEqualTo(43_200);
+        assertThat(realm.get("quickLoginCheckMilliSeconds").asInt()).isZero();
+    }
+
     private static JsonNode client(String clientId) {
         return realm().get("clients")
                 .valueStream()

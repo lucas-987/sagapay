@@ -255,6 +255,8 @@ whichever address the token was fetched from, so a browser follows Keycloak's li
 to its hosts file. The services check that issuer and keep fetching keys and service tokens at
 `http://keycloak:8180`.
 
+After 5 failed logins, the realm locks a user's account for 30 minutes, never permanently. The locked account gets the answer of a wrong password, on the token endpoint and on the login page. A successful login, or 12 hours without a failure, starts the count again; a failure that follows the end of a lock within those 12 hours locks the account at once. Keycloak does not import the realm over one it already holds: a container created before the realm file changed needs `--force-recreate`.
+
 ## Running the frontend stack
 
 Set up `.env`, `infra/keycloak.env` and the certificates as above. From the backend checkout, use Docker Compose 2.24.4 or later and point `SAGAPAY_FRONTEND_DIR` at an absolute path to the [frontend checkout](https://github.com/lucas-987/sagapay-frontend). For sibling checkouts:

@@ -22,6 +22,7 @@ public final class TestTokens {
     public static final String ISSUER = "https://issuer.test/realms/sagapay";
 
     private static final String KEY_ID = "test-key";
+    private static final String DEFAULT_SUBJECT = "5b1f0c1e-7a34-4d5e-9f43-0d6a1f0c9a11";
     private static final KeyPair TEST_KEY = newKey();
     private static final KeyPair OTHER_KEY = newKey();
 
@@ -38,6 +39,14 @@ public final class TestTokens {
 
     public static String valid() {
         return sign(TEST_KEY, ISSUER, Instant.now().plusSeconds(300));
+    }
+
+    public static String ofUser(String subject) {
+        return sign(TEST_KEY, KEY_ID, subject, ISSUER, Instant.now().plusSeconds(300));
+    }
+
+    public static String withoutSubject() {
+        return ofUser(null);
     }
 
     public static String expired() {
@@ -57,17 +66,17 @@ public final class TestTokens {
 
     /** A token that names a key the identity provider does not publish. */
     public static String withAnUnknownKeyId(String keyId) {
-        return sign(OTHER_KEY, keyId, ISSUER, Instant.now().plusSeconds(300));
+        return sign(OTHER_KEY, keyId, DEFAULT_SUBJECT, ISSUER, Instant.now().plusSeconds(300));
     }
 
     private static String sign(KeyPair key, String issuer, Instant expiresAt) {
-        return sign(key, KEY_ID, issuer, expiresAt);
+        return sign(key, KEY_ID, DEFAULT_SUBJECT, issuer, expiresAt);
     }
 
-    private static String sign(KeyPair key, String keyId, String issuer, Instant expiresAt) {
+    private static String sign(KeyPair key, String keyId, String subject, String issuer, Instant expiresAt) {
         try {
             JWTClaimsSet claims = new JWTClaimsSet.Builder()
-                    .subject("5b1f0c1e-7a34-4d5e-9f43-0d6a1f0c9a11")
+                    .subject(subject)
                     .issuer(issuer)
                     .issueTime(Date.from(expiresAt.minusSeconds(7200)))
                     .expirationTime(Date.from(expiresAt))

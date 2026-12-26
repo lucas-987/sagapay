@@ -3,6 +3,7 @@ package dev.treyer.sagapay.gateway.config;
 import dev.treyer.sagapay.gateway.filter.AddressRateLimitWebFilter;
 import dev.treyer.sagapay.gateway.filter.AddressRateLimiter;
 import dev.treyer.sagapay.gateway.filter.ClientAddressResolver;
+import dev.treyer.sagapay.gateway.filter.UserLimitAvailability;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -15,9 +16,9 @@ import tools.jackson.databind.json.JsonMapper;
 import java.util.function.LongSupplier;
 
 /**
- * Each address is limited before its token is verified. Every routed call carries a token. Every
- * other path, Actuator's included, is refused to everyone: Actuator lives on the management port,
- * see {@code ManagementSecurityConfig}.
+ * Each address is limited before its token is verified, each user after. Every routed call carries
+ * a token. Every other path, Actuator's included, is refused to everyone: Actuator lives on the
+ * management port, see {@code ManagementSecurityConfig}.
  */
 @Configuration
 @EnableConfigurationProperties(AddressRateLimitProperties.class)
@@ -33,7 +34,9 @@ public class ResourceServerSecurityConfig {
             ServerHttpSecurity http,
             AddressRateLimitProperties addressLimit,
             LongSupplier nanoTimeSource,
-            JsonMapper jsonMapper) {
+            UserRateLimitRedisConfig userRateLimitRedisConfig,
+            JsonMapper jsonMapper,
+            UserLimitAvailability userLimitAvailability) {
         // Not a bean: as one, it would also filter every request outside this chain.
         var addressRateLimit = new AddressRateLimitWebFilter(
                 new ClientAddressResolver(addressLimit.trustedProxies()),
@@ -51,6 +54,9 @@ public class ResourceServerSecurityConfig {
                         .authenticated()
                         .anyExchange()
                         .denyAll())
+                .addFilterAfter(
+                        userRateLimitRedisConfig.newUserRateLimitFilter(jsonMapper, userLimitAvailability),
+                        SecurityWebFiltersOrder.AUTHORIZATION)
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))
                 .build();
     }

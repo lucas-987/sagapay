@@ -139,3 +139,34 @@ tests:
       - eval_time: 3m
         alertname: GatewayCircuitBreakerOpen
         exp_alerts: []
+
+  - interval: 15s
+    name: requests accepted without a per-user limit raise an alert that ends once Redis counts again
+    input_series:
+      - series: 'ratelimit_check_skipped_total{application="api-gateway"}'
+        values: "0+0x4 5 10 15+0x20"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: GatewayUserLimitUnavailable
+        exp_alerts: []
+      - eval_time: 1m30s
+        alertname: GatewayUserLimitUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              application: api-gateway
+            exp_annotations:
+              summary: "The gateway accepts requests without a per-user limit: its Redis does not answer in time"
+      - eval_time: 3m
+        alertname: GatewayUserLimitUnavailable
+        exp_alerts: []
+
+  - interval: 15s
+    name: a gateway that counts every request raises no alert
+    input_series:
+      - series: 'ratelimit_check_skipped_total{application="api-gateway"}'
+        values: "3+0x20"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: GatewayUserLimitUnavailable
+        exp_alerts: []

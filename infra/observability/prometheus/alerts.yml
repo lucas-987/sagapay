@@ -1,5 +1,5 @@
 # The alerts of the failure modes: an outbox that does not drain, a key that needs an operator, a
-# confirmation window the screening cut short, a gateway breaker that stays open. The age gauge already leaves out quarantined keys. An
+# confirmation window the screening cut short, a gateway breaker that stays open, requests the gateway cannot count against their user. The age gauge already leaves out quarantined keys. An
 # outbox is named by its service and its `outbox` label, since a service may hold several.
 groups:
   - name: sagapay
@@ -34,3 +34,11 @@ groups:
           severity: warning
         annotations:
           summary: "The gateway's circuit breaker {{ $labels.name }} has not closed for 2 minutes and refuses calls to its service"
+
+      # The gateway accepts what it cannot count, so only this tells that the limit per user is off.
+      - alert: GatewayUserLimitUnavailable
+        expr: increase(ratelimit_check_skipped_total[1m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "The gateway accepts requests without a per-user limit: its Redis does not answer in time"

@@ -65,6 +65,10 @@ describe('the load override of the Compose file', () => {
     }
   });
 
+  it('exempts the addresses a load run can reach the gateway from, which the local stack does not', () => {
+    assert.equal(services['api-gateway'].environment.GATEWAY_EXEMPT_ADDRESSES, '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16');
+  });
+
   it('turns every fraud rule off and puts the flag threshold out of reach of a score', () => {
     const rules = Object.fromEntries(
       Object.entries(services['fraud-detection-service'].environment).filter(([name]) => name.startsWith('FRAUD_RULES_')),

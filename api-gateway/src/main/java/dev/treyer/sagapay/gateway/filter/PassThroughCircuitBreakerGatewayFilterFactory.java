@@ -9,18 +9,14 @@ import io.github.resilience4j.timelimiter.TimeLimiter;
 import io.github.resilience4j.timelimiter.TimeLimiterRegistry;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
-import org.springframework.http.MediaType;
-import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeoutException;
@@ -98,26 +94,22 @@ public class PassThroughCircuitBreakerGatewayFilterFactory
     }
 
     private Mono<Void> writeOpenCircuitProblem(ServerWebExchange exchange, String circuitBreakerName) {
-        ServerHttpResponse response = exchange.getResponse();
-        response.setStatusCode(HttpStatus.SERVICE_UNAVAILABLE);
-        response.getHeaders().setContentType(MediaType.APPLICATION_PROBLEM_JSON);
-        response.getHeaders()
-                .set(HttpHeaders.RETRY_AFTER, String.valueOf(computeRetryAfterSeconds(circuitBreakerName)));
-        ApiProblemDetail problem = ApiProblemDetail.newInstance(
-                HttpStatus.SERVICE_UNAVAILABLE, AppErrorCode.SERVICE_UNAVAILABLE, SERVICE_UNAVAILABLE_DETAIL);
-        problem.setInstance(URI.create(exchange.getRequest().getPath().value()));
-        return response.writeWith(
-                Mono.fromSupplier(() -> response.bufferFactory().wrap(jsonMapper.writeValueAsBytes(problem))));
+        return ProblemResponses.writeRetryableProblem(
+                exchange,
+                jsonMapper,
+                HttpStatus.SERVICE_UNAVAILABLE,
+                AppErrorCode.SERVICE_UNAVAILABLE,
+                SERVICE_UNAVAILABLE_DETAIL,
+                computeOpenDuration(circuitBreakerName));
     }
 
-    /** The open duration of the breaker, rounded up: the header counts whole seconds. */
-    private long computeRetryAfterSeconds(String circuitBreakerName) {
+    private Duration computeOpenDuration(String circuitBreakerName) {
         long openDurationMs = circuitBreakerRegistry
                 .circuitBreaker(circuitBreakerName)
                 .getCircuitBreakerConfig()
                 .getWaitIntervalFunctionInOpenState()
                 .apply(1);
-        return Duration.ofMillis(openDurationMs).plusSeconds(1).minusNanos(1).toSeconds();
+        return Duration.ofMillis(openDurationMs);
     }
 
     /** The breaker's name, which selects its settings and tags its meters. */

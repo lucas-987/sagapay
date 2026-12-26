@@ -41,7 +41,8 @@ import static org.mockito.Mockito.when;
 class TransferSagaServiceConfirmTest {
 
     private static final String CODE = "right-code";
-    private static final TransferSagaSettings SETTINGS = new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100);
+    private static final TransferSagaSettings SETTINGS =
+            new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100, 1, 30000, 500);
 
     private final TransferLookupPort transferLookup = mock(TransferLookupPort.class);
     private final TransferSagaStepStorePort transferSagaStepStore = mock(TransferSagaStepStorePort.class);

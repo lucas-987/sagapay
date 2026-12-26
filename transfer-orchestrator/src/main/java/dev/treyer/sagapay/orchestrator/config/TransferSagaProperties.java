@@ -21,7 +21,9 @@ public record TransferSagaProperties(
     public record Resumption(
             @PositiveOrZero long gracePeriodMs,
             @Positive long intervalMs,
-            @Min(1) int batchSize) {}
+            @Min(1) int batchSize,
+            @Min(1) int maxParallelLedgerCalls,
+            @Positive long claimDurationMs) {}
 
     public record Expiry(@Positive long intervalMs, @Min(1) int batchSize) {}
 
@@ -30,13 +32,16 @@ public record TransferSagaProperties(
     public record Confirmation(
             @Positive long windowMs, @PositiveOrZero long reservationMarginMs) {}
 
-    public TransferSagaSettings toSettings() {
+    public TransferSagaSettings toSettings(long ledgerCallDeadlineMs) {
         return new TransferSagaSettings(
                 resumption.gracePeriodMs(),
                 screening.timeoutMs(),
                 confirmation.windowMs(),
                 confirmation.reservationMarginMs(),
                 expiry.batchSize(),
-                resumption.batchSize());
+                resumption.batchSize(),
+                resumption.maxParallelLedgerCalls(),
+                resumption.claimDurationMs(),
+                ledgerCallDeadlineMs);
     }
 }

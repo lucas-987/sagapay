@@ -160,7 +160,8 @@ Read from `.env` or the shell:
 | `SAGA_CONFIRMATION_WINDOW_MS` | how long a blocked transfer waits for its confirmation, less if its reservation expires first | `120000` |
 | `SAGA_SCREENING_TIMEOUT_MS` | how long the orchestrator waits for the fraud verdict | `10000` |
 | `SAGA_CONFIRMATION_RESERVATION_MARGIN_MS` | time kept between a confirmation deadline and the expiry of the reservation | `5000` |
-| `SAGA_RESUMPTION_BATCH_SIZE` | transfers a run of the resumption job takes per kind of work | `100` |
+| `SAGA_RESUMPTION_BATCH_SIZE` | most transfers the resumption job claims at once per kind of work, fewer when they could not all be resumed before the claim expires; a run takes batches until none is full | `100` |
+| `SAGA_RESUMPTION_MAX_PARALLEL_LEDGER_CALLS` | most ledger calls the resumption job of one orchestrator has in flight | `8` |
 | `LEDGER_RESERVATION_TTL_MS` | how long a reservation holds its money, at least 60000 | `300000` |
 | `FRAUD_RULES_VELOCITY_WINDOW_SECONDS` | length of the window the velocity rule counts over | `3600` |
 | `GRAFANA_ADMIN_PASSWORD` | password of the Grafana admin account, with `--profile observability` | none, fill in |

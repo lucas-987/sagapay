@@ -29,8 +29,8 @@ class TransferSagaPropertiesTest {
     void theDefaultsAreLoadedFromApplicationProperties() {
         runner.run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(context.getBean(TransferSagaProperties.class).toSettings())
-                    .isEqualTo(new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100));
+            assertThat(context.getBean(TransferSagaProperties.class).toSettings(500))
+                    .isEqualTo(new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100, 8, 30000, 500));
             assertThat(context.getBean(OutboxProperties.class)).isEqualTo(new OutboxProperties(500, 100));
             assertThat(context.getBean(KafkaRetryProperties.class)).isEqualTo(new KafkaRetryProperties(3, 1000));
             assertThat(context.getBean(LedgerProperties.class).grpc().deadlineMs())
@@ -44,6 +44,8 @@ class TransferSagaPropertiesTest {
                 "saga.resumption.grace-period-ms=-1",
                 "saga.resumption.interval-ms=0",
                 "saga.resumption.batch-size=0",
+                "saga.resumption.max-parallel-ledger-calls=0",
+                "saga.resumption.claim-duration-ms=0",
                 "saga.expiry.interval-ms=0",
                 "saga.expiry.batch-size=0",
                 "saga.screening.timeout-ms=0",

@@ -7,4 +7,22 @@ public record TransferSagaSettings(
         long confirmationWindowMs,
         long reservationMarginMs,
         int overdueBatchSize,
-        int resumptionBatchSize) {}
+        int resumptionBatchSize,
+        int maxParallelResumptionLedgerCalls,
+        long resumptionClaimDurationMs,
+        long ledgerCallDeadlineMs) {
+
+    public TransferSagaSettings {
+        if (resumptionClaimDurationMs / ledgerCallDeadlineMs < 2) {
+            throw new IllegalArgumentException(
+                    "saga.resumption.claim-duration-ms must be at least twice ledger.grpc.deadline-ms");
+        }
+    }
+
+    /** The most transfers that can be resumed before their claim expires. */
+    public int resumptionClaimSize() {
+        // One round of ledger calls is kept spare for everything else.
+        long ledgerCallRounds = resumptionClaimDurationMs / ledgerCallDeadlineMs - 1;
+        return (int) Math.min(resumptionBatchSize, maxParallelResumptionLedgerCalls * ledgerCallRounds);
+    }
+}

@@ -64,7 +64,8 @@ class TransferSagaTransitionWriterConfigTest {
                 .withBean(ScreeningResultIdempotencyPort.class, () -> mock(ScreeningResultIdempotencyPort.class))
                 .withBean(Clock.class, Clock::systemUTC)
                 .withBean(
-                        TransferSagaSettings.class, () -> new TransferSagaSettings(5000, 2500, 120000, 5000, 100, 100))
+                        TransferSagaSettings.class,
+                        () -> new TransferSagaSettings(5000, 2500, 120000, 5000, 100, 100, 1, 30000, 500))
                 .withBean(TransferSagaTransitionWriter.class)
                 .run(context -> {
                     Instant before = Instant.now();
@@ -114,7 +115,9 @@ class TransferSagaTransitionWriterConfigTest {
                         () -> mock(OutgoingTransferEventPublishingPort.class))
                 .withBean(ScreeningResultIdempotencyPort.class, () -> screeningResultIdempotency)
                 .withBean(Clock.class, Clock::systemUTC)
-                .withBean(TransferSagaSettings.class, () -> new TransferSagaSettings(5000, 10000, 2500, 5000, 100, 100))
+                .withBean(
+                        TransferSagaSettings.class,
+                        () -> new TransferSagaSettings(5000, 10000, 2500, 5000, 100, 100, 1, 30000, 500))
                 .withBean(TransferSagaTransitionWriter.class)
                 .run(context -> {
                     Instant before = Instant.now();

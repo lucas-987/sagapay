@@ -94,14 +94,7 @@ regenerated on every build): `protobuf/` in `contracts`, `openapi-ledger/` in
 
 ## Running the stack locally
 
-The Docker Compose stack runs the API gateway, the ledger, the transfer orchestrator and the
-fraud service with their databases, Kafka, Redis and Keycloak. The gateway on port 8080 is the
-entry a client uses: it checks the token and routes each call to the orchestrator or the
-ledger. The ledger and the orchestrator start
-with the `local` profile: the ledger seeds sample accounts (`marco` holds 150000.00 EUR).
-The orchestrator and the ledger refuse a call without a valid token, and the orchestrator's own
-calls to the ledger carry a token of its own, which the ledger's gRPC API admits. The ledger's
-REST API serves each token's owner their own wallet.
+The Docker Compose stack runs the API gateway, the ledger, the transfer orchestrator and the fraud service with their databases, Kafka, two Redis (one of the gateway, one of the fraud service) and Keycloak. The gateway on port 8080 is the entry a client uses: it checks the token and routes each call to the orchestrator or the ledger. The ledger and the orchestrator start with the `local` profile: the ledger seeds sample accounts (`marco` holds 150000.00 EUR). The orchestrator and the ledger refuse a call without a valid token, and the orchestrator's own calls to the ledger carry a token of its own, which the ledger's gRPC API admits. The ledger's REST API serves each token's owner their own wallet.
 
 The orchestrator logs in to Keycloak with its certificate, over TLS, and its token is bound to that certificate (RFC 8705); it has no client secret and does not start without its certificate and key. The orchestrator calls the ledger's gRPC port over mutual TLS with the same certificate: it refuses a ledger whose certificate is not of the local authority or does not name the host it calls, and the ledger refuses a client without a certificate of that authority. It also refuses, as unauthenticated, a call whose token is not bound to the certificate of its connection, so a token taken from the orchestrator is useless with another certificate. A TLS failure is an outage: the transfer waits and is resumed. The ledger does not start without its certificate and key; its REST port stays plain HTTP. The stack still sends the bearer tokens of the REST calls over plain HTTP, with the realm's `sslRequired` at `none`: that is for a local stack only, anywhere else they need TLS.
 
@@ -121,6 +114,19 @@ They must be free on the host, so stop any other stack first.
 The gateway counts the requests of each client address before it verifies their token, in the memory of each instance: 50 requests per second, with a burst of 100 at once (`GATEWAY_ADDRESS_REQUESTS_PER_SECOND`, `GATEWAY_ADDRESS_BURST`, read by the gateway's process). Above it, the answer is `429` with a `TOO_MANY_REQUESTS` problem document and `Retry-After`. The client address is the peer of the connection, unless that peer is a proxy of `GATEWAY_TRUSTED_PROXIES`: `X-Forwarded-For` is then read from its end up to the first address that is not one of them. `GATEWAY_EXEMPT_ADDRESSES` are never refused. Both lists are comma-separated IP addresses or CIDR ranges, and both are empty by default. The management port is not limited.
 
 A token that names a key the gateway does not hold makes it read Keycloak's key set again. It reads it at most once every 10 seconds (`GATEWAY_KEY_SET_MIN_READ_INTERVAL_MS`, read by the gateway's process), so a key Keycloak has just added, or a Keycloak that has just become reachable, can take that long to be seen.
+
+### Limit per user
+
+The gateway also counts the requests of each user, identified by the `sub` of the verified token, in a Redis of its own (`redis-gateway`, published on port 6380) that all its instances share:
+
+| Requests | Sustained rate | Burst | Settings |
+|---|---|---|---|
+| Sending money (`POST /v1/transfers`) | 5 per second | 10 | `GATEWAY_USER_MONEY_SENDING_REQUESTS_PER_SECOND`, `GATEWAY_USER_MONEY_SENDING_BURST` |
+| Any other, the confirmation of a transfer included | 20 per second | 40 | `GATEWAY_USER_OTHER_REQUESTS_PER_SECOND`, `GATEWAY_USER_OTHER_REQUESTS_BURST` |
+
+The settings are read by the gateway's process, and a burst must be at least half of its rate. Above a limit, the answer is the `429` of the limit per address, with a `Retry-After` of one second. Opening the activity stream is one request, and an open stream is never cut.
+
+When Redis is stopped or does not answer within 100 ms (`GATEWAY_USER_LIMIT_TIMEOUT`), the request is accepted: the limit per address still applies, `ratelimit_check_skipped_total` counts the request, the `GatewayUserLimitUnavailable` alert is raised, and the gateway logs once when Redis stops answering and once when it answers again. After a long outage the gateway can take up to 30 seconds to reconnect.
 
 ### Certificates
 
@@ -168,7 +174,7 @@ docker compose --env-file .env -f infra/docker-compose.yml up -d --force-recreat
 
 ### Observability
 
-`docker compose --profile observability up` adds Prometheus, the Kafka exporter, the OpenTelemetry Collector, Tempo, Loki and Grafana to the stack; a plain `docker compose up` leaves them out. Prometheus (`http://localhost:9090`) scrapes the four services on their management ports with the scraper credential, and the Kafka exporter, every 15 seconds, and evaluates the alert rules of `infra/observability/prometheus/alerts.yml`: the outbox not draining, a quarantined key, a shortened confirmation window and a circuit breaker of the gateway that stays open. A service that is down shows as `up == 0` in Prometheus. Grafana (`http://localhost:3000`) provisions its Prometheus data source and five views from `infra/observability/grafana`: services, saga, outbox, Kafka lag and ledger balance. The views are readable without signing in; the admin account is `admin` with `GRAFANA_ADMIN_PASSWORD`. The rules and their tests are checked with `promtool` (`PromtoolRulesTest`). The services export spans to the Collector, which forwards them to Tempo; every service always writes its JSON logs to a rolling file in its own named volume (`LOG_FILE_MAX_SIZE`, default 10MB, and `LOG_FILE_MAX_FILES` rotated files, default 4, both settable in `.env`), which the Collector reads, with its offsets kept in a volume, and forwards to Loki. The standard output of every container is bounded too, by Docker's `json-file` driver at 5 files of 10 MB. Loki, Tempo and the Collector publish no port; Grafana's Tempo and Loki data sources link a trace to its logs and a log line to its trace.
+`docker compose --profile observability up` adds Prometheus, the Kafka exporter, the OpenTelemetry Collector, Tempo, Loki and Grafana to the stack; a plain `docker compose up` leaves them out. Prometheus (`http://localhost:9090`) scrapes the four services on their management ports with the scraper credential, and the Kafka exporter, every 15 seconds, and evaluates the alert rules of `infra/observability/prometheus/alerts.yml`: the outbox not draining, a quarantined key, a shortened confirmation window, a circuit breaker of the gateway that stays open and requests the gateway accepts without a per-user limit. A service that is down shows as `up == 0` in Prometheus. Grafana (`http://localhost:3000`) provisions its Prometheus data source and five views from `infra/observability/grafana`: services, saga, outbox, Kafka lag and ledger balance. The views are readable without signing in; the admin account is `admin` with `GRAFANA_ADMIN_PASSWORD`. The rules and their tests are checked with `promtool` (`PromtoolRulesTest`). The services export spans to the Collector, which forwards them to Tempo; every service always writes its JSON logs to a rolling file in its own named volume (`LOG_FILE_MAX_SIZE`, default 10MB, and `LOG_FILE_MAX_FILES` rotated files, default 4, both settable in `.env`), which the Collector reads, with its offsets kept in a volume, and forwards to Loki. The standard output of every container is bounded too, by Docker's `json-file` driver at 5 files of 10 MB. Loki, Tempo and the Collector publish no port; Grafana's Tempo and Loki data sources link a trace to its logs and a log line to its trace.
 
 ### Accounts and users: the manifest
 

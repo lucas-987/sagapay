@@ -132,7 +132,8 @@ class TransferContractTest {
 
     @SuppressWarnings("unchecked")
     @Test
-    @DisplayName("Every operation declares the 429 the gateway answers to an address that sends too many requests")
+    @DisplayName(
+            "Every operation declares the 429 the gateway answers to an address or a user that sends too many requests")
     void everyOperationDeclaresTheGatewaysTooManyRequests() throws IOException {
         Map<String, Object> declared = new TreeMap<>();
         for (String document : List.of(TRANSFER_DOCUMENT, ACTIVITY_STREAM_DOCUMENT)) {

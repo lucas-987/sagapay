@@ -217,8 +217,7 @@ components:
           schema: { type: string }
     TooManyRequests:
       description: >-
-        the address of the caller sends too many requests: the gateway answers without verifying the
-        token or calling the service, and the caller may try again after Retry-After seconds (code
+        the caller sends too many requests: retry after the number of seconds of Retry-After (code
         TOO_MANY_REQUESTS)
       headers:
         Retry-After:

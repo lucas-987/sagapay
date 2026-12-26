@@ -13,6 +13,7 @@ import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.TlsChannelCredentials;
 import io.grpc.stub.MetadataUtils;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -36,6 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.net.ConnectException;
@@ -51,16 +53,21 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
@@ -437,6 +444,93 @@ class LocalStackFraudFlowE2ETest {
             orchestratorChannel.shutdownNow();
             thiefChannel.shutdownNow();
         }
+    }
+
+    /** Read over a new connection, as a client of the ledger's gRPC port would. */
+    private static X509Certificate certificateServedByTheLedger() throws Exception {
+        String directory = "file:" + certificates.resolve("transfer-orchestrator") + "/";
+        SSLContext context = SslBundle.of(new PemSslStoreBundle(
+                        PemSslStoreDetails.forCertificate(directory + "tls.crt").withPrivateKey(directory + "tls.key"),
+                        PemSslStoreDetails.forCertificate(directory + "ca.crt")))
+                .createSslContext();
+        try (SSLSocket tls = (SSLSocket) context.getSocketFactory()
+                .createSocket(
+                        stack.getServiceHost("ledger-accounts-service", LEDGER_GRPC_PORT),
+                        stack.getServicePort("ledger-accounts-service", LEDGER_GRPC_PORT))) {
+            SSLParameters parameters = tls.getSSLParameters();
+            parameters.setApplicationProtocols(new String[] {"h2"});
+            tls.setSSLParameters(parameters);
+            tls.getInputStream().read();
+            return (X509Certificate) tls.getSession().getPeerCertificates()[0];
+        }
+    }
+
+    private static X509Certificate certificateIn(String service) throws Exception {
+        try (InputStream file =
+                Files.newInputStream(certificates.resolve(service).resolve("tls.crt"))) {
+            return (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(file);
+        }
+    }
+
+    /** The addresses the ledger sees its gRPC connections come from. */
+    private static Set<String> connectionsToTheLedger() throws Exception {
+        String sockets = stack.getContainerByServiceName("ledger-accounts-service")
+                .orElseThrow()
+                .execInContainer("netstat", "-tn")
+                .getStdout();
+        return sockets.lines()
+                .map(line -> line.trim().split("\\s+"))
+                .filter(fields -> fields.length > 5
+                        && fields[3].endsWith(":" + LEDGER_GRPC_PORT)
+                        && fields[5].equals("ESTABLISHED"))
+                .map(fields -> fields[4])
+                .collect(Collectors.toSet());
+    }
+
+    private static String startOf(String service) {
+        return stack.getContainerByServiceName(service)
+                .orElseThrow()
+                .getCurrentContainerInfo()
+                .getState()
+                .getStartedAt();
+    }
+
+    @Test
+    @DisplayName("Transfers sent while the certificates are renewed are all settled, without a restart")
+    void transfersSentDuringARenewalAreAllSettled() throws Exception {
+        String senderToken = tokenFor("julien");
+        UUID recipientId = E2ESupport.lookupAccountId(ledger, "gina", senderToken);
+        // The recipient is then known, so that the series below is not held back by fraud screening.
+        UUID first = send(orchestrator, senderToken, recipientId, "0.01");
+        E2ESupport.waitForStatus(orchestrator, first, "Bearer " + senderToken, "POSTED", WAIT);
+        List<String> services = List.of("ledger-accounts-service", "transfer-orchestrator");
+        List<String> startsBefore =
+                services.stream().map(LocalStackFraudFlowE2ETest::startOf).toList();
+        X509Certificate ledgerBefore = certificateServedByTheLedger();
+        Set<String> connectionsBefore = connectionsToTheLedger();
+        assertThat(connectionsBefore).isNotEmpty();
+        for (String service : services) {
+            Files.delete(certificates.resolve(service).resolve("tls.crt"));
+            Files.delete(certificates.resolve(service).resolve("tls.key"));
+        }
+
+        // The script of the README renews what is missing, under the same authority.
+        E2ESupport.generateCertificates(certificates);
+        List<UUID> sent = new ArrayList<>();
+        Awaitility.await().atMost(WAIT).pollInterval(Duration.ofSeconds(1)).untilAsserted(() -> {
+            sent.add(send(orchestrator, senderToken, recipientId, "0.01"));
+            assertThat(certificateServedByTheLedger()).isEqualTo(certificateIn("ledger-accounts-service"));
+            // The orchestrator has opened a new connection, with its own new certificate.
+            assertThat(connectionsToTheLedger()).isNotEmpty().doesNotContainAnyElementsOf(connectionsBefore);
+        });
+        sent.add(send(orchestrator, senderToken, recipientId, "0.01"));
+
+        for (UUID transferId : sent) {
+            E2ESupport.waitForStatus(orchestrator, transferId, "Bearer " + senderToken, "POSTED", WAIT);
+        }
+        assertThat(certificateServedByTheLedger()).isNotEqualTo(ledgerBefore);
+        assertThat(services.stream().map(LocalStackFraudFlowE2ETest::startOf).toList())
+                .isEqualTo(startsBefore);
     }
 
     private static Map<?, ?> walletOf(String token) {

@@ -55,7 +55,16 @@ public final class TestTokens {
         return sign(OTHER_KEY, ISSUER, Instant.now().plusSeconds(300));
     }
 
+    /** A token that names a key the identity provider does not publish. */
+    public static String withAnUnknownKeyId(String keyId) {
+        return sign(OTHER_KEY, keyId, ISSUER, Instant.now().plusSeconds(300));
+    }
+
     private static String sign(KeyPair key, String issuer, Instant expiresAt) {
+        return sign(key, KEY_ID, issuer, expiresAt);
+    }
+
+    private static String sign(KeyPair key, String keyId, String issuer, Instant expiresAt) {
         try {
             JWTClaimsSet claims = new JWTClaimsSet.Builder()
                     .subject("5b1f0c1e-7a34-4d5e-9f43-0d6a1f0c9a11")
@@ -64,7 +73,7 @@ public final class TestTokens {
                     .expirationTime(Date.from(expiresAt))
                     .build();
             SignedJWT jwt = new SignedJWT(
-                    new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KEY_ID).build(), claims);
+                    new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(keyId).build(), claims);
             jwt.sign(new RSASSASigner(key.getPrivate()));
             return jwt.serialize();
         } catch (JOSEException e) {

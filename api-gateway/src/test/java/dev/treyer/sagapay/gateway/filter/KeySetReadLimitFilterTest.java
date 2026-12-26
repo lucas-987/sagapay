@@ -1,0 +1,122 @@
+package dev.treyer.sagapay.gateway.filter;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.ClientResponse;
+import org.springframework.web.reactive.function.client.ExchangeFunction;
+import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
+
+import java.net.URI;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class KeySetReadLimitFilterTest {
+
+    private static final URI KEY_SET = URI.create("http://keycloak.test/certs");
+
+    private final AtomicLong nanoTime = new AtomicLong(-5_000_000_000L);
+    private final KeySetReadLimitFilter filter = new KeySetReadLimitFilter(Duration.ofSeconds(10), nanoTime::get);
+    private final List<URI> calls = new ArrayList<>();
+
+    private record Read(int status, String etag, String body) {}
+
+    private Mono<Read> read(URI url, ExchangeFunction keycloak) {
+        ExchangeFunction recorded = request -> Mono.defer(() -> {
+            calls.add(request.url());
+            return keycloak.exchange(request);
+        });
+        return filter.filter(ClientRequest.create(HttpMethod.GET, url).build(), recorded)
+                .flatMap(response -> response.bodyToMono(String.class)
+                        .defaultIfEmpty("")
+                        .map(body -> new Read(
+                                response.statusCode().value(),
+                                response.headers().asHttpHeaders().getFirst("ETag"),
+                                body)));
+    }
+
+    private static ExchangeFunction answering(HttpStatus status, String body) {
+        return request -> Mono.just(ClientResponse.create(status)
+                .header("ETag", body + "-tag")
+                .body(body)
+                .build());
+    }
+
+    @Test
+    void withinTheIntervalTheLastAnswerIsGivenAgainWithoutACall() {
+        read(KEY_SET, answering(HttpStatus.OK, "first")).block();
+        nanoTime.addAndGet(Duration.ofSeconds(10).toNanos() - 1);
+
+        Read again = read(KEY_SET, answering(HttpStatus.OK, "second")).block();
+
+        assertThat(again).isEqualTo(new Read(200, "first-tag", "first"));
+        assertThat(calls).containsExactly(KEY_SET);
+    }
+
+    @Test
+    void onceTheIntervalHasPassedTheKeySetIsReadAgain() {
+        read(KEY_SET, answering(HttpStatus.OK, "first")).block();
+        nanoTime.addAndGet(Duration.ofSeconds(10).toNanos());
+
+        Read again = read(KEY_SET, answering(HttpStatus.OK, "second")).block();
+
+        assertThat(again).isEqualTo(new Read(200, "second-tag", "second"));
+        assertThat(calls).containsExactly(KEY_SET, KEY_SET);
+    }
+
+    @Test
+    void anErrorStatusIsNotAskedForAgainWithinTheInterval() {
+        read(KEY_SET, answering(HttpStatus.SERVICE_UNAVAILABLE, "")).block();
+
+        Read again = read(KEY_SET, answering(HttpStatus.OK, "second")).block();
+
+        assertThat(again).isEqualTo(new Read(503, "-tag", ""));
+        assertThat(calls).containsExactly(KEY_SET);
+    }
+
+    @Test
+    void aCallThatFailsIsNotRepeatedWithinTheInterval() {
+        ExchangeFunction unreachable = request -> Mono.error(new IllegalStateException("unreachable"));
+        assertThatThrownBy(() -> read(KEY_SET, unreachable).block()).hasMessage("unreachable");
+
+        assertThatThrownBy(
+                        () -> read(KEY_SET, answering(HttpStatus.OK, "second")).block())
+                .hasMessage("unreachable");
+        assertThat(calls).containsExactly(KEY_SET);
+
+        nanoTime.addAndGet(Duration.ofSeconds(10).toNanos());
+        assertThat(read(KEY_SET, answering(HttpStatus.OK, "second")).block())
+                .isEqualTo(new Read(200, "second-tag", "second"));
+    }
+
+    @Test
+    void requestsMadeWhileACallIsUnderWayShareIt() {
+        Sinks.One<ClientResponse> answer = Sinks.one();
+        List<Read> reads = new ArrayList<>();
+        read(KEY_SET, request -> answer.asMono()).subscribe(reads::add);
+        read(KEY_SET, request -> answer.asMono()).subscribe(reads::add);
+
+        answer.tryEmitValue(ClientResponse.create(HttpStatus.OK).body("keys").build());
+
+        assertThat(reads).containsExactly(new Read(200, null, "keys"), new Read(200, null, "keys"));
+        assertThat(calls).containsExactly(KEY_SET);
+    }
+
+    @Test
+    void eachAddressHasItsOwnInterval() {
+        URI metadata = URI.create("http://keycloak.test/.well-known/openid-configuration");
+        read(metadata, answering(HttpStatus.OK, "metadata")).block();
+
+        Read keys = read(KEY_SET, answering(HttpStatus.OK, "keys")).block();
+
+        assertThat(keys).isEqualTo(new Read(200, "keys-tag", "keys"));
+        assertThat(calls).containsExactly(metadata, KEY_SET);
+    }
+}

@@ -42,6 +42,7 @@ paths:
                   - $ref: '#/components/schemas/Problem'
                   - properties:
                       code: { enum: [ACCOUNT_NOT_FOUND] }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/InternalError' }
 
@@ -93,6 +94,7 @@ paths:
                   - $ref: '#/components/schemas/Problem'
                   - properties:
                       code: { enum: [ACCOUNT_NOT_FOUND] }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/InternalError' }
 
@@ -137,6 +139,7 @@ paths:
                   - $ref: '#/components/schemas/Problem'
                   - properties:
                       code: { enum: [RECIPIENT_NOT_FOUND] }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/InternalError' }
 
@@ -184,6 +187,7 @@ paths:
                   - properties:
                       code: { enum: [INVALID_ACCOUNT_IDS] }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/InternalError' }
 
@@ -200,6 +204,22 @@ components:
       headers:
         WWW-Authenticate:
           schema: { type: string }
+    TooManyRequests:
+      description: >-
+        the address of the caller sends too many requests: the gateway answers without verifying the
+        token or calling the service, and the caller may try again after Retry-After seconds (code
+        TOO_MANY_REQUESTS)
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  status: { const: 429 }
+                  code: { enum: [TOO_MANY_REQUESTS] }
     ServiceUnavailable:
       description: >-
         the gateway's circuit breaker on this service is open: the gateway answers without calling

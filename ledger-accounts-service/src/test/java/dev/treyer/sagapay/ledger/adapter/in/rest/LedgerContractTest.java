@@ -85,12 +85,12 @@ class LedgerContractTest {
 
     @SuppressWarnings("unchecked")
     @Test
-    @DisplayName("The names read declares its 200, 400, 401, 503 and default")
+    @DisplayName("The names read declares its 200, 400, 401, 429, 503 and default")
     void theNamesReadDeclaresItsAnswers() throws IOException {
         Map<String, Object> responses =
                 (Map<String, Object>) getOperation("/v1/accounts:lookupNames").get("responses");
 
-        assertThat(responses.keySet()).containsExactly("200", "400", "401", "503", "default");
+        assertThat(responses.keySet()).containsExactly("200", "400", "401", "429", "503", "default");
         assertThat(contentTypes(response("/v1/accounts:lookupNames", "400")))
                 .containsExactly("application/problem+json");
     }
@@ -129,6 +129,49 @@ class LedgerContractTest {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("Every operation declares the 429 the gateway answers to an address that sends too many requests")
+    void everyOperationDeclaresTheGatewaysTooManyRequests() throws IOException {
+        Map<String, Object> declared = new TreeMap<>();
+        ((Map<String, Map<String, Object>>) ledgerContract().get("paths"))
+                .forEach((path, item) -> declared.put(
+                        path,
+                        ((Map<String, Object>) ((Map<String, Object>) item.get("get")).get("responses")).get("429")));
+        Map<String, Object> tooMany = Map.of("$ref", "#/components/responses/TooManyRequests");
+
+        assertThat(declared)
+                .isEqualTo(Map.of(
+                        "/v1/wallet", tooMany,
+                        "/v1/wallet/postings", tooMany,
+                        "/v1/accounts:lookup", tooMany,
+                        "/v1/accounts:lookupNames", tooMany));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("The gateway's 429 is a problem document with its code and the delay before a retry")
+    void theGatewaysTooManyRequestsCarriesItsCodeAndRetryAfter() throws IOException {
+        Map<String, Object> components = (Map<String, Object>) (ledgerContract()).get("components");
+        Map<String, Object> response = new HashMap<>(
+                (Map<String, Object>) ((Map<String, Object>) components.get("responses")).get("TooManyRequests"));
+        response.remove("description");
+
+        assertThat(response).isEqualTo(new Yaml().load("""
+                headers:
+                  Retry-After:
+                    schema: {type: integer}
+                content:
+                  application/problem+json:
+                    schema:
+                      allOf:
+                        - {$ref: '#/components/schemas/Problem'}
+                        - properties:
+                            status: {const: 429}
+                            code: {enum: [TOO_MANY_REQUESTS]}
+                """));
+    }
+
     @Test
     @DisplayName("The ledger contract declares every error as a problem of the fixed shape")
     void theLedgerContractFollowsTheProblemRules() throws IOException {
@@ -146,7 +189,7 @@ class LedgerContractTest {
                                         .filter(code -> code != AppErrorCode.METHOD_NOT_ALLOWED)
                                         .map(AppErrorCode::name),
                                 // Answered by the gateway on the service's behalf, so the service has no such code.
-                                Stream.of("SERVICE_UNAVAILABLE"))
+                                Stream.of("SERVICE_UNAVAILABLE", "TOO_MANY_REQUESTS"))
                         .collect(Collectors.toCollection(TreeSet::new)));
     }
 

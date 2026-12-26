@@ -60,6 +60,11 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-grpc-server</artifactId>
 		</dependency>
+		<!-- Used directly for certificate reload: only a runtime dependency of the starter. -->
+		<dependency>
+			<groupId>io.grpc</groupId>
+			<artifactId>grpc-util</artifactId>
+		</dependency>
 		<!-- Used directly for idempotency results: not left to a transitive dependency. -->
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

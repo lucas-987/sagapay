@@ -6,7 +6,7 @@ import io.grpc.BindableService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.context.PropertyPlaceholderAutoConfiguration;
 import org.springframework.boot.autoconfigure.ssl.SslAutoConfiguration;
@@ -43,6 +43,7 @@ class GrpcCertificateStartupTest {
         return catchThrowable(() -> {
             try (ConfigurableApplicationContext context = new SpringApplicationBuilder(
                             Service.class,
+                            GrpcCertificateReloadConfig.class,
                             GrpcServerAutoConfiguration.class,
                             SslAutoConfiguration.class,
                             PropertyPlaceholderAutoConfiguration.class)
@@ -65,8 +66,16 @@ class GrpcCertificateStartupTest {
     }
 
     @ParameterizedTest(name = "without {0} the server does not start, and says which file")
-    @ValueSource(strings = {"tls.crt", "tls.key", "ca.crt"})
-    void aMissingFileStopsTheStart(String file) throws IOException {
+    @CsvSource(
+            delimiter = '|',
+            quoteCharacter = '"',
+            value = {
+                "tls.crt | Error reading certificate or key from file 'file:%s'",
+                "tls.key | Error reading certificate or key from file 'file:%s'",
+                // Nothing reads the authority before the files are watched for a renewal.
+                "ca.crt | '%s' is neither a file nor a directory"
+            })
+    void aMissingFileStopsTheStart(String file, String ending) throws IOException {
         copyCertificates();
         Files.delete(directory.resolve(file));
 
@@ -75,9 +84,7 @@ class GrpcCertificateStartupTest {
             messages.add(cause.toString());
         }
 
-        assertThat(messages)
-                .anyMatch(message -> message.endsWith(
-                        "Error reading certificate or key from file 'file:" + directory.resolve(file) + "'"));
+        assertThat(messages).anyMatch(message -> message.endsWith(ending.formatted(directory.resolve(file))));
     }
 
     static class Service {

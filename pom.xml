@@ -42,7 +42,7 @@
         <pmd.version>7.17.0</pmd.version>
         <spotless.version>3.10.3</spotless.version>
         <palantir-java-format.version>2.101.0</palantir-java-format.version>
-        <jacoco.version>0.8.15</jacoco.version>
+        <jacoco.version>0.8.16</jacoco.version>
         <jacoco.minimum.line>0.00</jacoco.minimum.line>
         <!-- Mockito extends the boot class path, and the JVM then warns that it shares fewer classes: sharing
              is off to keep the test output clean. Left empty by the modules that have no Mockito. -->

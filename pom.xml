@@ -54,7 +54,7 @@
         <openapi-generator.version>7.28.0</openapi-generator.version>
         <logstash-logback.version>9.0</logstash-logback.version>
         <!-- The version the tracing dependencies bring, so that the build holds a single one. -->
-        <opentelemetry-semconv.version>1.41.1</opentelemetry-semconv.version>
+        <opentelemetry-semconv.version>1.45.0</opentelemetry-semconv.version>
         <openapi-request-validator.version>3.0.0</openapi-request-validator.version>
         <!-- The version openapi-request-validator-core brings, so that the build holds a single one. -->
         <json-schema-validator.version>2.0.1</json-schema-validator.version>

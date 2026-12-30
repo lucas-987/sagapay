@@ -42,12 +42,6 @@ public class LedgerGrpcExceptionAdvice {
         return Status.INVALID_ARGUMENT.withDescription(e.getMessage());
     }
 
-    /** {@code Money} rejects more than 4 decimals, a fault of the request. */
-    @GrpcExceptionHandler(ArithmeticException.class)
-    public Status statusFromArithmeticException(ArithmeticException e) {
-        return Status.INVALID_ARGUMENT.withDescription("invalid amount: " + e.getMessage());
-    }
-
     @GrpcExceptionHandler(ReservationNotMatchedException.class)
     public Status statusFromReservationNotMatchedException(ReservationNotMatchedException e) {
         return Status.NOT_FOUND.withDescription(e.getMessage());

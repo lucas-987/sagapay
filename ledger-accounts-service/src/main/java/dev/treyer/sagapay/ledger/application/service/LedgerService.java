@@ -42,6 +42,7 @@ import dev.treyer.sagapay.ledger.domain.WalletSnapshot;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -233,9 +234,10 @@ public class LedgerService
         return Money.newInstance(account.getBalance(), account.getCurrency());
     }
 
-    // No lock: a slightly stale hold is acceptable for a displayed balance.
+    // One snapshot for both reads, with no lock: under read committed, a credit and a hold committed
+    // between them would give a negative available amount.
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public WalletSnapshot getWallet(UUID accountId) {
         Account account = requireAccount(accountId);
         BigDecimal held = reservationStore.computeHeldAmount(accountId);

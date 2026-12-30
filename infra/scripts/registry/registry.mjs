@@ -1,6 +1,8 @@
 // The calls made to a registry, through the API of Confluent's one, which Apicurio also serves.
 const CONTENT_TYPE = 'application/vnd.schemaregistry.v1+json';
-const COMPATIBILITY_RULE = 'BACKWARD';
+// Services are released on their own, in either order: the new schema has to read what the old one
+// wrote, and the old one what the new one writes.
+const COMPATIBILITY_RULE = 'FULL';
 const REQUEST_TIMEOUT_MS = 30_000;
 
 // fetch hides the reason of a failed request, such as a refused connection, behind its own message.
@@ -34,7 +36,7 @@ export const createRegistry = (baseUrl, { fetch = globalThis.fetch, timeoutMs = 
   };
 
   return {
-    setBackwardRule: async (subject) => {
+    setCompatibilityRule: async (subject) => {
       await send('PUT', `/config/${subject}`, { compatibility: COMPATIBILITY_RULE });
     },
     // A schema the subject already holds keeps its id, and no version is added.

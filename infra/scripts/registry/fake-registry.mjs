@@ -30,5 +30,5 @@ const defaultAnswer = (path) => {
   if (path.startsWith('/compatibility/')) {
     return '{"is_compatible":true}';
   }
-  return path.startsWith('/config/') ? '{"compatibility":"BACKWARD"}' : '{"id":1}';
+  return path.startsWith('/config/') ? '{"compatibility":"FULL"}' : '{"id":1}';
 };

@@ -9,12 +9,12 @@ const registryAnswering = (status, text) =>
   createRegistry(URL, { fetch: createFakeRegistry(() => ({ status, text })).fetch });
 
 describe('createRegistry', () => {
-  it('sets the BACKWARD rule of a subject', async () => {
+  it('sets the FULL rule of a subject', async () => {
     const { fetch, calls } = createFakeRegistry();
 
-    await createRegistry(URL, { fetch }).setBackwardRule('dev.A');
+    await createRegistry(URL, { fetch }).setCompatibilityRule('dev.A');
 
-    assert.deepEqual(calls, [{ method: 'PUT', path: '/config/dev.A', body: { compatibility: 'BACKWARD' } }]);
+    assert.deepEqual(calls, [{ method: 'PUT', path: '/config/dev.A', body: { compatibility: 'FULL' } }]);
   });
 
   it('registers a schema and returns its id', async () => {
@@ -60,9 +60,10 @@ describe('createRegistry', () => {
       const cause = new TypeError('fetch failed', { cause: inner });
       const registry = createRegistry(URL, { fetch: async () => Promise.reject(cause) });
 
-    await assert.rejects(() => registry.setBackwardRule('dev.A'), {
-      message: 'PUT http://registry/api/config/dev.A got no answer: fetch failed: connect ECONNREFUSED 127.0.0.1:8080',
-      cause,
+      await assert.rejects(() => registry.setCompatibilityRule('dev.A'), {
+        message: `PUT http://registry/api/config/dev.A got no answer: fetch failed: ${shown}`,
+        cause,
+      });
     });
   }
 

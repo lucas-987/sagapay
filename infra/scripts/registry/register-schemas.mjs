@@ -8,7 +8,7 @@ const USAGE = 'usage: SCHEMA_REGISTRY_URL=<url> node register-schemas.mjs <schem
 
 export const registerSchemas = async (registry, schemas, log) => {
   for (const { subject, schema } of schemas) {
-    await registry.setBackwardRule(subject);
+    await registry.setCompatibilityRule(subject);
     log(`${subject} is schema ${await registry.register(subject, schema)}`);
   }
 };

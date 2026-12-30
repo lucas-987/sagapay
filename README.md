@@ -262,7 +262,7 @@ The `functional` profile (20 identities, 200 transfers) is the small run that pr
 
 ## Chaos run
 
-`node infra/scripts/chaos/run.mjs [--profile functional|reference] [--seed 1] [--run-dir <directory>] [--keep] [--startup-timeout-seconds 600] [--recovery-timeout-seconds 300] [--observe-timeout-seconds 120] [--outage-after-completed 10] [--outage-seconds 40] [--workload-timeout-seconds 900]` runs the workload of the [load run](#load-run) and a ledger outage on a stack of its own, then proves that the transfers recovered, that the accounting reconciles and that the outage can be followed in Grafana. It needs what the load run needs, and pulls the images of the observability profile, and exits with status 0 only when every step succeeded and every accounting check holds. Every other outcome exits with status 1 and prints its cause on the error output.
+`node infra/scripts/chaos/run.mjs [--outage ledger|kafka] [--profile functional|reference] [--seed 1] [--run-dir <directory>] [--keep] [--startup-timeout-seconds 600] [--recovery-timeout-seconds 300] [--observe-timeout-seconds 120] [--outage-after-completed 10] [--outage-seconds 40] [--workload-timeout-seconds 900]` runs the workload of the [load run](#load-run) and an outage, of the ledger by default, on a stack of its own, then proves that the transfers recovered, that the accounting reconciles and that the outage can be followed in Grafana. It needs what the load run needs, and pulls the images of the observability profile, and exits with status 0 only when every step succeeded and every accounting check holds. Every other outcome exits with status 1 and prints its cause on the error output.
 
 1. It prepares the run directory and starts the stack like the load run, with the `observability` profile (Prometheus, Tempo, Loki, Grafana and the Collector), as in production: Prometheus and Grafana are published on free ports of the loopback address like the gateway. It waits at most `--startup-timeout-seconds` for every service to be healthy (the build counts: Compose is stopped a half minute after that bound). A stack that is not ready in time fails the run, naming the services that are not. Every other call to Compose or to a database is bounded too (three minutes), and a call that does not end fails the run, naming the command.
 2. It prints the active settings, snapshots the opening state and starts the workload without waiting for it.
@@ -275,16 +275,19 @@ The `functional` profile (20 identities, 200 transfers) is the small run that pr
 
 The outage kills the ledger container (`docker compose kill`) and starts it again (`docker compose up --no-deps --wait`); the other services keep running.
 
+With `--outage kafka` the run kills the Kafka container instead, the same way, and the minimum of `--outage-seconds` does not apply. Steps 1 to 4 and 8 are the same. Once the transfers have settled, the run compares the ids of the events in the outbox of the orchestrator and in that of the fraud service with the `ce_id` headers of `payments.transfers` and `payments.fraud.results`, reading the topics again for at most `--recovery-timeout-seconds` while an event is missing. It fails naming each event that is in no record, also when the transfers did not settle; a second record of an event is accepted and counted. It also fails when an outbox holds no event or has deleted a row since the stack was created, since the comparison would then not see every event: a stack of a run is new and keeps its rows for `OUTBOX_PURGE_RETENTION` (`3d`), far longer than the run lasts. An outage during which no event was stored fails the run, and the accounting checks of step 6 follow. The Grafana checks of step 7 are those of the ledger outage and are not run.
+
 The run directory is the evidence of the run, kept after a failure too, with the files of the steps that ran:
 
 | File | Content |
 |---|---|
 | `settings.json` | the settings of the workload |
 | `chaos-settings.json` | the profile, the seed, the time bounds and the outage settings |
+| `events.json` | with `--outage kafka`: for each outbox, the number of events stored, of records in its topic and of events sent more than once, and the missing events |
 | `machine.json` | the system, the processor, the memory, the Node.js version and the k6 image |
 | `snapshot.json` | the opening snapshot |
 | `summary.json` | the summary of k6 |
-| `outage.json` | when the ledger was killed, started again and ready, and the affected transfers (their count, and the first twenty) |
+| `outage.json` | when the ledger or Kafka was told to stop, was down, was started again and was ready, and what the outage affected: the affected transfers (their count, and the first twenty), or for Kafka the number of events stored while it was down |
 | `performance.json` | the accepted and completed transfers per second, the postings per second, the latency of the requests, and the time the transfers took to settle; the lag of the fraud consumer is not measured by the command (`null`) |
 | `checks.json` | each accounting check, whether it passed and its violations |
 | `diagnosis.json` | the transfer the diagnosis followed (its id, the id of its submission trace and of its recovery trace, and the stage the outage caught it at: `reservation` or `posting`), and each diagnosis check with its name, whether it passed and its violations |

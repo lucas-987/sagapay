@@ -118,6 +118,58 @@ describe('createChaosSteps', () => {
     ]);
   });
 
+  it('kills Kafka and starts it again with the startup bound', async () => {
+    const { steps, calls } = harness();
+    await steps.prepare();
+
+    await steps.killKafka();
+    await steps.startKafka({ timeoutSeconds: 45 });
+
+    assert.deepEqual(calls, [
+      ['kill', 'kafka'],
+      ['startService', 'kafka', { timeoutSeconds: 45 }],
+    ]);
+  });
+
+  const OUTBOX_QUERY = readFileSync(new URL('../../load/chaos/outbox-events.sql', import.meta.url), 'utf8');
+
+  for (const [service, database] of [
+    ['postgres-orchestrator', 'orchestrator_svc'],
+    ['postgres-fraud', 'fraud_svc'],
+  ]) {
+    it(`reads the outbox of ${database} with the query of the outbox events, and returns what it prints`, async () => {
+      const event = { id: 'e-1', type: 'TransferPosted.v1', aggregateId: 't-1', createdAt: '2026-01-01T10:00:00.000Z' };
+      const { steps, calls } = harness({ execOutput: `${JSON.stringify({ deletedCount: 2, events: [event] })}\n` });
+      await steps.prepare();
+
+      const outbox = await steps.readOutboxEvents({ service, database });
+
+      assert.deepEqual(outbox, { deletedCount: 2, events: [event] });
+      assert.deepEqual(calls, [
+        [
+          'exec',
+          service,
+          ['sh', '-c', `printf "%s" "$1" | psql -U "$POSTGRES_USER" -d ${database} --no-psqlrc -At -v ON_ERROR_STOP=1 -f -`, 'sh', OUTBOX_QUERY],
+        ],
+      ]);
+    });
+  }
+
+  it('reads the ids published to the topic it is given', async () => {
+    const answers = ['payments.fraud.results:0:1\n', 'f-1\n'];
+    const { steps, calls } = harness({ execOutput: () => answers.shift() });
+    await steps.prepare();
+
+    assert.deepEqual(await steps.readPublishedEventIds('payments.fraud.results'), ['f-1']);
+    assert.deepEqual(
+      calls.map(([method, service, command]) => [method, service, command.slice(-2)]),
+      [
+        ['exec', 'kafka', ['--topic', 'payments.fraud.results']],
+        ['exec', 'kafka', ['payments.fraud.results', '1']],
+      ],
+    );
+  });
+
   it('lists the services that are not ready', async () => {
     const { steps } = harness();
     await steps.prepare();

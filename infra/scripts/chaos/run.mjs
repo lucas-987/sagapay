@@ -4,8 +4,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatAccountingReport } from '../accounting/run.mjs';
 import { describeFollowedTransfer, diagnoseOutage, followTransfer } from './diagnosis.mjs';
+import { compareOutboxWithTopic, countEventsStoredDuringOutage, formatMissingEvents } from './events.mjs';
 import { computePerformance, describeMachine } from './evidence.mjs';
 import { parseChaosSettings, readLedgerScrapeIntervalSeconds } from './settings.mjs';
+import { FRAUD_DATABASE, KAFKA_OUTAGE, LEDGER_OUTAGE, ORCHESTRATOR_DATABASE } from './names.mjs';
 import { createChaosSteps } from './steps.mjs';
 import { startCommand } from '../run/compose.mjs';
 import { K6_IMAGE, getDefaultRunDirectory, getWorkloadCommand, prepareLoadStack, reportActiveSettings } from '../run/load-run.mjs';
@@ -22,6 +24,13 @@ const POLL_INTERVAL_MS = 500;
 // Grafana shows what happened a scrape, or a batch of spans and logs, after it happened.
 const TELEMETRY_SETTLING_SECONDS = 60;
 const TELEMETRY_POLL_INTERVAL_MS = 5000;
+const PUBLICATION_POLL_INTERVAL_MS = 5000;
+
+// Each outbox with the topic its connector publishes it to.
+const OUTBOXES = [
+  { name: 'orchestrator outbox', database: ORCHESTRATOR_DATABASE, topic: 'payments.transfers' },
+  { name: 'fraud outbox', database: FRAUD_DATABASE, topic: 'payments.fraud.results' },
+];
 
 const toDeadline = (now, seconds) => now().getTime() + seconds * MILLISECONDS_PER_SECOND;
 
@@ -41,6 +50,7 @@ const getChaosSettings = ({ runDirectory, keep, ...settings }) => settings;
 // The outage starts once enough transfers of the run have completed, wherever the workload is: a
 // workload that is over by then leaves an outage that catches no transfer, and the run says so.
 const runOutage = async ({ steps, settings, snapshot, now, wait, getWorkloadFailure, record }) => {
+  const target = OUTAGE_TARGETS[settings.outage];
   const deadline = toDeadline(now, settings.observeTimeoutSeconds);
   for (;;) {
     const failure = getWorkloadFailure();
@@ -59,14 +69,15 @@ const runOutage = async ({ steps, settings, snapshot, now, wait, getWorkloadFail
     await wait(POLL_INTERVAL_MS);
   }
   const outage = { killedAt: now().toISOString(), outageSeconds: settings.outageSeconds };
-  await steps.killLedger();
+  await target.kill(steps);
+  outage.downAt = now().toISOString();
   record('outage', outage);
   await wait(settings.outageSeconds * MILLISECONDS_PER_SECOND);
   outage.restartedAt = now().toISOString();
   try {
-    await steps.startLedger({ timeoutSeconds: settings.startupTimeoutSeconds });
+    await target.start(steps, { timeoutSeconds: settings.startupTimeoutSeconds });
   } catch (error) {
-    throw new Error(`the ledger did not become ready again within ${settings.startupTimeoutSeconds}s: ${error.message}`, { cause: error });
+    throw new Error(`${target.name} did not become ready again within ${settings.startupTimeoutSeconds}s: ${error.message}`, { cause: error });
   }
   outage.readyAt = now().toISOString();
   record('outage', outage);
@@ -101,11 +112,73 @@ const waitForSettling = async ({ steps, settings, snapshot, now, wait }) => {
     }
     if (now().getTime() >= deadline) {
       throw new Error(
-        `${unsettled.count} transfer(s) of the run still unsettled ${settings.recoveryTimeoutSeconds}s after the ledger was back: ${describeTransfers(unsettled)}`,
+        `${unsettled.count} transfer(s) of the run still unsettled ${settings.recoveryTimeoutSeconds}s after ${OUTAGE_TARGETS[settings.outage].name} was back: ${describeTransfers(unsettled)}`,
       );
     }
     await wait(POLL_INTERVAL_MS);
   }
+};
+
+// An outbox that lost rows, or holds none, would pass a comparison that proves nothing.
+const readComparableOutboxes = async (steps) => {
+  const outboxes = [];
+  for (const { name, database, topic } of OUTBOXES) {
+    const { deletedCount, events } = await steps.readOutboxEvents(database);
+    if (deletedCount > 0) {
+      throw new Error(
+        `the ${name} has had ${deletedCount} row(s) deleted since it was created: the events of these rows cannot be compared with Kafka`,
+      );
+    }
+    if (events.length === 0) {
+      throw new Error(`the ${name} holds no event: there is nothing to compare with ${topic}`);
+    }
+    outboxes.push({ name, topic, events });
+  }
+  return outboxes;
+};
+
+// A connector may still be publishing what the last transfers stored, so the topics are read again while an event
+// is missing and the bound is not reached.
+const provePublication = async ({ steps, outboxes, deadline, now, wait, record }) => {
+  for (;;) {
+    const comparisons = [];
+    for (const { name, topic, events } of outboxes) {
+      const publishedIds = await steps.readPublishedEventIds(topic);
+      comparisons.push({ outbox: name, topic, ...compareOutboxWithTopic({ events, publishedIds }) });
+    }
+    const isComplete = comparisons.every(({ missing }) => missing.length === 0);
+    if (isComplete || now().getTime() >= deadline) {
+      record('events', comparisons);
+      if (!isComplete) {
+        throw new Error(formatMissingEvents(comparisons));
+      }
+      return;
+    }
+    await wait(PUBLICATION_POLL_INTERVAL_MS);
+  }
+};
+
+// A lost event leaves its transfer unsettled: the events are compared even then, so that the failure names the
+// missing one, and without waiting any longer.
+const readSettledAndPublishedEvents = async ({ steps, settings, snapshot, now, wait, record }) => {
+  let settlingFailure = null;
+  try {
+    await waitForSettling({ steps, settings, snapshot, now, wait });
+  } catch (error) {
+    settlingFailure = error;
+  }
+  const deadline = settlingFailure === null ? toDeadline(now, settings.recoveryTimeoutSeconds) : now().getTime();
+  let outboxes;
+  try {
+    outboxes = await readComparableOutboxes(steps);
+    await provePublication({ steps, outboxes, deadline, now, wait, record });
+  } catch (error) {
+    throw settlingFailure === null ? error : new Error(`${settlingFailure.message}\n${error.message}`, { cause: error });
+  }
+  if (settlingFailure !== null) {
+    throw settlingFailure;
+  }
+  return outboxes.flatMap(({ events }) => events);
 };
 
 // The workload runs beside the outage and is bounded by its own setting; it is stopped as soon as the
@@ -130,7 +203,7 @@ const startWorkload = (steps, run, settings) => {
   return { ended, stop: () => controller.abort(), getFailure, getResult: () => result };
 };
 
-const recordFinalEvidence = async ({ steps, run, snapshot, now, outage, workload, record }) => {
+const recordFinalEvidence = async ({ steps, run, snapshot, now, outage, workload, findAffected, record }) => {
   const settledAt = now();
   record(
     'performance',
@@ -143,7 +216,7 @@ const recordFinalEvidence = async ({ steps, run, snapshot, now, outage, workload
       postings: await steps.countPostings(snapshot),
     }),
   );
-  outage.affected = await steps.findAffected(snapshot, { readyAt: outage.readyAt });
+  outage.affected = await findAffected();
   record('outage', outage);
 };
 
@@ -174,6 +247,34 @@ const proveDiagnosis = async ({ steps, snapshot, outage, now, wait, record }) =>
   }
 };
 
+// What a run can stop, with what differs from one outage to the other: how the failures name it, how the run is
+// proven to have recovered, which gives how to count what the outage affected, and what Grafana has to show.
+const OUTAGE_TARGETS = {
+  [LEDGER_OUTAGE]: {
+    name: 'the ledger',
+    kill: (steps) => steps.killLedger(),
+    start: (steps, options) => steps.startLedger(options),
+    proveRecovered: async (context) => {
+      await waitForSettling(context);
+      return () => context.steps.findAffected(context.snapshot, { readyAt: context.outage.readyAt });
+    },
+    nothingAffected: 'the outage affected no transfer: no transfer created before the ledger was back called it afterwards',
+    proveDiagnosis,
+  },
+  [KAFKA_OUTAGE]: {
+    name: 'Kafka',
+    kill: (steps) => steps.killKafka(),
+    start: (steps, options) => steps.startKafka(options),
+    proveRecovered: async (context) => {
+      const events = await readSettledAndPublishedEvents(context);
+      return () => ({ count: countEventsStoredDuringOutage({ events, outage: context.outage }) });
+    },
+    nothingAffected: 'the outage affected no event: none was stored while Kafka was down',
+    // The diagnosis in Grafana follows a transfer the ledger refused: an outage of Kafka has none.
+    proveDiagnosis: async () => {},
+  },
+};
+
 const proveRecovery = async ({ steps, run, settings, now, wait, record }) => {
   await startStack({ steps, settings });
   await steps.reportSettings(run);
@@ -194,10 +295,11 @@ const proveRecovery = async ({ steps, run, settings, now, wait, record }) => {
     throw workloadFailure;
   }
 
-  await waitForSettling({ steps, settings, snapshot, now, wait });
-  await recordFinalEvidence({ steps, run, snapshot, now, outage, workload, record });
+  const target = OUTAGE_TARGETS[settings.outage];
+  const findAffected = await target.proveRecovered({ steps, settings, snapshot, outage, now, wait, record });
+  await recordFinalEvidence({ steps, run, snapshot, now, outage, workload, findAffected, record });
   if (outage.affected.count === 0) {
-    throw new Error('the outage affected no transfer: no transfer created before the ledger was back called it afterwards');
+    throw new Error(target.nothingAffected);
   }
   const results = await steps.runChecks(snapshot);
   record('checks', formatChecks(results));
@@ -205,7 +307,7 @@ const proveRecovery = async ({ steps, run, settings, now, wait, record }) => {
   if (broken.length > 0) {
     throw new Error(`an accounting check does not hold\n${formatAccountingReport(broken)}`);
   }
-  await proveDiagnosis({ steps, snapshot, outage, now, wait, record });
+  await target.proveDiagnosis({ steps, snapshot, outage, now, wait, record });
 };
 
 // Every step is bounded by a setting; a failure names its cause and leaves the error to the caller. The

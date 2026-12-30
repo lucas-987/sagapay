@@ -10,6 +10,7 @@ const DEFAULTS = {
   seed: 1,
   runDirectory: undefined,
   keep: false,
+  outage: 'ledger',
   startupTimeoutSeconds: 600,
   recoveryTimeoutSeconds: 300,
   observeTimeoutSeconds: 120,
@@ -27,7 +28,7 @@ describe('parseChaosSettings', () => {
     const argv = [
       '--profile', 'reference', '--seed', '7', '--run-dir', '/tmp/run', '--keep',
       '--startup-timeout-seconds', '30', '--recovery-timeout-seconds', '40', '--observe-timeout-seconds', '50',
-      '--outage-after-completed', '60', '--outage-seconds', '45', '--workload-timeout-seconds', '70',
+      '--outage-after-completed', '60', '--outage-seconds', '45', '--workload-timeout-seconds', '70', '--outage', 'kafka',
     ];
 
     assert.deepEqual(parseChaosSettings(argv, SCRAPE_INTERVAL_SECONDS), {
@@ -35,6 +36,7 @@ describe('parseChaosSettings', () => {
       seed: 7,
       runDirectory: '/tmp/run',
       keep: true,
+      outage: 'kafka',
       startupTimeoutSeconds: 30,
       recoveryTimeoutSeconds: 40,
       observeTimeoutSeconds: 50,
@@ -85,6 +87,28 @@ describe('parseChaosSettings', () => {
 
   it('refuses an option it does not know', () => {
     assert.throws(() => parseChaosSettings(['--outage-after', '3'], SCRAPE_INTERVAL_SECONDS), { code: 'ERR_PARSE_ARGS_UNKNOWN_OPTION' });
+  });
+});
+
+describe('parseChaosSettings, what the outage stops', () => {
+  it('refuses another service than the ledger or Kafka', () => {
+    assert.throws(() => parseChaosSettings(['--outage', 'redis'], SCRAPE_INTERVAL_SECONDS), {
+      message: '--outage must be ledger or kafka, got "redis"',
+    });
+  });
+
+  it('accepts an outage of Kafka shorter than the minimum of the ledger, whose scrapes do not show it', () => {
+    assert.equal(parseChaosSettings(['--outage', 'kafka', '--outage-seconds', '1'], SCRAPE_INTERVAL_SECONDS).outageSeconds, 1);
+  });
+
+  it('gives an outage of Kafka the same default length as one of the ledger', () => {
+    assert.equal(parseChaosSettings(['--outage', 'kafka'], SCRAPE_INTERVAL_SECONDS).outageSeconds, 40);
+  });
+
+  it('refuses an outage of Kafka that lasts no time', () => {
+    assert.throws(() => parseChaosSettings(['--outage', 'kafka', '--outage-seconds', '0'], SCRAPE_INTERVAL_SECONDS), {
+      message: '--outage-seconds must be a positive whole number, got "0"',
+    });
   });
 });
 

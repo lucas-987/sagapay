@@ -1,8 +1,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runAccountingChecks } from '../accounting/run.mjs';
-import { countCompletedTransfers, countRunPostings, findAffectedTransfers, findUnsettledTransfers } from './facts.mjs';
-import { LEDGER_SERVICE, SUMMARY_FILE } from './names.mjs';
+import { readPublishedEventIds } from './events.mjs';
+import { countCompletedTransfers, countRunPostings, findAffectedTransfers, findUnsettledTransfers, readOutboxEvents } from './facts.mjs';
+import { KAFKA_SERVICE, LEDGER_SERVICE, SUMMARY_FILE } from './names.mjs';
 import { readOutageTelemetry, readTraceLogs, readTransferLogs } from './telemetry.mjs';
 import { takeSnapshot } from '../accounting/snapshot.mjs';
 import { MILLISECONDS_PER_SECOND } from './time-units.mjs';
@@ -68,6 +69,10 @@ export const createChaosSteps = ({ prepareStack, getWorkloadCommand, startComman
     },
     killLedger: () => compose.kill(LEDGER_SERVICE),
     startLedger: ({ timeoutSeconds }) => compose.startService(LEDGER_SERVICE, { timeoutSeconds }),
+    killKafka: () => compose.kill(KAFKA_SERVICE),
+    startKafka: ({ timeoutSeconds }) => compose.startService(KAFKA_SERVICE, { timeoutSeconds }),
+    readOutboxEvents: (target) => readOutboxEvents({ compose, target }),
+    readPublishedEventIds: (topic) => readPublishedEventIds({ compose, topic }),
     runChecks: (snapshot) => runAccountingChecks({ compose, snapshot }),
     removeStack: () => compose.down(),
   };

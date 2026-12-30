@@ -5,6 +5,7 @@ import dev.treyer.sagapay.common.event.CloudEventHeaders;
 import dev.treyer.sagapay.common.trace.Traceparent;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
+import dev.treyer.sagapay.orchestrator.application.port.out.TransferEventOutboxPort;
 import dev.treyer.sagapay.orchestrator.config.OutboxProperties;
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.TraceContext;
@@ -13,10 +14,11 @@ import org.apache.avro.specific.SpecificRecord;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.Optional;
 
 @Component
-class OutgoingTransferEventPostgresAdapter implements OutgoingTransferEventPublishingPort {
+class OutgoingTransferEventPostgresAdapter implements OutgoingTransferEventPublishingPort, TransferEventOutboxPort {
 
     private final TransferEventOutboxJpaRepository repository;
     private final AvroEventEncoder encoder;
@@ -46,6 +48,11 @@ class OutgoingTransferEventPostgresAdapter implements OutgoingTransferEventPubli
         }
         repository.save(
                 TransferEventOutboxRow.fromOutgoingTransferEvent(event, eventType, payload, findCurrentTraceparent()));
+    }
+
+    @Override
+    public int purgeTransferEvents(Instant storedBefore, int limit) {
+        return repository.deleteOldestStoredBefore(storedBefore, limit);
     }
 
     private Optional<Traceparent> findCurrentTraceparent() {

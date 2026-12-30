@@ -4,10 +4,12 @@ import dev.treyer.sagapay.orchestrator.EventPayloads;
 import dev.treyer.sagapay.orchestrator.OutboxDeployment;
 import dev.treyer.sagapay.orchestrator.PublishingTestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.TransfersTopic;
+import dev.treyer.sagapay.orchestrator.application.port.in.PurgeExpiredTransferEventsUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
 import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
+import dev.treyer.sagapay.transfer.v1.FailureReason;
 import dev.treyer.sagapay.transfer.v1.FundsReserved;
 import dev.treyer.sagapay.transfer.v1.TransferBlocked;
 import dev.treyer.sagapay.transfer.v1.TransferFailed;
@@ -39,6 +41,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.Container;
 import org.testcontainers.kafka.KafkaContainer;
@@ -66,6 +69,8 @@ import static org.awaitility.Awaitility.await;
 @AutoConfigureTracing
 @Import({PublishingTestcontainersConfiguration.class, TransferOutboxConnectorTest.RealPartitions.class})
 @SpringBootTest
+// Only the explicit call may run the purge: the rows of these tests are stored at a past instant.
+@TestPropertySource(properties = "outbox.purge.interval-ms=3600000")
 class TransferOutboxConnectorTest {
 
     private static final Instant AT = Instant.parse("2026-12-01T10:00:00.123456Z");
@@ -84,6 +89,9 @@ class TransferOutboxConnectorTest {
 
     @Autowired
     private Tracer tracer;
+
+    @Autowired
+    private PurgeExpiredTransferEventsUseCase purgeExpiredTransferEventsUseCase;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -153,7 +161,7 @@ class TransferOutboxConnectorTest {
                                 t.getRecipientId(),
                                 "25.0000",
                                 "EUR",
-                                dev.treyer.sagapay.transfer.v1.FailureReason.POST_REJECTED)));
+                                FailureReason.POST_REJECTED)));
     }
 
     private List<ConsumerRecord<String, byte[]>> awaitRecords(UUID senderId, int count) {
@@ -271,6 +279,26 @@ class TransferOutboxConnectorTest {
         assertThat(awaitRecords(senderId, 1))
                 .extracting(record -> headersOf(record).get("ce_subject"))
                 .containsExactly(committed.getId().toString());
+    }
+
+    @Test
+    void theDeletionOfAPublishedRowPublishesNothing() {
+        UUID senderId = UUID.randomUUID();
+        Transfer deleted = transferFrom(senderId);
+        Transfer following = transferFrom(senderId);
+        outgoingTransferEventPublishing.enqueue(new OutgoingTransferEvent.TransferInitiated(deleted, AT));
+        awaitRecords(senderId, 1);
+        jdbc.update("update outbox set created_at = now() - interval '4 days' where aggregate_id = ?", deleted.getId());
+
+        purgeExpiredTransferEventsUseCase.purgeExpiredTransferEvents();
+
+        assertThat(jdbc.queryForList("select id from outbox where aggregate_id = ?", UUID.class, deleted.getId()))
+                .isEmpty();
+        // Stored after the deletion in the log: once it arrives, a record of the deletion would have too.
+        outgoingTransferEventPublishing.enqueue(new OutgoingTransferEvent.TransferInitiated(following, AT));
+        assertThat(awaitRecords(senderId, 2))
+                .extracting(record -> headersOf(record).get("ce_subject"))
+                .containsExactly(deleted.getId().toString(), following.getId().toString());
     }
 
     @Test

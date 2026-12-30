@@ -188,6 +188,10 @@
 		</dependency>
 
 		<dependency>
+			<groupId>io.apicurio</groupId>
+			<artifactId>apicurio-registry-avro-serde-kafka</artifactId>
+		</dependency>
+		<dependency>
 			<groupId>dev.treyer.sagapay</groupId>
 			<artifactId>common</artifactId>
 		</dependency>

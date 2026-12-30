@@ -37,6 +37,9 @@
         <grpc.version>1.83.1</grpc.version>
         <protobuf-plugin.version>5.1.13</protobuf-plugin.version>
         <avro.version>1.12.2</avro.version>
+        <!-- The registry the deployment runs and its serializers share a version, so that the services
+             never talk to a server their library was not released with. -->
+        <apicurio-registry.version>3.4.0</apicurio-registry.version>
         <maven-pmd-plugin.version>3.28.0</maven-pmd-plugin.version>
         <archunit.version>1.5.1</archunit.version>
         <!-- The version maven-pmd-plugin brings, so that a rule is tested by the engine that runs it. -->
@@ -88,6 +91,11 @@
                 <groupId>org.apache.avro</groupId>
                 <artifactId>avro</artifactId>
                 <version>${avro.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.apicurio</groupId>
+                <artifactId>apicurio-registry-avro-serde-kafka</artifactId>
+                <version>${apicurio-registry.version}</version>
             </dependency>
             <dependency>
                 <groupId>dev.treyer.sagapay</groupId>

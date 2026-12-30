@@ -12,7 +12,7 @@
     </parent>
 
     <artifactId>common</artifactId>
-    <description>Money, CloudEvents envelope, traceparent propagation</description>
+    <description>Money, CloudEvents attributes, Avro encoding of the events, traceparent propagation</description>
 
     <properties>
         <mockito.agent.arguments/>
@@ -27,6 +27,28 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
+        <!-- For the event records and their Kafka headers. Optional: only the services that handle events need them. -->
+        <dependency>
+            <groupId>org.apache.avro</groupId>
+            <artifactId>avro</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.kafka</groupId>
+            <artifactId>kafka-clients</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>io.apicurio</groupId>
+            <artifactId>apicurio-registry-avro-serde-kafka</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <!-- The serializers call it on every record, and declare it as optional. -->
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-api</artifactId>
+            <optional>true</optional>
+        </dependency>
         <!-- Needed by the shared logback configuration in this module. -->
         <dependency>
             <groupId>net.logstash.logback</groupId>
@@ -36,6 +58,11 @@
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -52,6 +79,18 @@
             <groupId>dev.treyer.sagapay</groupId>
             <artifactId>build-rules</artifactId>
             <scope>test</scope>
+        </dependency>
+        <!-- The event records and their schema files; the gRPC libraries of its stubs stay out. -->
+        <dependency>
+            <groupId>dev.treyer.sagapay</groupId>
+            <artifactId>contracts</artifactId>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
     </dependencies>
 

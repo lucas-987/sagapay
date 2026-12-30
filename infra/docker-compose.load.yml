@@ -5,7 +5,7 @@
 # observability profile also publishes Prometheus and Grafana, on ports the script picks through
 # PROMETHEUS_HOST_PORT and GRAFANA_HOST_PORT.
 services:
-  postgres:
+  postgres-ledger:
     ports: !reset []
   ledger-accounts-service:
     ports: !reset []

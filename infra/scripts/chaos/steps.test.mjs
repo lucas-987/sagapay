@@ -149,7 +149,7 @@ describe('createChaosSteps', () => {
     await steps.prepare();
 
     assert.equal(await steps.countPostings({ takenAt: '2026-01-01T09:59:59.000Z' }), 42);
-    assert.deepEqual([calls[0][1], calls[0][2].at(-1)], ['postgres', 'run_start=2026-01-01T09:59:59.000Z']);
+    assert.deepEqual([calls[0][1], calls[0][2].at(-1)], ['postgres-ledger', 'run_start=2026-01-01T09:59:59.000Z']);
   });
 
   it('lists the unsettled transfers of the run from the time of the snapshot', async () => {
@@ -178,7 +178,7 @@ describe('createChaosSteps', () => {
 
   it('runs the seven accounting checks on the snapshot and the closing facts', async () => {
     const facts = {
-      postgres: { balances: {}, runPostings: {}, runEffects: {}, activeReservations: [] },
+      'postgres-ledger': { balances: {}, runPostings: {}, runEffects: {}, activeReservations: [] },
       'postgres-orchestrator': { duplicates: [], completedTransferIds: [], completedByRecipient: {}, intermediate: [], releasesDue: [] },
     };
     const { steps } = harness({ execOutput: (service) => JSON.stringify(facts[service]) });

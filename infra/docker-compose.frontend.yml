@@ -1,5 +1,5 @@
 services:
-  postgres:
+  postgres-ledger:
     ports: !reset []
   ledger-accounts-service:
     ports: !reset []

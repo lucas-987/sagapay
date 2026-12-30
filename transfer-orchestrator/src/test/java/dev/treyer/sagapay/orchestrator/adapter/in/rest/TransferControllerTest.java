@@ -275,6 +275,43 @@ class TransferControllerTest {
         verify(initiateTransferUseCase, never()).initiateTransfer(any(), any(), any(), any(), any(), any(), any());
     }
 
+    // The first two break the pattern of the contract, the last two only the rules of Money.
+    @ParameterizedTest(name = "a send of \"{0}\" {1} returns 400 and creates nothing")
+    @CsvSource({
+        "1e3, EUR, Invalid request content.",
+        "-5, EUR, Invalid request content.",
+        "80.001, EUR, malformed amount: 80.001 EUR",
+        "80.5, JPY, malformed amount: 80.5 JPY"
+    })
+    void initiateTransferWithAnInvalidAmountReturns400AndCreatesNothing(String amount, String currency, String detail)
+            throws Exception {
+        mockMvc.perform(post("/v1/transfers")
+                        .with(token(CALLER_ID))
+                        .header("Idempotency-Key", UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"toUserId": "%s", "amount": {"currency": "%s", "amount": "%s"}}""".formatted(UUID.randomUUID(), currency, amount)))
+                .andExpect(answeredAsProblem(400, "Bad Request", detail, "/v1/transfers", "MALFORMED_REQUEST"));
+
+        verify(initiateTransferUseCase, never()).initiateTransfer(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void initiateTransferAcceptsTrailingZerosPastTheDecimalsOfTheCurrency() throws Exception {
+        UUID recipientId = UUID.randomUUID();
+        when(initiateTransferUseCase.initiateTransfer(
+                        any(), any(), any(), any(), eq(Money.newInstance("80", "EUR")), any(), any()))
+                .thenReturn(new InitiateTransferUseCase.Result(newTransfer(CALLER_ID, recipientId), false));
+
+        mockMvc.perform(post("/v1/transfers")
+                        .with(token(CALLER_ID))
+                        .header("Idempotency-Key", UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"toUserId": "%s", "amount": {"currency": "EUR", "amount": "80.0000"}}""".formatted(recipientId)))
+                .andExpect(status().isAccepted());
+    }
+
     private static final String NO_TOKEN_CHALLENGE =
             "Bearer resource_metadata=\"http://localhost/.well-known/oauth-protected-resource\"";
 

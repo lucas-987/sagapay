@@ -29,6 +29,14 @@ class LedgerContractResponsesTest {
                         {"items": [], "nextCursor": null}""",
                         List.of()),
                 Arguments.of(
+                        "a signed amount",
+                        "/v1/wallet/postings",
+                        200,
+                        "application/json",
+                        """
+                        {"items": [{"amount": {"currency": "EUR", "amount": "-1.00"}}], "nextCursor": null}""",
+                        List.of("validation.response.body.schema.pattern")),
+                Arguments.of(
                         "a code the status does not carry on that operation",
                         "/v1/wallet",
                         404,

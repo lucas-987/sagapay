@@ -18,7 +18,7 @@ class TransferContractResponsesTest {
 
     private static final String TRANSFER_DETAIL = """
             {"id": "0a1b2c3d-0000-4000-8000-0000000000d4", "senderId": "0a1b2c3d-0000-4000-8000-0000000000a1",
-             "recipientId": "0a1b2c3d-0000-4000-8000-0000000000b2", "amount": {"currency": "EUR", "amount": "80.00"},
+             "recipientId": "0a1b2c3d-0000-4000-8000-0000000000b2", "amount": {"currency": "EUR", "amount": "%s"},
              "note": "pizza", "status": "POSTED", "failureReason": null, "createdAt": "2026-11-01T10:00:00Z",
              "updatedAt": "2026-11-01T10:00:01Z", "steps": [], "confirmationDeadline": null}""";
 
@@ -40,8 +40,16 @@ class TransferContractResponsesTest {
                         TRANSFER,
                         200,
                         "application/json",
-                        TRANSFER_DETAIL,
+                        TRANSFER_DETAIL.formatted("80.00"),
                         List.of()),
+                Arguments.of(
+                        "a signed amount",
+                        "GET",
+                        TRANSFER,
+                        200,
+                        "application/json",
+                        TRANSFER_DETAIL.formatted("-80.00"),
+                        List.of("validation.response.body.schema.pattern")),
                 Arguments.of(
                         "a transfer sent without a note",
                         "POST",

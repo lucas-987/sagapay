@@ -250,7 +250,7 @@ components:
       required: [currency, amount]
       properties:
         currency: { type: string, examples: [EUR] }
-        amount: { type: string, examples: ['80.00'] }
+        amount: { type: string, maxLength: 64, pattern: '^\d+(\.\d+)?$', examples: ['80.00'] }
     TransferStatus:
       type: string
       enum: [INITIATED, RESERVED, SCREENING, CLEARED, POSTED, SETTLED, FAILED, BLOCKED, REVERSED]

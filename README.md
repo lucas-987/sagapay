@@ -139,6 +139,15 @@ curl -s http://localhost:8084/apis/ccompat/v7/subjects
 
 The transfer orchestrator encodes an event of `payments.transfers` in the transaction that writes it, and the outbox row holds the bytes Kafka receives. An event longer than `OUTBOX_MAX_PAYLOAD_BYTES` (65536 by default, well under what Kafka accepts) fails that transaction. The orchestrator and the fraud service find the registry at `SCHEMA_REGISTRY_URL` and give up on a call after `SCHEMA_REGISTRY_TIMEOUT_MS` (5000 by default). Each loads the schemas it needs when it starts: a running service goes on without the registry, and a service does not start without it.
 
+To read the event a row holds, give its payload in hexadecimal to the decoder that ships in the orchestrator's image, from `infra/`:
+
+```bash
+compose() { docker compose --env-file .env -f infra/docker-compose.yml "$@"; }
+compose exec -T postgres-orchestrator psql -U sagapay -d orchestrator_svc \
+  -Atc "select encode(payload, 'hex') from outbox where id = '<row id>'" \
+  | compose exec -T transfer-orchestrator java -cp app.jar -Dloader.main=dev.treyer.sagapay.common.event.DecodeOutboxPayloadCommand org.springframework.boot.loader.launch.PropertiesLauncher
+```
+
 On a pull request, CI registers the schemas of the base branch in a new registry and asks it about those of the branch. It fails on a change the rule refuses, and on a record that is removed or renamed, which the registry cannot see since it compares a schema within one subject only.
 
 ### Recreating the Kafka data

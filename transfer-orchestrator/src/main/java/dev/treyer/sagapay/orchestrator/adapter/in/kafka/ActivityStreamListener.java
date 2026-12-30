@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.kafka;
 
+import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.common.event.TransferEventType;
 import dev.treyer.sagapay.orchestrator.application.LogFields;
 import dev.treyer.sagapay.orchestrator.application.port.in.RelayTransferEventUseCase;
@@ -51,11 +52,11 @@ public class ActivityStreamListener {
         try {
             message = record.value() == null ? null : jsonMapper.readValue(record.value(), TransferEventMessage.class);
         } catch (JacksonException e) {
-            skip(record, "record is not readable", e);
+            skipRecord(record, "record is not readable", e);
             return;
         }
         if (message == null) {
-            skip(record, record.value() == null ? "record has no value" : "record is not an event", null);
+            skipRecord(record, record.value() == null ? "record has no value" : "record is not an event", null);
             return;
         }
         TransferEventMessage.Payload data = message.data();
@@ -67,7 +68,7 @@ public class ActivityStreamListener {
                 || data.recipientId() == null
                 || data.amount() == null
                 || data.currency() == null) {
-            skip(record, "record lacks a field the stream needs", null);
+            skipRecord(record, "record lacks a field the stream needs", null);
             return;
         }
         TransferEvent.Outcome outcome = OUTCOMES.get(message.type());
@@ -75,17 +76,17 @@ public class ActivityStreamListener {
             return;
         }
         if (isMissingOutcomeField(outcome, data)) {
-            skip(record, "record lacks a field the stream needs", null);
+            skipRecord(record, "record lacks a field the stream needs", null);
             return;
         }
         BigDecimal amount;
         TransferFailureReason reason;
         try {
-            amount = new BigDecimal(data.amount());
+            amount = Money.newInstance(data.amount(), data.currency()).amount();
             reason = outcome == TransferEvent.Outcome.FAILED ? TransferFailureReason.valueOf(data.reason()) : null;
         } catch (IllegalArgumentException e) {
-            // A NumberFormatException is an IllegalArgumentException: one catch covers both values.
-            skip(record, "record has a value the stream cannot read", e);
+            // Money and TransferFailureReason refuse alike: one catch covers both values.
+            skipRecord(record, "record has a value the stream cannot read", e);
             return;
         }
         relayTransferEvent.relayTransferEvent(new TransferEvent(
@@ -110,7 +111,7 @@ public class ActivityStreamListener {
     }
 
     /** A null cause is ignored by the logger. */
-    private static void skip(ConsumerRecord<String, String> record, String reason, Exception cause) {
+    private static void skipRecord(ConsumerRecord<String, String> record, String reason, Exception cause) {
         log.warn(
                 "activity stream skipped a record",
                 kv(LogFields.KAFKA_TOPIC, record.topic()),

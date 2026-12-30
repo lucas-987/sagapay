@@ -8,7 +8,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -31,8 +30,7 @@ class TransferEventListenerTest {
             evaluated::add, (senderId, recipientId) -> posted.add(senderId + " -> " + recipientId));
 
     private static TransferEventMessage.Payload data(String eventType) {
-        return new TransferEventMessage.Payload(
-                eventType, TRANSFER, SENDER, RECIPIENT, new BigDecimal("500.00"), "EUR");
+        return new TransferEventMessage.Payload(eventType, TRANSFER, SENDER, RECIPIENT, "500.00", "EUR");
     }
 
     private static TransferEventMessage message(UUID id, TransferEventMessage.Payload data) {
@@ -69,8 +67,7 @@ class TransferEventListenerTest {
     void aTransferPostedEventWithoutItsRecipientIsRefused() {
         assertThatThrownBy(() -> listener.onTransferEvent(message(
                         EVENT_ID,
-                        new TransferEventMessage.Payload(
-                                "TransferPosted", TRANSFER, SENDER, null, new BigDecimal("5.00"), "EUR"))))
+                        new TransferEventMessage.Payload("TransferPosted", TRANSFER, SENDER, null, "5.00", "EUR"))))
                 .isExactlyInstanceOf(MalformedTransferEventException.class)
                 .hasMessage("transfer event has no recipientId");
 
@@ -85,20 +82,17 @@ class TransferEventListenerTest {
                 malformed(
                         "no transferId",
                         EVENT_ID,
-                        new TransferEventMessage.Payload(
-                                "FundsReserved", null, SENDER, RECIPIENT, new BigDecimal("5.00"), "EUR"),
+                        new TransferEventMessage.Payload("FundsReserved", null, SENDER, RECIPIENT, "5.00", "EUR"),
                         "transfer event has no transferId"),
                 malformed(
                         "no senderId",
                         EVENT_ID,
-                        new TransferEventMessage.Payload(
-                                "FundsReserved", TRANSFER, null, RECIPIENT, new BigDecimal("5.00"), "EUR"),
+                        new TransferEventMessage.Payload("FundsReserved", TRANSFER, null, RECIPIENT, "5.00", "EUR"),
                         "transfer event has no senderId"),
                 malformed(
                         "no recipientId",
                         EVENT_ID,
-                        new TransferEventMessage.Payload(
-                                "FundsReserved", TRANSFER, SENDER, null, new BigDecimal("5.00"), "EUR"),
+                        new TransferEventMessage.Payload("FundsReserved", TRANSFER, SENDER, null, "5.00", "EUR"),
                         "transfer event has no recipientId"),
                 malformed(
                         "no amount",
@@ -108,21 +102,33 @@ class TransferEventListenerTest {
                 malformed(
                         "no currency",
                         EVENT_ID,
-                        new TransferEventMessage.Payload(
-                                "FundsReserved", TRANSFER, SENDER, RECIPIENT, new BigDecimal("5.00"), null),
+                        new TransferEventMessage.Payload("FundsReserved", TRANSFER, SENDER, RECIPIENT, "5.00", null),
                         "transfer event has no currency"),
                 malformed(
                         "an unknown currency",
                         EVENT_ID,
-                        new TransferEventMessage.Payload(
-                                "FundsReserved", TRANSFER, SENDER, RECIPIENT, new BigDecimal("5.00"), "ZZZ"),
-                        "FundsReserved event has an invalid amount or currency"),
+                        new TransferEventMessage.Payload("FundsReserved", TRANSFER, SENDER, RECIPIENT, "5.00", "ZZZ"),
+                        "transfer event has an invalid amount or currency"),
                 malformed(
                         "an amount finer than four decimals",
                         EVENT_ID,
                         new TransferEventMessage.Payload(
-                                "FundsReserved", TRANSFER, SENDER, RECIPIENT, new BigDecimal("5.00001"), "EUR"),
-                        "FundsReserved event has an invalid amount or currency"));
+                                "FundsReserved", TRANSFER, SENDER, RECIPIENT, "5.00001", "EUR"),
+                        "transfer event has an invalid amount or currency"),
+                invalidAmount("FundsReserved", "1e3"),
+                invalidAmount("FundsReserved", "+5"),
+                invalidAmount("FundsReserved", "-5"),
+                invalidAmount("FundsReserved", "80.001"),
+                invalidAmount("TransferPosted", "1e3"),
+                invalidAmount("TransferInitiated", "1e3"));
+    }
+
+    private static Arguments invalidAmount(String eventType, String amount) {
+        return malformed(
+                "a " + eventType + " amount of " + amount,
+                EVENT_ID,
+                new TransferEventMessage.Payload(eventType, TRANSFER, SENDER, RECIPIENT, amount, "EUR"),
+                "transfer event has an invalid amount or currency");
     }
 
     private static Arguments malformed(
@@ -130,14 +136,14 @@ class TransferEventListenerTest {
         return Arguments.of(name, message(id, data), expectedMessage);
     }
 
-    @ParameterizedTest(name = "a reservation with {0} is refused")
+    @ParameterizedTest(name = "an event with {0} is refused")
     @MethodSource("malformedReservations")
-    void aMalformedReservationIsRefusedWithoutBeingEvaluated(
-            String name, TransferEventMessage message, String expectedMessage) {
+    void aMalformedEventIsRefusedWithoutAnyEffect(String name, TransferEventMessage message, String expectedMessage) {
         assertThatThrownBy(() -> listener.onTransferEvent(message))
                 .isExactlyInstanceOf(MalformedTransferEventException.class)
                 .hasMessage(expectedMessage);
 
         assertThat(evaluated).isEmpty();
+        assertThat(posted).isEmpty();
     }
 }

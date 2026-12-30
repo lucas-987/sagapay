@@ -261,7 +261,7 @@ class FraudEvaluationTest {
         assertThat(deadLetters).hasSize(1);
         assertThat(jsonMapper.readTree(deadLetters.getFirst().value()))
                 .isEqualTo(jsonMapper.readTree("""
-                {"id":"%s","data":{"eventType":"FundsReserved","transferId":"%s","senderId":"%s","recipientId":null,"amount":20.00,"currency":"EUR"}}""".formatted(eventId, transfer, sender)));
+                {"id":"%s","data":{"eventType":"FundsReserved","transferId":"%s","senderId":"%s","recipientId":null,"amount":"20.00","currency":"EUR"}}""".formatted(eventId, transfer, sender)));
         assertThat(countOf("processed_events", "event_id", eventId)).isZero();
     }
 
@@ -344,6 +344,22 @@ class FraudEvaluationTest {
         deadLettersOf(sender.toString());
 
         assertThat(failedDeliveries).containsExactly(sender + " attempt 1");
+    }
+
+    @Test
+    @DisplayName("A reservation with an invalid amount goes to the dead letters at its first failure")
+    void aReservationWithAnInvalidAmountIsDeadLetteredWithoutBeingRetried() {
+        UUID transfer = UUID.randomUUID();
+        String eventId = UUID.randomUUID().toString();
+
+        sendReserved(eventId, transfer, recipient, "1e3");
+
+        List<ConsumerRecord<String, String>> deadLetters = deadLettersOf(sender.toString());
+        assertThat(deadLetters).hasSize(1);
+        assertThat(jsonMapper.readTree(deadLetters.getFirst().value()).at("/data/amount"))
+                .isEqualTo(jsonMapper.readTree("\"1e3\""));
+        assertThat(failedDeliveries).containsExactly(sender + " attempt 1");
+        assertThat(countOf("processed_events", "event_id", eventId)).isZero();
     }
 
     @Test

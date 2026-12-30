@@ -133,6 +133,22 @@ class ActivityStreamListenerTest {
                         event(id, "TransferPosted.v1", data(t, s, r, "\"eighty\"", "\"EUR\"")),
                         "record has a value the stream cannot read"),
                 Arguments.argumentSet(
+                        "an amount with an exponent",
+                        event(id, "TransferPosted.v1", data(t, s, r, "\"1e3\"", "\"EUR\"")),
+                        "record has a value the stream cannot read"),
+                Arguments.argumentSet(
+                        "a negative amount",
+                        event(id, "TransferPosted.v1", data(t, s, r, "\"-5\"", "\"EUR\"")),
+                        "record has a value the stream cannot read"),
+                Arguments.argumentSet(
+                        "an amount finer than its currency",
+                        event(id, "TransferPosted.v1", data(t, s, r, "\"80.001\"", "\"EUR\"")),
+                        "record has a value the stream cannot read"),
+                Arguments.argumentSet(
+                        "an unknown currency",
+                        event(id, "TransferPosted.v1", data(t, s, r, "\"80\"", "\"ZZZ\"")),
+                        "record has a value the stream cannot read"),
+                Arguments.argumentSet(
                         "an unknown failure reason",
                         event(id, "TransferFailed.v1", failedData("TELEPORTED")),
                         "record has a value the stream cannot read"));
@@ -253,7 +269,7 @@ class ActivityStreamListenerTest {
 
     @ParameterizedTest
     @MethodSource("unusableRecords")
-    @DisplayName("A record that is unreadable or lacks a field is skipped with a warning")
+    @DisplayName("A record that cannot be read, lacks a field or holds an unusable value is skipped with a warning")
     void anUnusableRecordIsSkippedWithAWarning(String value, String reason) {
         listener.onTransferEvent(record(value));
 

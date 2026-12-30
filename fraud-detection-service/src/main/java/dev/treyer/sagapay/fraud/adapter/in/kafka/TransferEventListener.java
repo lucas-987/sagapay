@@ -8,7 +8,6 @@ import dev.treyer.sagapay.fraud.domain.TransferWithReservedFunds;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
-import java.math.BigDecimal;
 import java.util.UUID;
 
 @Component
@@ -31,8 +30,12 @@ public class TransferEventListener {
         if (data.eventType() == null) {
             throw new MalformedTransferEventException("transfer event has no eventType");
         }
+        // Read whatever the type: an event with an invalid amount is dead-lettered, used or not.
+        Money amount = data.amount() == null
+                ? null
+                : moneyFromAmountAndCurrency(data.amount(), required(data.currency(), "currency"));
         if (TransferEventType.FUNDS_RESERVED.wireName().equals(data.eventType())) {
-            evaluation.evaluateTransfer(transferWithReservedFundsFromPayload(message.id(), data));
+            evaluation.evaluateTransfer(transferWithReservedFundsFromPayload(message.id(), data, amount));
         } else if (TransferEventType.TRANSFER_POSTED.wireName().equals(data.eventType())) {
             postedTransfers.recordPostedTransfer(
                     required(data.senderId(), "senderId"), required(data.recipientId(), "recipientId"));
@@ -40,20 +43,20 @@ public class TransferEventListener {
     }
 
     private static TransferWithReservedFunds transferWithReservedFundsFromPayload(
-            UUID eventId, TransferEventMessage.Payload data) {
+            UUID eventId, TransferEventMessage.Payload data, Money amount) {
         return new TransferWithReservedFunds(
                 required(eventId, "id"),
                 required(data.transferId(), "transferId"),
                 required(data.senderId(), "senderId"),
                 required(data.recipientId(), "recipientId"),
-                moneyOf(required(data.amount(), "amount"), required(data.currency(), "currency")));
+                required(amount, "amount"));
     }
 
-    private static Money moneyOf(BigDecimal amount, String currency) {
+    private static Money moneyFromAmountAndCurrency(String amount, String currency) {
         try {
             return Money.newInstance(amount, currency);
-        } catch (IllegalArgumentException | ArithmeticException e) {
-            throw new MalformedTransferEventException("FundsReserved event has an invalid amount or currency", e);
+        } catch (IllegalArgumentException e) {
+            throw new MalformedTransferEventException("transfer event has an invalid amount or currency", e);
         }
     }
 

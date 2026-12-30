@@ -3,6 +3,8 @@ package dev.treyer.sagapay.orchestrator.config;
 import dev.treyer.sagapay.common.event.AvroEventDecoder;
 import dev.treyer.sagapay.common.event.AvroEventEncoder;
 import dev.treyer.sagapay.common.event.AvroSchemaRegistryClient;
+import dev.treyer.sagapay.fraud.v1.TransferCleared;
+import dev.treyer.sagapay.fraud.v1.TransferFlagged;
 import dev.treyer.sagapay.transfer.v1.FundsReserved;
 import dev.treyer.sagapay.transfer.v1.TransferBlocked;
 import dev.treyer.sagapay.transfer.v1.TransferFailed;
@@ -39,6 +41,12 @@ class AvroEventConfig {
                         TransferPosted.class,
                         TransferBlocked.class,
                         TransferFailed.class));
+    }
+
+    /** The events read from {@code payments.fraud.results}. */
+    @Bean
+    AvroEventDecoder fraudResultDecoder(AvroSchemaRegistryClient registry) {
+        return new AvroEventDecoder(registry, List.of(TransferCleared.class, TransferFlagged.class));
     }
 
     /** The events the activity stream reads. */

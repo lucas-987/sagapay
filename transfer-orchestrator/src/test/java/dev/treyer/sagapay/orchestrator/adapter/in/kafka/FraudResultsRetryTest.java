@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.kafka;
 
 import dev.treyer.sagapay.common.domain.Money;
+import dev.treyer.sagapay.orchestrator.FraudResultTestPayloads;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
@@ -10,7 +11,9 @@ import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -28,7 +31,6 @@ import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.kafka.KafkaContainer;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -96,17 +98,8 @@ class FraudResultsRetryTest {
         return id;
     }
 
-    private String clearedEvent(UUID eventId, UUID transferId) {
-        return """
-                {"id":"%s","source":"fraud-detection-service","type":"TransferCleared.v1",\
-                "time":"2026-11-01T10:00:00Z","subject":"%s","traceparent":null,\
-                "data":{"transferId":"%s","senderId":"%s","decision":"CLEARED","score":0.1500,\
-                "reasons":["AMOUNT_ROUND"],"modelVersion":"v1","ts":"2026-11-01T10:00:00Z"}}""".formatted(eventId, transferId, transferId, UUID.randomUUID());
-    }
-
-    private void send(UUID transferId, String value) {
-        kafka.send(RESULTS_TOPIC, transferId.toString(), value.getBytes(StandardCharsets.UTF_8))
-                .join();
+    private void send(ProducerRecord<String, byte[]> record) {
+        kafka.send(record).join();
     }
 
     private void awaitStatus(UUID transferId, String status) {
@@ -122,28 +115,24 @@ class FraudResultsRetryTest {
     }
 
     /** Only this transfer's records: the dead-letter topic is shared by the tests of the class. */
-    private List<String> deadLetteredFor(UUID transferId) {
-        return deadLetteredValues().stream()
-                .filter(value -> value.contains(transferId.toString()))
-                .toList();
-    }
-
-    private List<String> deadLetteredValues() {
+    private List<byte[]> deadLetteredFor(UUID transferId) {
         Map<String, Object> config = Map.of(
                 ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,
                 kafkaContainer.getBootstrapServers(),
                 ConsumerConfig.AUTO_OFFSET_RESET_CONFIG,
                 "earliest");
-        List<String> values = new ArrayList<>();
-        try (KafkaConsumer<String, String> consumer =
-                new KafkaConsumer<>(config, new StringDeserializer(), new StringDeserializer())) {
+        List<byte[]> values = new ArrayList<>();
+        try (KafkaConsumer<String, byte[]> consumer =
+                new KafkaConsumer<>(config, new StringDeserializer(), new ByteArrayDeserializer())) {
             TopicPartition partition = new TopicPartition(DEAD_LETTER_TOPIC, 0);
             consumer.assign(List.of(partition));
             consumer.seekToBeginning(List.of(partition));
             long end = consumer.endOffsets(List.of(partition)).get(partition);
             while (consumer.position(partition) < end) {
-                for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofSeconds(1))) {
-                    values.add(record.value());
+                for (ConsumerRecord<String, byte[]> record : consumer.poll(Duration.ofSeconds(1))) {
+                    if (transferId.toString().equals(record.key())) {
+                        values.add(record.value());
+                    }
                 }
             }
         }
@@ -157,7 +146,7 @@ class FraudResultsRetryTest {
         UUID eventId = UUID.randomUUID();
         flakyUseCase.failuresLeft.put(flaky, new AtomicInteger(2));
 
-        send(flaky, clearedEvent(eventId, flaky));
+        send(FraudResultTestPayloads.cleared(eventId, flaky));
         awaitStatus(flaky, "POSTED");
 
         assertThat(flakyUseCase.attempts.get(flaky).get()).isEqualTo(3);
@@ -171,15 +160,15 @@ class FraudResultsRetryTest {
     void aResultAlwaysFailingIsDeadLetteredOnceAndTheNextOneIsApplied() {
         UUID broken = insertTransfer("SCREENING");
         UUID next = insertTransfer("SCREENING");
-        String failing = clearedEvent(UUID.randomUUID(), broken);
+        ProducerRecord<String, byte[]> failing = FraudResultTestPayloads.cleared(UUID.randomUUID(), broken);
         flakyUseCase.failuresLeft.put(broken, new AtomicInteger(Integer.MAX_VALUE));
 
-        send(broken, failing);
-        send(next, clearedEvent(UUID.randomUUID(), next));
+        send(failing);
+        send(FraudResultTestPayloads.cleared(UUID.randomUUID(), next));
         awaitStatus(next, "POSTED");
 
         await().atMost(PATIENCE)
-                .untilAsserted(() -> assertThat(deadLetteredFor(broken)).containsExactly(failing));
+                .untilAsserted(() -> assertThat(deadLetteredFor(broken)).containsExactly(failing.value()));
         // The first attempt and the three retries.
         assertThat(flakyUseCase.attempts.get(broken).get()).isEqualTo(4);
         assertThat(ledger.postedTransferIds).containsExactly(next.toString());

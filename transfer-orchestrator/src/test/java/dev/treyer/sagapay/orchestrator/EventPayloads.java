@@ -3,6 +3,8 @@ package dev.treyer.sagapay.orchestrator;
 import dev.treyer.sagapay.common.event.AvroEventDecoder;
 import dev.treyer.sagapay.common.event.AvroEventEncoder;
 import dev.treyer.sagapay.common.event.AvroSchemaRegistryClient;
+import dev.treyer.sagapay.fraud.v1.TransferCleared;
+import dev.treyer.sagapay.fraud.v1.TransferFlagged;
 import dev.treyer.sagapay.transfer.v1.FundsReserved;
 import dev.treyer.sagapay.transfer.v1.TransferBlocked;
 import dev.treyer.sagapay.transfer.v1.TransferFailed;
@@ -13,7 +15,7 @@ import org.apache.avro.specific.SpecificRecord;
 import java.time.Duration;
 import java.util.List;
 
-/** Writes and reads the payload of a transfer event, against the schemas of the tests' registry. */
+/** Writes and reads the payload of an event, against the schemas of the tests' registry. */
 public final class EventPayloads {
 
     private static final List<Class<? extends SpecificRecord>> RECORDS = List.of(
@@ -21,7 +23,9 @@ public final class EventPayloads {
             FundsReserved.class,
             TransferPosted.class,
             TransferBlocked.class,
-            TransferFailed.class);
+            TransferFailed.class,
+            TransferCleared.class,
+            TransferFlagged.class);
     private static final AvroSchemaRegistryClient REGISTRY =
             new AvroSchemaRegistryClient(SchemaRegistryContainer.url(), Duration.ofSeconds(5));
     private static final AvroEventDecoder DECODER = new AvroEventDecoder(REGISTRY, RECORDS);

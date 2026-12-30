@@ -17,6 +17,7 @@ import org.apache.avro.specific.SpecificRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
@@ -50,19 +51,18 @@ public class ActivityStreamListener {
     private final RelayTransferEventUseCase relayTransferEvent;
     private final AvroEventDecoder decoder;
 
-    public ActivityStreamListener(RelayTransferEventUseCase relayTransferEvent, AvroEventDecoder decoder) {
+    public ActivityStreamListener(
+            RelayTransferEventUseCase relayTransferEvent,
+            @Qualifier("transferEventDecoder") AvroEventDecoder transferEventDecoder) {
         this.relayTransferEvent = relayTransferEvent;
-        this.decoder = decoder;
+        this.decoder = transferEventDecoder;
     }
 
     @KafkaListener(
             topics = "${kafka.topics.transfers}",
             groupId = "orchestrator-activity-#{T(java.util.UUID).randomUUID()}",
             containerFactory = "activityStreamListenerContainerFactory",
-            properties = {
-                "auto.offset.reset=latest",
-                "value.deserializer=org.apache.kafka.common.serialization.ByteArrayDeserializer"
-            })
+            properties = "auto.offset.reset=latest")
     public void onTransferEvent(ConsumerRecord<String, byte[]> record) {
         if (record.value() == null) {
             skipRecord(record, "record has no value", null);
@@ -122,7 +122,7 @@ public class ActivityStreamListener {
                         posted.getTransferId(),
                         posted.getSenderId(),
                         posted.getRecipientId(),
-                        amountFromWrittenAmount(posted.getAmount(), posted.getCurrency()),
+                        parseAmount(posted.getAmount(), posted.getCurrency()),
                         posted.getCurrency(),
                         null,
                         null);
@@ -133,7 +133,7 @@ public class ActivityStreamListener {
                         blocked.getTransferId(),
                         blocked.getSenderId(),
                         blocked.getRecipientId(),
-                        amountFromWrittenAmount(blocked.getAmount(), blocked.getCurrency()),
+                        parseAmount(blocked.getAmount(), blocked.getCurrency()),
                         blocked.getCurrency(),
                         null,
                         blocked.getConfirmationDeadline());
@@ -144,7 +144,7 @@ public class ActivityStreamListener {
                         failed.getTransferId(),
                         failed.getSenderId(),
                         failed.getRecipientId(),
-                        amountFromWrittenAmount(failed.getAmount(), failed.getCurrency()),
+                        parseAmount(failed.getAmount(), failed.getCurrency()),
                         failed.getCurrency(),
                         convertFailureReason(failed.getReason()),
                         null);
@@ -158,7 +158,7 @@ public class ActivityStreamListener {
         return reason == FailureReason.UNKNOWN ? null : TransferFailureReason.valueOf(reason.name());
     }
 
-    private static BigDecimal amountFromWrittenAmount(String amount, String currency) {
+    private static BigDecimal parseAmount(String amount, String currency) {
         return Money.newInstance(amount, currency).amount();
     }
 

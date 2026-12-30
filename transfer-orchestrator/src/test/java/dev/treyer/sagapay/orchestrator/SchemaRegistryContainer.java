@@ -1,5 +1,7 @@
 package dev.treyer.sagapay.orchestrator;
 
+import dev.treyer.sagapay.fraud.v1.TransferCleared;
+import dev.treyer.sagapay.fraud.v1.TransferFlagged;
 import dev.treyer.sagapay.transfer.v1.FundsReserved;
 import dev.treyer.sagapay.transfer.v1.TransferBlocked;
 import dev.treyer.sagapay.transfer.v1.TransferFailed;
@@ -24,9 +26,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * A schema registry holding the schemas of {@code payments.transfers}, registered as the deployment
- * registers them. One serves the whole test run, since its content never changes: a test that stops
- * the registry starts its own.
+ * A schema registry holding the schemas of the events this service reads and writes, registered as
+ * the deployment registers them. One serves the whole test run, since its content never changes: a
+ * test that stops the registry starts its own.
  */
 public final class SchemaRegistryContainer {
 
@@ -37,7 +39,9 @@ public final class SchemaRegistryContainer {
             TransferBlocked.class,
             TransferFailed.class,
             TransferInitiated.class,
-            TransferPosted.class);
+            TransferPosted.class,
+            TransferCleared.class,
+            TransferFlagged.class);
 
     private static final URI SHARED = urlOf(start());
 

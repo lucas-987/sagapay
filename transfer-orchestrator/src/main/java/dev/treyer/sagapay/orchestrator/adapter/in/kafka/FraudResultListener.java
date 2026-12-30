@@ -1,54 +1,114 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.kafka;
 
+import dev.treyer.sagapay.common.event.AvroEventDecoder;
+import dev.treyer.sagapay.common.event.CloudEventHeaders;
+import dev.treyer.sagapay.common.event.UnreadableEventException;
+import dev.treyer.sagapay.fraud.v1.ScreeningRule;
+import dev.treyer.sagapay.fraud.v1.TransferCleared;
+import dev.treyer.sagapay.fraud.v1.TransferFlagged;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
+import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
+import org.apache.avro.specific.SpecificRecord;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
 
 @Component
 public class FraudResultListener {
 
-    private final ApplyScreeningResultUseCase applyScreeningResult;
-    private final JsonMapper jsonMapper;
+    private static final String CLEARED_TYPE = CloudEventHeaders.getEventType(TransferCleared.getClassSchema());
+    private static final String FLAGGED_TYPE = CloudEventHeaders.getEventType(TransferFlagged.getClassSchema());
 
-    public FraudResultListener(ApplyScreeningResultUseCase applyScreeningResult, JsonMapper jsonMapper) {
+    private final ApplyScreeningResultUseCase applyScreeningResult;
+    private final AvroEventDecoder decoder;
+
+    public FraudResultListener(
+            ApplyScreeningResultUseCase applyScreeningResult,
+            @Qualifier("fraudResultDecoder") AvroEventDecoder fraudResultDecoder) {
         this.applyScreeningResult = applyScreeningResult;
-        this.jsonMapper = jsonMapper;
+        this.decoder = fraudResultDecoder;
     }
 
     @KafkaListener(topics = "${kafka.topics.fraud-results}", groupId = "orchestrator-fraud")
-    public void onFraudResult(String value) {
-        applyScreeningResult.applyScreeningResult(parse(value));
+    public void onFraudResult(ConsumerRecord<String, byte[]> record) {
+        if (record.value() == null) {
+            throw new MalformedFraudResultException("fraud result has no value");
+        }
+        String type = getHeaderValue(record, CloudEventHeaders.TYPE);
+        // A result left unapplied would leave its transfer waiting with no trace of why: unlike the
+        // consumers of the transfer events, what is unknown here is set aside, not ignored.
+        if (!CLEARED_TYPE.equals(type) && !FLAGGED_TYPE.equals(type)) {
+            throw new MalformedFraudResultException("fraud result has an unknown type or version");
+        }
+        UUID eventId = eventIdFromConsumerRecord(record);
+        applyScreeningResult.applyScreeningResult(
+                screeningResultFromSpecificRecord(eventId, specificRecordFromConsumerRecord(record, type)));
     }
 
-    private ScreeningResult parse(String value) {
-        FraudResultMessage message;
+    private SpecificRecord specificRecordFromConsumerRecord(ConsumerRecord<String, byte[]> record, String type) {
+        SpecificRecord result;
         try {
-            message = jsonMapper.readValue(value, FraudResultMessage.class);
-        } catch (JacksonException e) {
+            result = decoder.decode(record.value());
+        } catch (UnreadableEventException e) {
             throw new MalformedFraudResultException("fraud result is not readable", e);
         }
-        if (message == null || message.id() == null) {
-            throw new MalformedFraudResultException("fraud result has no id");
+        if (!CloudEventHeaders.getEventType(result.getSchema()).equals(type)) {
+            throw new MalformedFraudResultException("fraud result does not hold the event its type names");
         }
-        FraudResultMessage.Payload data = message.data();
-        if (data == null) {
-            throw new MalformedFraudResultException("fraud result has no data");
-        }
-        return new ScreeningResult(
-                message.id(),
-                required(data.transferId(), "transferId"),
-                required(data.decision(), "decision"),
-                required(data.score(), "score"),
-                required(data.reasons(), "reasons"));
+        return result;
     }
 
-    private static <T> T required(T value, String field) {
-        if (value == null) {
-            throw new MalformedFraudResultException("fraud result has no " + field);
+    private static ScreeningResult screeningResultFromSpecificRecord(UUID eventId, SpecificRecord result) {
+        return switch (result) {
+            case TransferCleared cleared ->
+                new ScreeningResult(
+                        eventId,
+                        cleared.getTransferId(),
+                        ScreeningDecision.CLEARED,
+                        requireScore(cleared.getScore()),
+                        getRuleNames(cleared.getReasons()));
+            case TransferFlagged flagged ->
+                new ScreeningResult(
+                        eventId,
+                        flagged.getTransferId(),
+                        ScreeningDecision.FLAGGED,
+                        requireScore(flagged.getScore()),
+                        getRuleNames(flagged.getReasons()));
+            default ->
+                throw new IllegalStateException(
+                        "not a fraud result: " + result.getSchema().getFullName());
+        };
+    }
+
+    private static List<String> getRuleNames(List<ScreeningRule> rules) {
+        return rules.stream().map(Enum::name).toList();
+    }
+
+    // The schema types the score as any double; a comparison with NaN is false, hence the negation.
+    private static BigDecimal requireScore(double score) {
+        if (!(score >= 0 && score <= 1)) {
+            throw new MalformedFraudResultException("fraud result has an invalid score");
         }
-        return value;
+        return BigDecimal.valueOf(score);
+    }
+
+    private static UUID eventIdFromConsumerRecord(ConsumerRecord<String, byte[]> record) {
+        String id = getHeaderValue(record, CloudEventHeaders.ID);
+        try {
+            return UUID.fromString(id);
+        } catch (IllegalArgumentException e) {
+            throw new MalformedFraudResultException("fraud result has an invalid id", e);
+        }
+    }
+
+    private static String getHeaderValue(ConsumerRecord<String, byte[]> record, String name) {
+        return CloudEventHeaders.findHeaderValue(record.headers(), name)
+                .orElseThrow(() -> new MalformedFraudResultException("fraud result has no " + name + " header"));
     }
 }

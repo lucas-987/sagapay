@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.kafka;
 
+import dev.treyer.sagapay.orchestrator.FraudResultTestPayloads;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -84,13 +85,7 @@ class FraudResultTraceTest {
     }
 
     private void sendCleared(UUID transferId, String traceparent) {
-        String event = """
-                {"id":"%s","source":"fraud-detection-service","type":"TransferCleared.v1",\
-                "time":"2026-11-01T10:00:00Z","subject":"%s","traceparent":null,\
-                "data":{"transferId":"%s","senderId":"%s","decision":"CLEARED","score":0.1500,\
-                "reasons":["AMOUNT_ROUND"],"modelVersion":"v1","ts":"2026-11-01T10:00:00Z"}}""".formatted(UUID.randomUUID(), transferId, transferId, UUID.randomUUID());
-        ProducerRecord<String, byte[]> record =
-                new ProducerRecord<>(RESULTS_TOPIC, transferId.toString(), event.getBytes(StandardCharsets.UTF_8));
+        ProducerRecord<String, byte[]> record = FraudResultTestPayloads.cleared(UUID.randomUUID(), transferId);
         if (traceparent != null) {
             record.headers().add("traceparent", traceparent.getBytes(StandardCharsets.UTF_8));
         }
@@ -117,11 +112,11 @@ class FraudResultTraceTest {
                             Integer.class,
                             transferId))
                     .isEqualTo(1);
-            assertThat(deadLetteredValues()).noneMatch(value -> value.contains(transferId.toString()));
+            assertThat(deadLetteredKeys()).doesNotContain(transferId.toString());
         });
     }
 
-    private List<String> deadLetteredValues() {
+    private List<String> deadLetteredKeys() {
         Map<String, Object> config = Map.of(
                 ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,
                 kafkaContainer.getBootstrapServers(),
@@ -136,7 +131,7 @@ class FraudResultTraceTest {
             long end = consumer.endOffsets(List.of(partition)).get(partition);
             while (consumer.position(partition) < end) {
                 for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofSeconds(1))) {
-                    values.add(record.value());
+                    values.add(record.key());
                 }
             }
         }

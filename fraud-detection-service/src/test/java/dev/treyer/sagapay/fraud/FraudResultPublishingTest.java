@@ -10,7 +10,9 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.testcontainers.kafka.KafkaContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -32,7 +34,7 @@ class FraudResultPublishingTest {
     private static final Duration PATIENCE = Duration.ofSeconds(60);
 
     @Autowired
-    private KafkaTemplate<String, String> kafka;
+    private KafkaContainer kafkaContainer;
 
     @Autowired
     private ConsumerFactory<?, ?> consumerFactory;
@@ -48,11 +50,19 @@ class FraudResultPublishingTest {
     private final UUID recipient = UUID.randomUUID();
 
     private void sendReserved(String eventId, UUID transfer, String amount) {
-        String event = """
-                {"id":"%s","source":"transfer-orchestrator","type":"FundsReserved.v1","time":"2026-03-01T10:15:30Z",\
-                "subject":"%s","traceparent":null,"data":{"eventType":"FundsReserved","transferId":"%s",\
-                "senderId":"%s","recipientId":"%s","amount":"%s","currency":"EUR"}}""".formatted(eventId, transfer, transfer, sender, recipient, amount);
-        kafka.send("payments.transfers", sender.toString(), event).join();
+        DefaultKafkaProducerFactory<String, byte[]> producerFactory =
+                TransferEventTestPayloads.producerFactory(kafkaContainer);
+        try {
+            new KafkaTemplate<>(producerFactory)
+                    .send(TransferEventTestPayloads.record(
+                            sender.toString(),
+                            eventId,
+                            "FundsReserved.v1",
+                            TransferEventTestPayloads.encode("FundsReserved", transfer, sender, recipient, amount)))
+                    .join();
+        } finally {
+            producerFactory.destroy();
+        }
     }
 
     private void awaitPublished(UUID transfer) {

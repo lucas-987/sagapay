@@ -29,13 +29,13 @@ class KafkaErrorHandlingConfigTest {
     };
 
     @Test
-    void bothDeadLetterProducersAreClosedWhenTheContextCloses() {
+    void theDeadLetterProducerIsClosedWhenTheContextCloses() {
         config.transferEventsErrorHandler(
                 new DefaultKafkaProducerFactory<>(Map.of("bootstrap.servers", "localhost:1")));
         assertThat(destroyed).isEmpty();
 
         config.destroy();
 
-        assertThat(destroyed).containsExactly("StringOrBytesSerializer", "JacksonJsonSerializer");
+        assertThat(destroyed).containsExactly("StringOrBytesSerializer");
     }
 }

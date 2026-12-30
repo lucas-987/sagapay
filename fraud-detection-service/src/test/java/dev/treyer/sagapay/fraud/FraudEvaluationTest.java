@@ -6,13 +6,20 @@ import dev.treyer.sagapay.fraud.domain.TransferWithReservedFunds;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.header.Header;
+import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -22,13 +29,16 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.RetryListener;
+import org.testcontainers.kafka.KafkaContainer;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -43,6 +53,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -58,7 +69,10 @@ class FraudEvaluationTest {
     private static final Duration PATIENCE = Duration.ofSeconds(60);
 
     @Autowired
-    private KafkaTemplate<String, String> kafka;
+    private KafkaContainer kafkaContainer;
+
+    private DefaultKafkaProducerFactory<String, byte[]> producerFactory;
+    private KafkaTemplate<String, byte[]> kafka;
 
     @Autowired
     private ConsumerFactory<?, ?> consumerFactory;
@@ -81,6 +95,17 @@ class FraudEvaluationTest {
     private final UUID recipient = UUID.randomUUID();
 
     @BeforeEach
+    void openProducer() {
+        producerFactory = TransferEventTestPayloads.producerFactory(kafkaContainer);
+        kafka = new KafkaTemplate<>(producerFactory);
+    }
+
+    @AfterEach
+    void closeProducer() {
+        producerFactory.destroy();
+    }
+
+    @BeforeEach
     void recordFailedDeliveries() {
         errorHandler.setRetryListeners(new RetryListener() {
             @Override
@@ -90,24 +115,25 @@ class FraudEvaluationTest {
         });
     }
 
-    private static String event(
-            String eventId, String eventType, UUID transfer, UUID sender, UUID recipient, String amount) {
-        return """
-                {"id":"%s","source":"transfer-orchestrator","type":"%s.v1","time":"2026-03-01T10:15:30Z",\
-                "subject":"%s","traceparent":null,"data":{"eventType":"%s","transferId":"%s","senderId":"%s",\
-                "recipientId":"%s","amount":"%s","currency":"EUR"}}""".formatted(eventId, eventType, transfer, eventType, transfer, sender, recipient, amount);
+    private ProducerRecord<String, byte[]> event(
+            String eventId, String eventName, UUID transfer, UUID to, String amount) {
+        return TransferEventTestPayloads.record(
+                sender.toString(),
+                eventId,
+                eventName + ".v1",
+                TransferEventTestPayloads.encode(eventName, transfer, sender, to, amount));
     }
 
-    private void send(String value) {
-        kafka.send(TOPIC, sender.toString(), value).join();
+    private void send(ProducerRecord<String, byte[]> record) {
+        kafka.send(record).join();
     }
 
     private void sendReserved(String eventId, UUID transfer, UUID to, String amount) {
-        send(event(eventId, "FundsReserved", transfer, sender, to, amount));
+        send(event(eventId, "FundsReserved", transfer, to, amount));
     }
 
     private void sendPosted(UUID transfer, UUID to) {
-        send(event(UUID.randomUUID().toString(), "TransferPosted", transfer, sender, to, "20.00"));
+        send(event(UUID.randomUUID().toString(), "TransferPosted", transfer, to, "20.00"));
     }
 
     private long transfersCountedFor(UUID senderId) {
@@ -231,38 +257,71 @@ class FraudEvaluationTest {
     void unreadableEventIsSetAsideWithoutBlockingTheNextOnes() {
         UUID transfer = UUID.randomUUID();
         int partitionPastTheDeadLetterTopic = 3;
-        kafka.send(TOPIC, partitionPastTheDeadLetterTopic, sender.toString(), "{not json")
-                .join();
-        kafka.send(
-                        TOPIC,
-                        partitionPastTheDeadLetterTopic,
-                        sender.toString(),
-                        event(UUID.randomUUID().toString(), "FundsReserved", transfer, sender, recipient, "20.00"))
-                .join();
+        byte[] notAvro = "{not json".getBytes(StandardCharsets.UTF_8);
+        String eventId = UUID.randomUUID().toString();
+        ProducerRecord<String, byte[]> unreadable = new ProducerRecord<>(
+                TOPIC,
+                partitionPastTheDeadLetterTopic,
+                sender.toString(),
+                notAvro,
+                TransferEventTestPayloads.record(sender.toString(), eventId, "FundsReserved.v1", notAvro)
+                        .headers());
+        send(unreadable);
+        send(new ProducerRecord<>(
+                TOPIC,
+                partitionPastTheDeadLetterTopic,
+                sender.toString(),
+                TransferEventTestPayloads.encode("FundsReserved", transfer, sender, recipient, "20.00"),
+                TransferEventTestPayloads.record(
+                                sender.toString(), UUID.randomUUID().toString(), "FundsReserved.v1", null)
+                        .headers()));
 
         awaitResultFor(transfer);
 
-        List<ConsumerRecord<String, String>> deadLetters = deadLettersOf(sender.toString());
+        List<ConsumerRecord<String, byte[]>> deadLetters = deadLettersOf(sender.toString());
         assertThat(deadLetters).hasSize(1);
-        assertThat(deadLetters.getFirst().value()).isEqualTo("{not json");
+        assertThat(deadLetters.getFirst().value()).isEqualTo(notAvro);
+        assertThat(headerOf(deadLetters.getFirst(), "ce_id")).isEqualTo(eventId);
+        assertThat(headerOf(deadLetters.getFirst(), "ce_type")).isEqualTo("FundsReserved.v1");
         assertThat(outboxEventTypeOf(transfer)).isEqualTo("TransferCleared");
     }
 
-    @Test
-    @DisplayName("A reservation without its recipient is set aside as dead letter")
-    void reservationWithoutRecipientIsDeadLettered() {
-        UUID transfer = UUID.randomUUID();
-        String eventId = UUID.randomUUID().toString();
-        send("""
-                {"id":"%s","data":{"eventType":"FundsReserved","transferId":"%s","senderId":"%s","amount":"20.00","currency":"EUR"}}""".formatted(eventId, transfer, sender));
+    private static String headerOf(ConsumerRecord<?, ?> record, String name) {
+        Header header = record.headers().lastHeader(name);
+        return header == null ? null : new String(header.value(), StandardCharsets.UTF_8);
+    }
 
-        List<ConsumerRecord<String, String>> deadLetters = deadLettersOf(sender.toString());
+    static Stream<Arguments> unusableReservations() {
+        byte[] reservation = TransferEventTestPayloads.encode(
+                "FundsReserved", UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "20.00");
+        byte[] unknownSchema = reservation.clone();
+        unknownSchema[1] = 0x7f;
+        byte[] notAvro = "not avro".getBytes(StandardCharsets.UTF_8);
+        String id = UUID.randomUUID().toString();
+        return Stream.of(
+                Arguments.argumentSet("no type header", id, null, reservation),
+                Arguments.argumentSet("no id header", null, "FundsReserved.v1", reservation),
+                Arguments.argumentSet("bytes that are not Avro", id, "FundsReserved.v1", notAvro),
+                Arguments.argumentSet("an unknown schema identifier", id, "FundsReserved.v1", unknownSchema),
+                Arguments.argumentSet(
+                        "a record that is not the event its type names", id, "TransferPosted.v1", reservation));
+    }
 
+    @ParameterizedTest
+    @MethodSource("unusableReservations")
+    @DisplayName("A record that cannot be read goes to the dead letters at its first failure, as it arrived")
+    void anUnusableRecordIsDeadLetteredAsItArrived(String eventId, String type, byte[] value) {
+        int outboxBefore = outboxRows();
+
+        send(TransferEventTestPayloads.record(sender.toString(), eventId, type, value));
+
+        List<ConsumerRecord<String, byte[]>> deadLetters = deadLettersOf(sender.toString());
         assertThat(deadLetters).hasSize(1);
-        assertThat(jsonMapper.readTree(deadLetters.getFirst().value()))
-                .isEqualTo(jsonMapper.readTree("""
-                {"id":"%s","data":{"eventType":"FundsReserved","transferId":"%s","senderId":"%s","recipientId":null,"amount":"20.00","currency":"EUR"}}""".formatted(eventId, transfer, sender)));
-        assertThat(countOf("processed_events", "event_id", eventId)).isZero();
+        assertThat(deadLetters.getFirst().value()).isEqualTo(value);
+        assertThat(headerOf(deadLetters.getFirst(), "ce_id")).isEqualTo(eventId);
+        assertThat(headerOf(deadLetters.getFirst(), "ce_type")).isEqualTo(type);
+        assertThat(failedDeliveries).containsExactly(sender + " attempt 1");
+        assertThat(outboxRows()).isEqualTo(outboxBefore);
     }
 
     @Test
@@ -271,11 +330,16 @@ class FraudEvaluationTest {
     void eventsOtherThanAReservationAreIgnored() {
         UUID ignoredRecipient = UUID.randomUUID();
         Map<String, UUID> ignored = new LinkedHashMap<>();
-        for (String type : List.of("TransferInitiated", "TransferFailed")) {
+        for (String type :
+                List.of("TransferInitiated.v1", "TransferFailed.v1", "TransferTeleported.v1", "FundsReserved.v2")) {
             String eventId = UUID.randomUUID().toString();
             UUID transfer = UUID.randomUUID();
             ignored.put(eventId, transfer);
-            send(event(eventId, type, transfer, sender, ignoredRecipient, "500.00"));
+            send(TransferEventTestPayloads.record(
+                    sender.toString(),
+                    eventId,
+                    type,
+                    TransferEventTestPayloads.encode("FundsReserved", transfer, sender, ignoredRecipient, "500.00")));
         }
         UUID reserved = UUID.randomUUID();
         sendReserved(UUID.randomUUID().toString(), reserved, recipient, "20.00");
@@ -299,7 +363,7 @@ class FraudEvaluationTest {
     void aTransferBlockedEventIsAcknowledgedWithoutAnyEffect() {
         String blockedEventId = UUID.randomUUID().toString();
         UUID blocked = UUID.randomUUID();
-        send(event(blockedEventId, "TransferBlocked", blocked, sender, recipient, "500.00"));
+        send(event(blockedEventId, "TransferBlocked", blocked, recipient, "500.00"));
         UUID reserved = UUID.randomUUID();
         sendReserved(UUID.randomUUID().toString(), reserved, recipient, "20.00");
 
@@ -326,24 +390,13 @@ class FraudEvaluationTest {
                 sender);
 
         sendReserved(eventId, transfer, recipient, "500.00");
-        List<ConsumerRecord<String, String>> deadLetters = deadLettersOf(sender.toString());
+        List<ConsumerRecord<String, byte[]>> deadLetters = deadLettersOf(sender.toString());
 
         assertThat(deadLetters).hasSize(1);
         String key = sender.toString();
         assertThat(failedDeliveries)
                 .containsExactly(key + " attempt 1", key + " attempt 2", key + " attempt 3", key + " attempt 4");
         assertThat(countOf("processed_events", "event_id", eventId)).isZero();
-    }
-
-    @Test
-    @DisplayName("A malformed reservation goes to the dead letters at its first failure")
-    void aMalformedReservationIsNotRetried() {
-        send("""
-                {"id":"%s","data":{"eventType":"FundsReserved","transferId":"%s","senderId":"%s","amount":"20.00","currency":"EUR"}}""".formatted(UUID.randomUUID(), UUID.randomUUID(), sender));
-
-        deadLettersOf(sender.toString());
-
-        assertThat(failedDeliveries).containsExactly(sender + " attempt 1");
     }
 
     @Test
@@ -354,10 +407,10 @@ class FraudEvaluationTest {
 
         sendReserved(eventId, transfer, recipient, "1e3");
 
-        List<ConsumerRecord<String, String>> deadLetters = deadLettersOf(sender.toString());
+        List<ConsumerRecord<String, byte[]>> deadLetters = deadLettersOf(sender.toString());
         assertThat(deadLetters).hasSize(1);
-        assertThat(jsonMapper.readTree(deadLetters.getFirst().value()).at("/data/amount"))
-                .isEqualTo(jsonMapper.readTree("\"1e3\""));
+        assertThat(deadLetters.getFirst().value())
+                .isEqualTo(TransferEventTestPayloads.encode("FundsReserved", transfer, sender, recipient, "1e3"));
         assertThat(failedDeliveries).containsExactly(sender + " attempt 1");
         assertThat(countOf("processed_events", "event_id", eventId)).isZero();
     }
@@ -368,10 +421,11 @@ class FraudEvaluationTest {
         UUID transfer = UUID.randomUUID();
         int processedBefore = processedEvents();
         int outboxBefore = outboxRows();
-        kafka.send(TOPIC, sender.toString(), null).join();
+        send(TransferEventTestPayloads.record(
+                sender.toString(), UUID.randomUUID().toString(), "FundsReserved.v1", null));
         sendReserved(UUID.randomUUID().toString(), transfer, recipient, "20.00");
 
-        List<ConsumerRecord<String, String>> deadLetters = deadLettersOf(sender.toString());
+        List<ConsumerRecord<String, byte[]>> deadLetters = deadLettersOf(sender.toString());
         awaitResultFor(transfer);
 
         assertThat(deadLetters).hasSize(1);
@@ -491,13 +545,13 @@ class FraudEvaluationTest {
         assertThat(line.get("fraud.score").decimalValue()).isEqualByComparingTo(new BigDecimal("0.70"));
     }
 
-    private List<ConsumerRecord<String, String>> deadLettersOf(String key) {
+    private List<ConsumerRecord<String, byte[]>> deadLettersOf(String key) {
         Map<String, Object> props = new HashMap<>(consumerFactory.getConfigurationProperties());
         props.put(ConsumerConfig.GROUP_ID_CONFIG, "test-" + UUID.randomUUID());
         props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
-        List<ConsumerRecord<String, String>> found = new ArrayList<>();
-        try (KafkaConsumer<String, String> consumer =
-                new KafkaConsumer<>(props, new StringDeserializer(), new StringDeserializer())) {
+        List<ConsumerRecord<String, byte[]>> found = new ArrayList<>();
+        try (KafkaConsumer<String, byte[]> consumer =
+                new KafkaConsumer<>(props, new StringDeserializer(), new ByteArrayDeserializer())) {
             consumer.assign(consumer.partitionsFor(DEAD_LETTER_TOPIC).stream()
                     .map(i -> new TopicPartition(DEAD_LETTER_TOPIC, i.partition()))
                     .toList());

@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.fraud.adapter.in.kafka;
 
 import dev.treyer.sagapay.fraud.TestcontainersConfiguration;
+import dev.treyer.sagapay.fraud.TransferEventTestPayloads;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -15,7 +16,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.testcontainers.kafka.KafkaContainer;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -37,13 +40,12 @@ import static org.awaitility.Awaitility.await;
 @SpringBootTest
 class TransferEventTraceTest {
 
-    private static final String TRANSFERS_TOPIC = "payments.transfers";
     private static final String DEAD_LETTER_TOPIC = "payments.transfers.DLT";
     private static final Duration PATIENCE = Duration.ofSeconds(60);
     private static final String TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 
     @Autowired
-    private KafkaTemplate<String, String> kafka;
+    private KafkaContainer kafkaContainer;
 
     @Autowired
     private ConsumerFactory<?, ?> consumerFactory;
@@ -55,15 +57,21 @@ class TransferEventTraceTest {
 
     private UUID sendReserved(String traceparent) {
         UUID transfer = UUID.randomUUID();
-        String event = """
-                {"id":"%s","source":"transfer-orchestrator","type":"FundsReserved.v1","time":"2026-03-01T10:15:30Z",\
-                "subject":"%s","traceparent":null,"data":{"eventType":"FundsReserved","transferId":"%s",\
-                "senderId":"%s","recipientId":"%s","amount":"20.00","currency":"EUR"}}""".formatted(UUID.randomUUID(), transfer, transfer, sender, UUID.randomUUID());
-        ProducerRecord<String, String> record = new ProducerRecord<>(TRANSFERS_TOPIC, sender.toString(), event);
+        ProducerRecord<String, byte[]> record = TransferEventTestPayloads.record(
+                sender.toString(),
+                UUID.randomUUID().toString(),
+                "FundsReserved.v1",
+                TransferEventTestPayloads.encode("FundsReserved", transfer, sender, UUID.randomUUID(), "20.00"));
         if (traceparent != null) {
             record.headers().add("traceparent", traceparent.getBytes(StandardCharsets.UTF_8));
         }
-        kafka.send(record).join();
+        DefaultKafkaProducerFactory<String, byte[]> producerFactory =
+                TransferEventTestPayloads.producerFactory(kafkaContainer);
+        try {
+            new KafkaTemplate<>(producerFactory).send(record).join();
+        } finally {
+            producerFactory.destroy();
+        }
         return transfer;
     }
 

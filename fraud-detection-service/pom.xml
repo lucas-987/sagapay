@@ -159,11 +159,11 @@
 			<artifactId>json-schema-validator</artifactId>
 			<scope>test</scope>
 		</dependency>
-		<!-- For events.asyncapi.yaml only: the gRPC libraries its stubs need stay off the classpath. -->
+		<!-- The generated event records, their schema files and events.asyncapi.yaml: the gRPC libraries its
+		     stubs need stay off the classpath. -->
 		<dependency>
 			<groupId>dev.treyer.sagapay</groupId>
 			<artifactId>contracts</artifactId>
-			<scope>test</scope>
 			<exclusions>
 				<exclusion>
 					<groupId>*</groupId>
@@ -187,6 +187,10 @@
 			<scope>test</scope>
 		</dependency>
 
+		<dependency>
+			<groupId>org.apache.avro</groupId>
+			<artifactId>avro</artifactId>
+		</dependency>
 		<dependency>
 			<groupId>io.apicurio</groupId>
 			<artifactId>apicurio-registry-avro-serde-kafka</artifactId>

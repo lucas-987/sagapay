@@ -428,7 +428,7 @@ class LedgerServiceCredentialsTest {
                     assertThat(event.getLevel()).isEqualTo(ch.qos.logback.classic.Level.WARN);
                     assertThat(event.getMessage()).isEqualTo("ledger refused the service token");
                     assertThat(event.getArgumentArray()).hasSize(1);
-                    assertThat(event.getArgumentArray()[0]).hasToString("grpc.status=UNAUTHENTICATED");
+                    assertThat(event.getArgumentArray()[0]).hasToString("rpc.response.status_code=UNAUTHENTICATED");
                 });
     }
 

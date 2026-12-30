@@ -7,7 +7,7 @@ public final class LogFields {
     public static final String CIRCUIT_BREAKER_NEW_STATE = "circuit_breaker.state.to";
     public static final String CIRCUIT_BREAKER_PREVIOUS_STATE = "circuit_breaker.state.from";
     public static final String FAILED_TRANSFER_COUNT = "transfer.failed.count";
-    public static final String GRPC_STATUS = "grpc.status";
+    public static final String RPC_STATUS_CODE = "rpc.response.status_code";
     public static final String IDEMPOTENCY_KEY = "idempotency.key";
     public static final String KAFKA_OFFSET = "messaging.kafka.offset";
     public static final String KAFKA_PARTITION = "messaging.destination.partition.id";

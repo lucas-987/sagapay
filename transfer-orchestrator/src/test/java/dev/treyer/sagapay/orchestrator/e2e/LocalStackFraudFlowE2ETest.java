@@ -88,7 +88,10 @@ class LocalStackFraudFlowE2ETest {
                 .withBuild(true)
                 .withEnv(Map.ofEntries(
                         Map.entry("MAVEN_MIRROR_URL", System.getenv().getOrDefault("MAVEN_MIRROR_URL", "")),
-                        Map.entry("SAGAPAY_DB_PASSWORD", "compose-db-password"),
+                        Map.entry("LEDGER_DB_PASSWORD", "compose-db-password"),
+                        Map.entry("ORCHESTRATOR_DB_PASSWORD", "compose-db-password"),
+                        Map.entry("FRAUD_DB_PASSWORD", "compose-db-password"),
+                        Map.entry("APICURIO_DB_PASSWORD", "compose-db-password"),
                         Map.entry("LEDGER_APP_PASSWORD", "compose-ledger-password"),
                         Map.entry("ORCHESTRATOR_APP_PASSWORD", "compose-orchestrator-password"),
                         Map.entry("FRAUD_APP_PASSWORD", "compose-fraud-password"),

@@ -412,15 +412,18 @@ class ComposeObservabilityTest {
         assertThat(environmentOf(init))
                 .isEqualTo(Map.of(
                         "PGUSER", "${SAGAPAY_DB_USERNAME:-sagapay}",
-                        "PGPASSWORD", "${SAGAPAY_DB_PASSWORD}",
-                        "DATABASE_MONITOR_PASSWORD", "${DATABASE_MONITOR_PASSWORD:-}"));
+                        "ORCHESTRATOR_DB_PASSWORD", "${ORCHESTRATOR_DB_PASSWORD}",
+                        "FRAUD_DB_PASSWORD", "${FRAUD_DB_PASSWORD}",
+                        "ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD", "${ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD:-}",
+                        "FRAUD_OUTBOX_MONITOR_PASSWORD", "${FRAUD_OUTBOX_MONITOR_PASSWORD:-}"));
         assertThat(init.get("command"))
-                .isEqualTo(
-                        List.of(
-                                "sh",
-                                "-c",
-                                "PGHOST=postgres-orchestrator PGDATABASE=orchestrator_svc sh /monitoring/create-database-monitor.sh"
-                                        + " && PGHOST=postgres-fraud PGDATABASE=fraud_svc sh /monitoring/create-database-monitor.sh"));
+                .isEqualTo(List.of(
+                        "sh",
+                        "-c",
+                        "PGHOST=postgres-orchestrator PGDATABASE=orchestrator_svc PGPASSWORD=\"$$ORCHESTRATOR_DB_PASSWORD\""
+                                + " sh /monitoring/create-outbox-monitor.sh orchestrator &&"
+                                + " PGHOST=postgres-fraud PGDATABASE=fraud_svc PGPASSWORD=\"$$FRAUD_DB_PASSWORD\""
+                                + " sh /monitoring/create-outbox-monitor.sh fraud"));
         assertThat(init.get("volumes")).isEqualTo(List.of("./observability/postgres-exporter:/monitoring:ro"));
     }
 

@@ -17,7 +17,10 @@ const ORCHESTRATOR_CLIENT_ID = 'transfer-orchestrator';
 const TOKEN_PATH = '/realms/sagapay/protocol/openid-connect/token';
 
 const SECRET_VARIABLES = [
-  'SAGAPAY_DB_PASSWORD',
+  'LEDGER_DB_PASSWORD',
+  'ORCHESTRATOR_DB_PASSWORD',
+  'FRAUD_DB_PASSWORD',
+  'APICURIO_DB_PASSWORD',
   'LEDGER_APP_PASSWORD',
   'ORCHESTRATOR_APP_PASSWORD',
   'FRAUD_APP_PASSWORD',

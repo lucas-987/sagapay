@@ -108,6 +108,8 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 
 | Variable | Meaning | Default |
 |---|---|---|
+| `LEDGER_DB_PASSWORD`, `ORCHESTRATOR_DB_PASSWORD`, `FRAUD_DB_PASSWORD` | password of the schema owner (`SAGAPAY_DB_USERNAME`, `sagapay` by default) of each service database, which runs its migrations; an existing database keeps the password it was created with | none, fill in |
+| `APICURIO_DB_PASSWORD` | password of the account of the registry's database (`APICURIO_DB_USERNAME`, `apicurio` by default) | none, fill in |
 | `SCRAPER_PASSWORD` | password of the metrics scraper on the management ports; every service refuses to start without it | none, required |
 | `SCRAPER_USERNAME` | user name of the metrics scraper | `scraper` |
 | `KEYCLOAK_ADMIN_PASSWORD` | password of the Keycloak admin console (user `admin`, port 8180) | none, required |

@@ -23,7 +23,7 @@ services:
     image: postgres:17
     environment:
       POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      POSTGRES_PASSWORD: ${SAGAPAY_DB_PASSWORD}
+      POSTGRES_PASSWORD: ${LEDGER_DB_PASSWORD}
       POSTGRES_DB: ledger_svc
     ports:
       - "127.0.0.1:5432:5432"
@@ -70,7 +70,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${LEDGER_APP_PASSWORD}
       SPRING_FLYWAY_URL: jdbc:postgresql://postgres-ledger:5432/ledger_svc
       SPRING_FLYWAY_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      SPRING_FLYWAY_PASSWORD: ${SAGAPAY_DB_PASSWORD}
+      SPRING_FLYWAY_PASSWORD: ${LEDGER_DB_PASSWORD}
       SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPUSERNAME: ${LEDGER_APP_USERNAME:-ledger_app}
       SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPPASSWORD: ${LEDGER_APP_PASSWORD}
       SCRAPER_USERNAME: ${SCRAPER_USERNAME:-scraper}
@@ -91,7 +91,7 @@ services:
     image: postgres:17
     environment:
       POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      POSTGRES_PASSWORD: ${SAGAPAY_DB_PASSWORD}
+      POSTGRES_PASSWORD: ${ORCHESTRATOR_DB_PASSWORD}
       POSTGRES_DB: orchestrator_svc
     # Debezium reads the outbox from the log. A slot whose connector stays stopped is dropped beyond the limit, so
     # that it cannot fill the disk of the database: the events it had not read are then not published.
@@ -162,9 +162,9 @@ services:
     logging: *container-logs
     image: postgres:17
     environment:
-      POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      POSTGRES_PASSWORD: ${SAGAPAY_DB_PASSWORD}
-      POSTGRES_DB: registry_svc
+      POSTGRES_USER: ${APICURIO_DB_USERNAME:-apicurio}
+      POSTGRES_PASSWORD: ${APICURIO_DB_PASSWORD}
+      POSTGRES_DB: apicurio_svc
     volumes:
       - pgdata-apicurio:/var/lib/postgresql/data
     healthcheck:
@@ -185,9 +185,9 @@ services:
     environment:
       APICURIO_STORAGE_KIND: sql
       APICURIO_STORAGE_SQL_KIND: postgresql
-      APICURIO_DATASOURCE_URL: jdbc:postgresql://postgres-apicurio:5432/registry_svc
-      APICURIO_DATASOURCE_USERNAME: ${SAGAPAY_DB_USERNAME:-sagapay}
-      APICURIO_DATASOURCE_PASSWORD: ${SAGAPAY_DB_PASSWORD}
+      APICURIO_DATASOURCE_URL: jdbc:postgresql://postgres-apicurio:5432/apicurio_svc
+      APICURIO_DATASOURCE_USERNAME: ${APICURIO_DB_USERNAME:-apicurio}
+      APICURIO_DATASOURCE_PASSWORD: ${APICURIO_DB_PASSWORD}
     ports:
       - "127.0.0.1:8084:8080"
     healthcheck:
@@ -263,7 +263,7 @@ services:
       PGHOST: postgres-fraud
       PGDATABASE: fraud_svc
       PGUSER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      PGPASSWORD: ${SAGAPAY_DB_PASSWORD}
+      PGPASSWORD: ${FRAUD_DB_PASSWORD}
       FRAUD_CONNECTOR_PASSWORD: ${FRAUD_CONNECTOR_PASSWORD}
     command: ["sh", "/debezium/create-outbox.sh", "fraud"]
     volumes:
@@ -337,7 +337,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${ORCHESTRATOR_APP_PASSWORD}
       SPRING_FLYWAY_URL: jdbc:postgresql://postgres-orchestrator:5432/orchestrator_svc
       SPRING_FLYWAY_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      SPRING_FLYWAY_PASSWORD: ${SAGAPAY_DB_PASSWORD}
+      SPRING_FLYWAY_PASSWORD: ${ORCHESTRATOR_DB_PASSWORD}
       SPRING_FLYWAY_PLACEHOLDERS_ORCHESTRATORAPPUSERNAME: ${ORCHESTRATOR_APP_USERNAME:-orchestrator_app}
       SPRING_FLYWAY_PLACEHOLDERS_ORCHESTRATORAPPPASSWORD: ${ORCHESTRATOR_APP_PASSWORD}
       SCHEMA_REGISTRY_URL: http://apicurio:8080/apis/registry/v3
@@ -368,7 +368,7 @@ services:
       PGHOST: postgres-orchestrator
       PGDATABASE: orchestrator_svc
       PGUSER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      PGPASSWORD: ${SAGAPAY_DB_PASSWORD}
+      PGPASSWORD: ${ORCHESTRATOR_DB_PASSWORD}
       ORCHESTRATOR_CONNECTOR_PASSWORD: ${ORCHESTRATOR_CONNECTOR_PASSWORD}
     command: ["sh", "/debezium/create-outbox.sh", "orchestrator"]
     volumes:
@@ -404,7 +404,7 @@ services:
     image: postgres:17
     environment:
       POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      POSTGRES_PASSWORD: ${SAGAPAY_DB_PASSWORD}
+      POSTGRES_PASSWORD: ${FRAUD_DB_PASSWORD}
       POSTGRES_DB: fraud_svc
     # Debezium reads the outbox from the log. A slot whose connector stays stopped is dropped beyond the limit, so
     # that it cannot fill the disk of the database: the events it had not read are then not published.
@@ -462,7 +462,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${FRAUD_APP_PASSWORD}
       SPRING_FLYWAY_URL: jdbc:postgresql://postgres-fraud:5432/fraud_svc
       SPRING_FLYWAY_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      SPRING_FLYWAY_PASSWORD: ${SAGAPAY_DB_PASSWORD}
+      SPRING_FLYWAY_PASSWORD: ${FRAUD_DB_PASSWORD}
       SPRING_FLYWAY_PLACEHOLDERS_FRAUDAPPUSERNAME: ${FRAUD_APP_USERNAME:-fraud_app}
       SPRING_FLYWAY_PLACEHOLDERS_FRAUDAPPPASSWORD: ${FRAUD_APP_PASSWORD}
       SPRING_DATA_REDIS_HOST: redis
@@ -608,14 +608,19 @@ services:
         condition: service_healthy
     environment:
       PGUSER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      PGPASSWORD: ${SAGAPAY_DB_PASSWORD}
-      DATABASE_MONITOR_PASSWORD: ${DATABASE_MONITOR_PASSWORD:-}
+      ORCHESTRATOR_DB_PASSWORD: ${ORCHESTRATOR_DB_PASSWORD}
+      FRAUD_DB_PASSWORD: ${FRAUD_DB_PASSWORD}
+      ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD: ${ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD:-}
+      FRAUD_OUTBOX_MONITOR_PASSWORD: ${FRAUD_OUTBOX_MONITOR_PASSWORD:-}
+    # $$ leaves the container's own variables to the container, not to Compose.
     command:
       - sh
       - -c
       - >-
-        PGHOST=postgres-orchestrator PGDATABASE=orchestrator_svc sh /monitoring/create-database-monitor.sh &&
-        PGHOST=postgres-fraud PGDATABASE=fraud_svc sh /monitoring/create-database-monitor.sh
+        PGHOST=postgres-orchestrator PGDATABASE=orchestrator_svc PGPASSWORD="$$ORCHESTRATOR_DB_PASSWORD"
+        sh /monitoring/create-outbox-monitor.sh orchestrator &&
+        PGHOST=postgres-fraud PGDATABASE=fraud_svc PGPASSWORD="$$FRAUD_DB_PASSWORD"
+        sh /monitoring/create-outbox-monitor.sh fraud
     volumes:
       - ./observability/postgres-exporter:/monitoring:ro
 

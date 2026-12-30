@@ -1,0 +1,14 @@
+{
+  "type": "record",
+  "name": "TransferFailed",
+  "namespace": "dev.treyer.sagapay.transfer.v1",
+  "doc": "The transfer is refused or abandoned.",
+  "fields": [
+    { "name": "transferId", "type": {"type": "string", "logicalType": "uuid"} },
+    { "name": "senderId", "type": {"type": "string", "logicalType": "uuid"} },
+    { "name": "recipientId", "type": {"type": "string", "logicalType": "uuid"} },
+    { "name": "amount", "type": "string", "doc": "Decimal string: digits, optionally followed by a point and digits." },
+    { "name": "currency", "type": "string", "doc": "ISO 4217 code." },
+    { "name": "reason", "type": ["null", {"type": "enum", "name": "FailureReason", "symbols": ["UNKNOWN", "INSUFFICIENT_FUNDS", "RESERVE_REJECTED", "POST_REJECTED", "SCREENING_TIMEOUT", "VERIFICATION_EXPIRED"], "default": "UNKNOWN", "doc": "Why the transfer failed. UNKNOWN is what a consumer reads for a reason added after its schema."}], "default": null }
+  ]
+}

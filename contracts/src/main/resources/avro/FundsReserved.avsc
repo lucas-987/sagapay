@@ -1,0 +1,13 @@
+{
+  "type": "record",
+  "name": "FundsReserved",
+  "namespace": "dev.treyer.sagapay.transfer.v1",
+  "doc": "The hold is placed on the ledger and the transfer enters screening.",
+  "fields": [
+    { "name": "transferId", "type": {"type": "string", "logicalType": "uuid"} },
+    { "name": "senderId", "type": {"type": "string", "logicalType": "uuid"} },
+    { "name": "recipientId", "type": {"type": "string", "logicalType": "uuid"} },
+    { "name": "amount", "type": "string", "doc": "Decimal string: digits, optionally followed by a point and digits." },
+    { "name": "currency", "type": "string", "doc": "ISO 4217 code." }
+  ]
+}

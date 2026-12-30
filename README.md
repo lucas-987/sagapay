@@ -50,8 +50,7 @@ interfaces from it, in `interfaceOnly` mode (no controller is generated):
 - `transfer-orchestrator/src/main/resources/openapi/activity-stream.openapi.yaml`, whose models
   alone are generated
 
-The `contracts` module also holds `events.asyncapi.yaml`, the AsyncAPI document of the Kafka
-events.
+The `contracts` module also holds `events.asyncapi.yaml`, the AsyncAPI document of the Kafka events, and their Avro schemas, one record per event, in `src/main/resources/avro/`. The build generates a class for each record. An application that decodes a record declares its class trusted to Avro (`ClassSecurityValidator`, or the `org.apache.avro.SERIALIZABLE_PACKAGES` system property), which builds no other.
 
 ### Formatting the contracts
 
@@ -88,9 +87,7 @@ of their own, in `spectral/`, run by `verify` before the contracts are linted. T
 ./mvnw -pl contracts,ledger-accounts-service,transfer-orchestrator generate-sources
 ```
 
-Generated sources are under each module's `target/generated-sources/` (not versioned,
-regenerated on every build): `protobuf/` in `contracts`, `openapi-ledger/` in
-`ledger-accounts-service`, `openapi-transfer/` in `transfer-orchestrator`.
+Generated sources are under each module's `target/generated-sources/` (not versioned, regenerated on every build): `protobuf/` and `avro/` in `contracts`, `openapi-ledger/` in `ledger-accounts-service`, `openapi-transfer/` in `transfer-orchestrator`.
 
 ## Running the stack locally
 

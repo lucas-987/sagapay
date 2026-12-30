@@ -1,0 +1,14 @@
+{
+  "type": "record",
+  "name": "TransferCleared",
+  "namespace": "dev.treyer.sagapay.fraud.v1",
+  "doc": "The screening cleared the transfer.",
+  "fields": [
+    { "name": "transferId", "type": {"type": "string", "logicalType": "uuid"} },
+    { "name": "senderId", "type": {"type": "string", "logicalType": "uuid"} },
+    { "name": "score", "type": "double", "doc": "From 0 to 1." },
+    { "name": "reasons", "type": {"type": "array", "items": {"type": "enum", "name": "ScreeningRule", "symbols": ["UNKNOWN", "VELOCITY", "NEW_RECIPIENT", "AMOUNT_ROUND"], "default": "UNKNOWN", "doc": "A rule of the screening. UNKNOWN is what a consumer reads for a rule added after its schema."}}, "doc": "The rules that fired." },
+    { "name": "modelVersion", "type": "string" },
+    { "name": "ts", "type": {"type": "long", "logicalType": "timestamp-micros"}, "doc": "When the decision was taken." }
+  ]
+}

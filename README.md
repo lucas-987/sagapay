@@ -176,6 +176,8 @@ The connector of the fraud service is `fraud-outbox`.
 
 Once the cause is repaired, restart it with `curl -X POST "http://localhost:8083/connectors/<connector>/restart?includeTasks=true&onlyFailed=true"` from the same container. The database keeps its log until the connector has read it, up to 1 GB (`max_slot_wal_keep_size`): beyond that the slot is lost, together with the events it had not read.
 
+Both services delete the rows of their outbox that are older than `OUTBOX_PURGE_RETENTION` (`3d` by default; a value written without a unit is in days), so that the tables stop growing. A deletion publishes nothing and loses no event, since the connector reads insertions from the database log; the recent rows are kept to investigate a problem, or to publish them again if a slot is lost. A run starts every `OUTBOX_PURGE_INTERVAL_MS` (5000 by default) and deletes at most `OUTBOX_PURGE_BATCH_SIZE` rows (5000 by default), oldest first: the two must together stay above the rate at which events are stored. A run that deletes rows logs their number.
+
 #### Replacing a relay in an existing environment
 
 An environment whose services still publish their outbox with a scheduled relay, as in v0.1, moves to the connectors with a short interruption. The order matters: a connector takes no snapshot, so a row that the relay has not published before it stops is never published, and nothing may be written before the slot exists.

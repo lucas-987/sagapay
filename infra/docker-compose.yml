@@ -167,11 +167,12 @@ services:
       timeout: 3s
       retries: 10
 
-  # The schema registry, reached through Confluent's API under /apis/ccompat/v7. Local only: it takes
-  # any call without a credential.
+  # The schema registry: the services read it through its own API under /apis/registry/v3, and the
+  # schemas are registered through Confluent's one under /apis/ccompat/v7. Local only: it takes any
+  # call without a credential.
   apicurio:
     logging: *container-logs
-    image: quay.io/apicurio/apicurio-registry:3.4.1
+    image: quay.io/apicurio/apicurio-registry:3.4.0
     depends_on:
       postgres-apicurio:
         condition: service_healthy

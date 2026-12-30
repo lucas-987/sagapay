@@ -104,7 +104,7 @@ class FraudPostgresAdaptersTest {
     private FraudResultPostgresAdapter resultAdapter(Tracer tracer, int maxPayloadBytes) {
         AvroEventEncoder encoder = mock(AvroEventEncoder.class);
         when(encoder.encode(any())).thenReturn(ENCODED.clone());
-        return new FraudResultPostgresAdapter(jdbc(), encoder, tracer, new OutboxProperties(500, 100, maxPayloadBytes));
+        return new FraudResultPostgresAdapter(jdbc(), encoder, tracer, new OutboxProperties(maxPayloadBytes));
     }
 
     private static TransferFlagged flaggedResult() {
@@ -118,11 +118,11 @@ class FraudPostgresAdaptersTest {
     }
 
     @Test
-    void aFraudResultIsStoredUnpublishedAsItsEncodedRecordUnderItsType() {
+    void aFraudResultIsStoredAsItsEncodedRecordUnderItsType() {
         resultAdapter(mock(Tracer.class), 65536).enqueue(flaggedResult());
 
         Map<String, Object> row = jdbcTemplate.queryForMap(
-                "select id, aggregate_type, aggregate_id, event_type, payload, traceparent, published_at from outbox");
+                "select id, aggregate_type, aggregate_id, event_type, payload, traceparent from outbox");
         // The id is drawn at random: only its presence is checked.
         assertThat(row.get("id")).isNotNull();
         assertThat(row.get("aggregate_type")).isEqualTo("Transfer");
@@ -130,7 +130,6 @@ class FraudPostgresAdaptersTest {
         assertThat(row.get("event_type")).isEqualTo("TransferFlagged.v1");
         assertThat((byte[]) row.get("payload")).isEqualTo(ENCODED);
         assertThat(row.get("traceparent")).isNull();
-        assertThat(row.get("published_at")).isNull();
     }
 
     @Test

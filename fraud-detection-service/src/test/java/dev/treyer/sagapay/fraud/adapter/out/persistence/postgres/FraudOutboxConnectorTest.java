@@ -339,7 +339,7 @@ class FraudOutboxConnectorTest {
     private static void store(String traceparent, OutgoingFraudResultEvent... results) {
         DriverManagerDataSource dataSource = dataSourceOf("fraud_app", "secret");
         FraudResultPostgresAdapter adapter = new FraudResultPostgresAdapter(
-                JdbcClient.create(dataSource), encoder, tracerIn(traceparent), new OutboxProperties(500, 100, 65536));
+                JdbcClient.create(dataSource), encoder, tracerIn(traceparent), new OutboxProperties(65536));
         TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         for (OutgoingFraudResultEvent result : results) {
             transaction.executeWithoutResult(status -> adapter.enqueue(result));
@@ -492,7 +492,7 @@ class FraudOutboxConnectorTest {
         UUID committed = UUID.randomUUID();
         DriverManagerDataSource dataSource = dataSourceOf("fraud_app", "secret");
         FraudResultPostgresAdapter adapter = new FraudResultPostgresAdapter(
-                JdbcClient.create(dataSource), encoder, tracerIn(null), new OutboxProperties(500, 100, 65536));
+                JdbcClient.create(dataSource), encoder, tracerIn(null), new OutboxProperties(65536));
 
         new TransactionTemplate(new DataSourceTransactionManager(dataSource)).executeWithoutResult(status -> {
             adapter.enqueue(cleared(rolledBack, UUID.randomUUID(), "rules-v1"));

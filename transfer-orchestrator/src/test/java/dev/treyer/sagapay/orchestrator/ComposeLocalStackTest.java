@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.orchestrator;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -133,6 +134,37 @@ class ComposeLocalStackTest {
                         "jdbc:postgresql://postgres-apicurio:5432/" + database.get("POSTGRES_DB"))
                 .containsEntry("APICURIO_DATASOURCE_USERNAME", database.get("POSTGRES_USER"))
                 .containsEntry("APICURIO_DATASOURCE_PASSWORD", database.get("POSTGRES_PASSWORD"));
+    }
+
+    @Test
+    void theConnectorOfTheFraudOutboxIsCreatedOnceItsTableExistsAndBeforeATransferIsAccepted() throws IOException {
+        Map<String, Map<String, Object>> services = servicesOf("docker-compose.yml");
+
+        assertThat(services.get("connect").get("depends_on"))
+                .isEqualTo(Map.of("kafka-init", Map.of("condition", "service_completed_successfully")));
+        assertThat(services.get("fraud-outbox-init").get("depends_on"))
+                .isEqualTo(Map.of("fraud-detection-service", Map.of("condition", "service_healthy")));
+        assertThat(services.get("connector-init").get("depends_on"))
+                .isEqualTo(Map.of(
+                        "connect", Map.of("condition", "service_healthy"),
+                        "fraud-outbox-init", Map.of("condition", "service_completed_successfully")));
+        assertThat(services.get("transfer-orchestrator").get("depends_on"))
+                .asInstanceOf(InstanceOfAssertFactories.MAP)
+                .containsEntry("connector-init", Map.of("condition", "service_completed_successfully"));
+    }
+
+    // The broker creates no topic on first use: a heartbeat without its topic stalls the connector.
+    @Test
+    void theHeartbeatTopicOfTheFraudConnectorIsCreatedWithTheOtherTopics() throws IOException {
+        assertThat(servicesOf("docker-compose.yml").get("kafka-init").get("command"))
+                .asString()
+                .contains("__debezium-heartbeat.fraud");
+    }
+
+    @Test
+    void theFraudDatabaseLogsForReplicationAndBoundsTheLogASlotRetains() throws IOException {
+        assertThat(servicesOf("docker-compose.yml").get("postgres-fraud").get("command"))
+                .isEqualTo(List.of("postgres", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=1GB"));
     }
 
     @Test

@@ -10,6 +10,9 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -27,9 +30,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 /**
  * The screening of a transfer event writes its result to the outbox in the trace it runs in, so the
@@ -55,16 +61,27 @@ class TransferEventTraceTest {
 
     private final UUID sender = UUID.randomUUID();
 
-    private UUID sendReserved(String traceparent) {
+    private static Consumer<ProducerRecord<String, byte[]>> traceparent(String value) {
+        return record ->
+                record.headers().add("traceparent", value == null ? null : value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static Stream<Arguments> transferEventsWithoutAUsableTraceparent() {
+        return Stream.of(
+                arguments("no traceparent header", (Consumer<ProducerRecord<String, byte[]>>) record -> {}),
+                arguments("a malformed traceparent header", traceparent("not-a-traceparent")),
+                // What the connector publishes for a row stored outside any trace.
+                arguments("a traceparent header that has no value", traceparent(null)));
+    }
+
+    private UUID sendReserved(Consumer<ProducerRecord<String, byte[]>> setTraceparent) {
         UUID transfer = UUID.randomUUID();
         ProducerRecord<String, byte[]> record = TransferEventTestPayloads.record(
                 sender.toString(),
                 UUID.randomUUID().toString(),
                 "FundsReserved.v1",
                 TransferEventTestPayloads.encode("FundsReserved", transfer, sender, UUID.randomUUID(), "20.00"));
-        if (traceparent != null) {
-            record.headers().add("traceparent", traceparent.getBytes(StandardCharsets.UTF_8));
-        }
+        setTraceparent.accept(record);
         DefaultKafkaProducerFactory<String, byte[]> producerFactory =
                 TransferEventTestPayloads.producerFactory(kafkaContainer);
         try {
@@ -118,24 +135,16 @@ class TransferEventTraceTest {
     @Test
     @DisplayName("A transfer event is screened in the trace of its traceparent header")
     void aTransferEventIsScreenedInTheTraceOfItsHeader() {
-        UUID transfer = sendReserved("00-" + TRACE_ID + "-00f067aa0ba902b7-01");
+        UUID transfer = sendReserved(traceparent("00-" + TRACE_ID + "-00f067aa0ba902b7-01"));
 
         assertThat(storedTraceparentOf(transfer)).startsWith("00-" + TRACE_ID + "-");
     }
 
-    @Test
-    @DisplayName("A transfer event without a traceparent header is screened once, in a new trace")
-    void aTransferEventWithoutAHeaderIsScreenedOnceInANewTrace() {
-        UUID transfer = sendReserved(null);
-
-        assertThat(storedTraceparentOf(transfer)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
-        assertScreenedOnceAndNotDeadLettered(transfer);
-    }
-
-    @Test
-    @DisplayName("A transfer event with a malformed traceparent header is screened once, in a new trace")
-    void aTransferEventWithAMalformedHeaderIsScreenedOnceInANewTrace() {
-        UUID transfer = sendReserved("not-a-traceparent");
+    @ParameterizedTest(name = "A transfer event with {0} is screened once, in a new trace")
+    @MethodSource("transferEventsWithoutAUsableTraceparent")
+    void aTransferEventWithoutAUsableTraceparentIsScreenedOnceInANewTrace(
+            String header, Consumer<ProducerRecord<String, byte[]>> setTraceparent) {
+        UUID transfer = sendReserved(setTraceparent);
 
         assertThat(storedTraceparentOf(transfer)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
         assertScreenedOnceAndNotDeadLettered(transfer);

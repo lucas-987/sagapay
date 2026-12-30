@@ -24,7 +24,7 @@ class SchemaRegistryPropertiesTest {
             assertThat(context.getBean(SchemaRegistryProperties.class))
                     .isEqualTo(
                             new SchemaRegistryProperties(URI.create("http://localhost:8084/apis/registry/v3"), 5000));
-            assertThat(context.getBean(OutboxProperties.class)).isEqualTo(new OutboxProperties(500, 100, 65536));
+            assertThat(context.getBean(OutboxProperties.class)).isEqualTo(new OutboxProperties(65536));
         });
     }
 

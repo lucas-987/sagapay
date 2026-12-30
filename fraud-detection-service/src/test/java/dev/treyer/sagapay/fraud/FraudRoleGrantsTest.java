@@ -6,8 +6,6 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -56,27 +54,6 @@ class FraudRoleGrantsTest {
         assertThatThrownBy(() -> jdbcTemplate.update("update processed_events set consumer = 'x'"))
                 .rootCause()
                 .hasMessageContaining("permission denied");
-    }
-
-    @Test
-    void runtimeRoleCannotReleaseAQuarantinedKey() {
-        actAsRuntimeRole();
-
-        assertThatThrownBy(() -> jdbcTemplate.update("delete from outbox_quarantine"))
-                .rootCause()
-                .hasMessageContaining("permission denied");
-    }
-
-    @Test
-    void runtimeRoleCanQuarantineAKey() {
-        UUID row = jdbcTemplate.queryForObject(INSERT_OUTBOX + " returning id", UUID.class);
-        actAsRuntimeRole();
-
-        int inserted = jdbcTemplate.update(
-                "insert into outbox_quarantine (aggregate_id, outbox_id, reason) values (gen_random_uuid(), ?, 'r')",
-                row);
-
-        assertThat(inserted).isEqualTo(1);
     }
 
     @Test

@@ -11,6 +11,9 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -31,9 +34,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 /**
  * Applying a screening result enqueues the posted transfer in the trace it runs in, so the trace
@@ -84,11 +90,22 @@ class FraudResultTraceTest {
         return id;
     }
 
-    private void sendCleared(UUID transferId, String traceparent) {
+    private static Consumer<ProducerRecord<String, byte[]>> traceparent(String value) {
+        return record ->
+                record.headers().add("traceparent", value == null ? null : value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static Stream<Arguments> resultsWithoutAUsableTraceparent() {
+        return Stream.of(
+                arguments("no traceparent header", (Consumer<ProducerRecord<String, byte[]>>) record -> {}),
+                arguments("a malformed traceparent header", traceparent("not-a-traceparent")),
+                // What the connector publishes for a row stored outside any trace.
+                arguments("a traceparent header that has no value", traceparent(null)));
+    }
+
+    private void sendCleared(UUID transferId, Consumer<ProducerRecord<String, byte[]>> setTraceparent) {
         ProducerRecord<String, byte[]> record = FraudResultTestPayloads.cleared(UUID.randomUUID(), transferId);
-        if (traceparent != null) {
-            record.headers().add("traceparent", traceparent.getBytes(StandardCharsets.UTF_8));
-        }
+        setTraceparent.accept(record);
         kafka.send(record).join();
     }
 
@@ -143,28 +160,18 @@ class FraudResultTraceTest {
     void aResultIsAppliedInTheTraceOfItsHeader() {
         UUID transferId = insertScreeningTransfer();
 
-        sendCleared(transferId, "00-" + TRACE_ID + "-00f067aa0ba902b7-01");
+        sendCleared(transferId, traceparent("00-" + TRACE_ID + "-00f067aa0ba902b7-01"));
 
         assertThat(storedTraceparentOfPosting(transferId)).startsWith("00-" + TRACE_ID + "-");
     }
 
-    @Test
-    @DisplayName("A screening result without a traceparent header is applied once, in a new trace")
-    void aResultWithoutAHeaderIsAppliedOnceInANewTrace() {
+    @ParameterizedTest(name = "A screening result with {0} is applied once, in a new trace")
+    @MethodSource("resultsWithoutAUsableTraceparent")
+    void aResultWithoutAUsableTraceparentIsAppliedOnceInANewTrace(
+            String header, Consumer<ProducerRecord<String, byte[]>> setTraceparent) {
         UUID transferId = insertScreeningTransfer();
 
-        sendCleared(transferId, null);
-
-        assertThat(storedTraceparentOfPosting(transferId)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
-        assertAppliedOnceAndNotDeadLettered(transferId);
-    }
-
-    @Test
-    @DisplayName("A screening result with a malformed traceparent header is applied once, in a new trace")
-    void aResultWithAMalformedHeaderIsAppliedOnceInANewTrace() {
-        UUID transferId = insertScreeningTransfer();
-
-        sendCleared(transferId, "not-a-traceparent");
+        sendCleared(transferId, setTraceparent);
 
         assertThat(storedTraceparentOfPosting(transferId)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
         assertAppliedOnceAndNotDeadLettered(transferId);

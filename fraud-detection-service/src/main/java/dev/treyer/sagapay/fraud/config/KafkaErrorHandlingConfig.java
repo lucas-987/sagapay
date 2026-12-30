@@ -30,9 +30,9 @@ class KafkaErrorHandlingConfig implements DisposableBean {
 
     /**
      * A record reaches the recoverer with the key as a string and the value as the bytes it was
-     * consumed with, which the dead-letter record repeats, headers included. The template is not a
-     * bean, so that Boot keeps building its own producer for the outbox; its settings come from that
-     * producer, which knows the broker address the application really connects to.
+     * consumed with, which the dead-letter record repeats, headers included. The settings of the
+     * dead-letter template come from Boot's producer factory, which knows the broker address the
+     * application really connects to.
      */
     @Bean
     DefaultErrorHandler transferEventsErrorHandler(ProducerFactory<?, ?> producerFactory) {

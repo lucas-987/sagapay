@@ -10,8 +10,9 @@ import java.util.UUID;
 
 /**
  * A row of {@code outbox}, built only from the event it records: the payload column holds the bytes
- * published to Kafka, and the type column the type published with them. The traceparent column holds the trace current when the
- * event was written, which the relay continues when it publishes, and is null when there was none.
+ * published to Kafka, and the type column the type published with them. The traceparent column
+ * holds the trace current when the event was written, published with it as it is, and is null when
+ * there was none.
  */
 final class FraudResultOutboxRow {
 
@@ -39,7 +40,7 @@ final class FraudResultOutboxRow {
         this.traceparent = traceparent;
     }
 
-    /** The id is the CloudEvent {@code id} of the publication, so a row republished after a crash keeps it. */
+    /** The id is the CloudEvent {@code id} of the publication, so a row published again keeps it. */
     static FraudResultOutboxRow fromOutgoingFraudResultEvent(
             OutgoingFraudResultEvent event, String eventType, byte[] payload, Optional<Traceparent> traceparent) {
         return new FraudResultOutboxRow(

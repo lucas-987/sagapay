@@ -70,6 +70,7 @@ class ObservabilityStackE2ETest {
                         Map.entry("LEDGER_APP_PASSWORD", "compose-ledger-password"),
                         Map.entry("ORCHESTRATOR_APP_PASSWORD", "compose-orchestrator-password"),
                         Map.entry("FRAUD_APP_PASSWORD", "compose-fraud-password"),
+                        Map.entry("FRAUD_CONNECTOR_PASSWORD", "compose-connector-password"),
                         Map.entry("KEYCLOAK_ADMIN_PASSWORD", "compose-keycloak-password"),
                         Map.entry("KEYCLOAK_ENV_FILE", sampleUserPasswords().toString()),
                         Map.entry("ORCHESTRATOR_CLIENT_ID", "transfer-orchestrator"),

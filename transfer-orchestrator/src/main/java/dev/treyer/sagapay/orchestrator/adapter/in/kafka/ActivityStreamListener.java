@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.kafka;
 
 import dev.treyer.sagapay.common.event.TransferEventType;
+import dev.treyer.sagapay.orchestrator.application.LogFields;
 import dev.treyer.sagapay.orchestrator.application.port.in.RelayTransferEventUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferEvent;
 import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
@@ -31,11 +32,6 @@ public class ActivityStreamListener {
             TransferEventType.TRANSFER_POSTED.cloudEventType(), TransferEvent.Outcome.POSTED,
             TransferEventType.TRANSFER_BLOCKED.cloudEventType(), TransferEvent.Outcome.BLOCKED,
             TransferEventType.TRANSFER_FAILED.cloudEventType(), TransferEvent.Outcome.FAILED);
-
-    private static final String KAFKA_TOPIC_LOG_FIELD = "messaging.destination.name";
-    private static final String KAFKA_PARTITION_LOG_FIELD = "messaging.destination.partition.id";
-    private static final String KAFKA_OFFSET_LOG_FIELD = "messaging.kafka.offset";
-    private static final String SKIPPED_RECORD_REASON_LOG_FIELD = "reason";
 
     private final RelayTransferEventUseCase relayTransferEvent;
     private final JsonMapper jsonMapper;
@@ -117,10 +113,10 @@ public class ActivityStreamListener {
     private static void skip(ConsumerRecord<String, String> record, String reason, Exception cause) {
         log.warn(
                 "activity stream skipped a record",
-                kv(KAFKA_TOPIC_LOG_FIELD, record.topic()),
-                kv(KAFKA_PARTITION_LOG_FIELD, record.partition()),
-                kv(KAFKA_OFFSET_LOG_FIELD, record.offset()),
-                kv(SKIPPED_RECORD_REASON_LOG_FIELD, reason),
+                kv(LogFields.KAFKA_TOPIC, record.topic()),
+                kv(LogFields.KAFKA_PARTITION, record.partition()),
+                kv(LogFields.KAFKA_OFFSET, record.offset()),
+                kv(LogFields.REASON, reason),
                 cause);
     }
 }

@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
+import dev.treyer.sagapay.orchestrator.application.LogFields;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferPageSizeOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
@@ -34,12 +35,11 @@ public class TransferRestExceptionHandler extends ResponseEntityExceptionHandler
     private static final Logger log = LoggerFactory.getLogger(TransferRestExceptionHandler.class);
 
     private static final String UNEXPECTED_ERROR_DETAIL = "unexpected error";
-    private static final String UNIDENTIFIED_CALLER_REASON_LOG_FIELD = "reason";
 
     /** The same answer as the security chain gives a call without a valid token: no body. */
     @ExceptionHandler(UnidentifiedCallerException.class)
     public ResponseEntity<Void> problemFromUnidentifiedCallerException(UnidentifiedCallerException e) {
-        log.warn("request refused, caller not identified", kv(UNIDENTIFIED_CALLER_REASON_LOG_FIELD, e.getMessage()));
+        log.warn("request refused, caller not identified", kv(LogFields.REASON, e.getMessage()));
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
                 .build();

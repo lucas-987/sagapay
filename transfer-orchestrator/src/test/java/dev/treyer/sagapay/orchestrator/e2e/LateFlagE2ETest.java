@@ -70,7 +70,7 @@ class LateFlagE2ETest {
     private int orchestratorPort;
 
     @Autowired
-    private KafkaTemplate<String, String> kafka;
+    private KafkaTemplate<String, byte[]> kafka;
 
     @Autowired
     private KafkaListenerEndpointRegistry registry;
@@ -128,7 +128,7 @@ class LateFlagE2ETest {
 
     private int blockedOutboxRows(UUID transferId) {
         return orchestratorDb.queryForObject(
-                "select count(*) from outbox where aggregate_id = ? and event_type = 'TransferBlocked'",
+                "select count(*) from outbox where aggregate_id = ? and event_type = 'TransferBlocked.v1'",
                 Integer.class,
                 transferId);
     }

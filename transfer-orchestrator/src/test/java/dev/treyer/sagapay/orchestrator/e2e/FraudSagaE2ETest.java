@@ -76,7 +76,7 @@ class FraudSagaE2ETest {
     private int orchestratorPort;
 
     @Autowired
-    private KafkaTemplate<String, String> kafka;
+    private KafkaTemplate<String, byte[]> kafka;
 
     @Autowired
     private JdbcTemplate orchestratorDb;

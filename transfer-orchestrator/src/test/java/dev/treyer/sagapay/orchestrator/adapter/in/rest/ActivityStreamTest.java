@@ -1,10 +1,12 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
+import dev.treyer.sagapay.orchestrator.EventPayloads;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.in.rest.ActivityStreamSupport.Event;
 import dev.treyer.sagapay.orchestrator.config.ActivityStreamProperties;
 import dev.treyer.sagapay.orchestrator.security.TestJwtConfiguration;
 import dev.treyer.sagapay.orchestrator.security.TestTokens;
+import dev.treyer.sagapay.transfer.v1.TransferPosted;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -34,6 +36,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -63,7 +66,7 @@ class ActivityStreamTest {
     private int port;
 
     @Autowired
-    private KafkaTemplate<String, String> kafka;
+    private KafkaTemplate<String, byte[]> kafka;
 
     @Autowired
     private KafkaListenerEndpointRegistry registry;
@@ -352,6 +355,16 @@ class ActivityStreamTest {
         }
     }
 
+    /** A record put on the topic with an event id and the given type, none when it is null. */
+    private void send(UUID sender, String type, byte[] value) {
+        ProducerRecord<String, byte[]> record = new ProducerRecord<>("payments.transfers", sender.toString(), value);
+        record.headers().add("ce_id", UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
+        if (type != null) {
+            record.headers().add("ce_type", type.getBytes(StandardCharsets.UTF_8));
+        }
+        kafka.send(record).join();
+    }
+
     @Test
     @DisplayName("A record that is unreadable or has no value is skipped with a warning, and the next one is delivered")
     void anUnusableRecordIsSkippedAndTheNextIsDelivered(CapturedOutput output) throws Exception {
@@ -360,10 +373,15 @@ class ActivityStreamTest {
         UUID transfer = UUID.randomUUID();
         UUID eventId = UUID.randomUUID();
         try (ActivityStreamSupport.Stream stream = open(sender)) {
-            kafka.send(new ProducerRecord<>("payments.transfers", sender.toString(), "not json {"))
-                    .join();
-            kafka.send(new ProducerRecord<String, String>("payments.transfers", sender.toString(), null))
-                    .join();
+            byte[] posted =
+                    EventPayloads.encode(new TransferPosted(UUID.randomUUID(), sender, recipient, "80.0000", "EUR"));
+            byte[] unknownSchema = posted.clone();
+            unknownSchema[1] = 0x7f;
+            send(sender, "TransferPosted.v1", "not avro {".getBytes(StandardCharsets.UTF_8));
+            send(sender, "TransferPosted.v1", unknownSchema);
+            send(sender, null, posted);
+            send(sender, "TransferTeleported.v1", posted);
+            send(sender, "TransferPosted.v1", null);
             publish(kafka, eventId, "TransferPosted.v1", transfer, sender, recipient, null);
 
             assertThat(stream.take(1))
@@ -375,7 +393,11 @@ class ActivityStreamTest {
                 .map(line -> List.of((String) line.get("level"), (String) line.get("reason")))
                 .toList();
         assertThat(warnings)
-                .containsExactly(List.of("WARN", "record is not readable"), List.of("WARN", "record has no value"));
+                .containsExactly(
+                        List.of("WARN", "record is not readable"),
+                        List.of("WARN", "record is not readable"),
+                        List.of("WARN", "record lacks a field the stream needs"),
+                        List.of("WARN", "record has no value"));
         try (AdminClient admin = AdminClient.create(Map.<String, Object>of(
                 AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafkaContainer.getBootstrapServers()))) {
             Set<String> topics = admin.listTopics().names().get();

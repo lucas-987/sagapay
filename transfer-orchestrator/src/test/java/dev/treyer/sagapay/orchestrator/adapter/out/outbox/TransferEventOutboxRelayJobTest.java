@@ -7,6 +7,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.header.Header;
+import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -20,8 +21,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.kafka.KafkaContainer;
-import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -45,14 +44,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest(properties = "outbox.poll-interval-ms=3600000")
 class TransferEventOutboxRelayJobTest {
 
+    private static final byte[] PAYLOAD = {0, 0, 0, 0, 1, 42};
+
     @Autowired
     private TransferEventOutboxRelayJob relayJob;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
-
-    @Autowired
-    private JsonMapper jsonMapper;
 
     @Autowired
     private DataSource dataSource;
@@ -65,7 +63,7 @@ class TransferEventOutboxRelayJobTest {
     @Autowired
     private KafkaContainer kafkaContainer;
 
-    private KafkaConsumer<String, String> consumer;
+    private KafkaConsumer<String, byte[]> consumer;
 
     @BeforeEach
     void setUp() {
@@ -74,7 +72,7 @@ class TransferEventOutboxRelayJobTest {
         props.put(ConsumerConfig.GROUP_ID_CONFIG, "outbox-relay-job-test-" + UUID.randomUUID());
         props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
-        props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+        props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class);
         consumer = new KafkaConsumer<>(props);
         consumer.subscribe(List.of("payments.transfers"));
         awaitAssignment();
@@ -99,11 +97,11 @@ class TransferEventOutboxRelayJobTest {
         UUID id = UUID.randomUUID();
         jdbcTemplate.update(
                 "insert into outbox (id, aggregate_type, aggregate_id, partition_key, event_type, payload)"
-                        + " values (?, 'Transfer', ?, ?, 'TransferInitiated', cast(? as jsonb))",
+                        + " values (?, 'Transfer', ?, ?, 'TransferInitiated.v1', ?)",
                 id,
                 UUID.randomUUID(),
                 senderId.toString(),
-                "{\"senderId\":\"" + senderId + "\"}");
+                PAYLOAD);
         return id;
     }
 
@@ -111,18 +109,18 @@ class TransferEventOutboxRelayJobTest {
         UUID id = UUID.randomUUID();
         jdbcTemplate.update(
                 "insert into outbox (id, aggregate_type, aggregate_id, partition_key, event_type, payload, traceparent)"
-                        + " values (?, 'Transfer', ?, ?, 'TransferInitiated', cast(? as jsonb), ?)",
+                        + " values (?, 'Transfer', ?, ?, 'TransferInitiated.v1', ?, ?)",
                 id,
                 UUID.randomUUID(),
                 senderId.toString(),
-                "{\"senderId\":\"" + senderId + "\"}",
+                PAYLOAD,
                 traceparent);
         return id;
     }
 
     private String publishedTraceparentOf(UUID senderId) {
         relayJob.drain();
-        List<ConsumerRecord<String, String>> found = pollFor(Set.of(senderId.toString()), Duration.ofSeconds(15));
+        List<ConsumerRecord<String, byte[]>> found = pollFor(Set.of(senderId.toString()), Duration.ofSeconds(15));
         assertThat(found).hasSize(1);
         return new String(found.get(0).headers().lastHeader("traceparent").value(), StandardCharsets.UTF_8);
     }
@@ -134,12 +132,12 @@ class TransferEventOutboxRelayJobTest {
 
     /** Polls for the whole timeout: stopping at the expected count would hide a
      * late duplicate. Other tests' messages are filtered out by key. */
-    private List<ConsumerRecord<String, String>> pollFor(Set<String> expectedKeys, Duration timeout) {
-        List<ConsumerRecord<String, String>> found = new ArrayList<>();
+    private List<ConsumerRecord<String, byte[]>> pollFor(Set<String> expectedKeys, Duration timeout) {
+        List<ConsumerRecord<String, byte[]>> found = new ArrayList<>();
         long deadline = System.nanoTime() + timeout.toNanos();
         while (System.nanoTime() < deadline) {
-            ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(500));
-            for (ConsumerRecord<String, String> record : records) {
+            ConsumerRecords<String, byte[]> records = consumer.poll(Duration.ofMillis(500));
+            for (ConsumerRecord<String, byte[]> record : records) {
                 if (expectedKeys.contains(record.key())) {
                     found.add(record);
                 }
@@ -155,35 +153,9 @@ class TransferEventOutboxRelayJobTest {
 
         relayJob.drain();
 
-        List<ConsumerRecord<String, String>> found = pollFor(Set.of(senderId.toString()), Duration.ofSeconds(15));
+        List<ConsumerRecord<String, byte[]>> found = pollFor(Set.of(senderId.toString()), Duration.ofSeconds(15));
         assertThat(found).hasSize(1);
         assertThat(isPublished(rowId)).isTrue();
-    }
-
-    @Test
-    void aRowIsPublishedAsACloudEventKeyedBySenderAboutItsTransfer() {
-        UUID senderId = UUID.randomUUID();
-        UUID transferId = UUID.randomUUID();
-        UUID rowId = UUID.randomUUID();
-        jdbcTemplate.update(
-                "insert into outbox (id, aggregate_type, aggregate_id, partition_key, event_type, payload)"
-                        + " values (?, 'Transfer', ?, ?, 'FundsReserved', cast(? as jsonb))",
-                rowId,
-                transferId,
-                senderId.toString(),
-                "{\"senderId\":\"" + senderId + "\"}");
-
-        relayJob.drain();
-
-        ConsumerRecord<String, String> record =
-                pollFor(Set.of(senderId.toString()), Duration.ofSeconds(15)).getFirst();
-        ObjectNode event = (ObjectNode) jsonMapper.readTree(record.value());
-        // The envelope time is drawn at each publish: it is the only field left out of the comparison.
-        assertThat(event.remove("time")).isNotNull();
-        assertThat(event)
-                .isEqualTo(jsonMapper.readTree(
-                        "{\"id\":\"%s\",\"source\":\"transfer-orchestrator\",\"type\":\"FundsReserved.v1\",\"subject\":\"%s\",\"traceparent\":null,\"data\":{\"senderId\":\"%s\"}}"
-                                .formatted(rowId, transferId, senderId)));
     }
 
     @Test
@@ -193,14 +165,13 @@ class TransferEventOutboxRelayJobTest {
 
         relayJob.drain();
 
-        List<ConsumerRecord<String, String>> found = pollFor(Set.of(senderId.toString()), Duration.ofSeconds(15));
-        ConsumerRecord<String, String> record = found.get(0);
+        List<ConsumerRecord<String, byte[]>> found = pollFor(Set.of(senderId.toString()), Duration.ofSeconds(15));
+        ConsumerRecord<String, byte[]> record = found.get(0);
         Header traceparent = record.headers().lastHeader("traceparent");
 
         assertThat(traceparent).isNotNull();
         assertThat(new String(traceparent.value(), StandardCharsets.UTF_8)).isNotBlank();
-        // A transport header, not a payload field.
-        assertThat(record.value()).doesNotContain("\"data\":{\"traceparent\"");
+        assertThat(record.value()).isEqualTo(PAYLOAD);
     }
 
     @Tag("M3-S20")
@@ -214,11 +185,11 @@ class TransferEventOutboxRelayJobTest {
         jdbcTemplate.update("update outbox set published_at = null where id = ?", rowId);
         relayJob.drain();
 
-        List<ConsumerRecord<String, String>> found = pollFor(Set.of(senderId.toString()), Duration.ofSeconds(15));
+        List<ConsumerRecord<String, byte[]>> found = pollFor(Set.of(senderId.toString()), Duration.ofSeconds(15));
         assertThat(found).hasSize(2);
         assertThat(found)
                 .allSatisfy(record -> assertThat(
-                                jsonMapper.readTree(record.value()).get("id").asString())
+                                new String(record.headers().lastHeader("ce_id").value(), StandardCharsets.UTF_8))
                         .isEqualTo(rowId.toString()));
     }
 
@@ -243,7 +214,7 @@ class TransferEventOutboxRelayJobTest {
             pool.shutdown();
         }
 
-        List<ConsumerRecord<String, String>> found = pollFor(senderIds, Duration.ofSeconds(20));
+        List<ConsumerRecord<String, byte[]>> found = pollFor(senderIds, Duration.ofSeconds(20));
         // Records, not distinct keys, so a duplicate publish is caught.
         assertThat(found).hasSize(senderIds.size());
     }

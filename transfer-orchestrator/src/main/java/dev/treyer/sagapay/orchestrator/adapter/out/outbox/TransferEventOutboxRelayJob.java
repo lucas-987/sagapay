@@ -1,6 +1,5 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.outbox;
 
-import dev.treyer.sagapay.common.event.CloudEvent;
 import dev.treyer.sagapay.common.trace.Traceparent;
 import dev.treyer.sagapay.orchestrator.config.OutboxProperties;
 import io.micrometer.tracing.Span;
@@ -14,8 +13,6 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
@@ -39,22 +36,19 @@ class TransferEventOutboxRelayJob {
     private static final String EVENT_TYPE_LOG_FIELD = "event.type";
 
     private final TransferEventOutboxTable outbox;
-    private final KafkaTemplate<String, String> kafkaTemplate;
-    private final JsonMapper jsonMapper;
+    private final KafkaTemplate<String, byte[]> kafkaTemplate;
     private final Tracer tracer;
     private final int batchSize;
     private final String topic;
 
     TransferEventOutboxRelayJob(
             TransferEventOutboxTable outbox,
-            KafkaTemplate<String, String> kafkaTemplate,
-            JsonMapper jsonMapper,
+            KafkaTemplate<String, byte[]> kafkaTemplate,
             Tracer tracer,
             OutboxProperties properties,
             @Value("${kafka.topics.transfers}") String topic) {
         this.outbox = outbox;
         this.kafkaTemplate = kafkaTemplate;
-        this.jsonMapper = jsonMapper;
         this.tracer = tracer;
         this.batchSize = properties.batchSize();
         this.topic = topic;
@@ -98,8 +92,6 @@ class TransferEventOutboxRelayJob {
     }
 
     private void publish(PublishableEvent row) {
-        CloudEvent<JsonNode> event = TransferEvents.cloudEventFromPublishableEvent(row, jsonMapper);
-
         // The header is built by hand from the span: it continues the trace stored with the row, which
         // is not the current one on this scheduler thread.
         Span span = startPublishSpan(row);
@@ -108,8 +100,7 @@ class TransferEventOutboxRelayJob {
             Traceparent traceparent = Traceparent.newInstance(
                     context.traceId(), context.spanId(), Boolean.TRUE.equals(context.sampled()));
 
-            ProducerRecord<String, String> record =
-                    new ProducerRecord<>(topic, row.partitionKey(), jsonMapper.writeValueAsString(event));
+            ProducerRecord<String, byte[]> record = TransferEvents.producerRecordFromPublishableEvent(row, topic);
             record.headers().add(Traceparent.HEADER_NAME, traceparent.header().getBytes(StandardCharsets.UTF_8));
             kafkaTemplate.send(record).join();
         } catch (RuntimeException e) {

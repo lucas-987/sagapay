@@ -18,7 +18,7 @@ class OutboxQuarantineGrantsTest {
 
     private static final String INSERT_OUTBOX =
             "insert into outbox (aggregate_type, aggregate_id, partition_key, event_type, payload)"
-                    + " values ('Transfer', gen_random_uuid(), 'sender', 'TransferInitiated', '{}'::jsonb)"
+                    + " values ('Transfer', gen_random_uuid(), 'sender', 'TransferInitiated', ''::bytea)"
                     + " returning id";
 
     @Autowired

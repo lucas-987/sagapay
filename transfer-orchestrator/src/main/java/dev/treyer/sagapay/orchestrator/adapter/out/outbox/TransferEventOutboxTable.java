@@ -3,6 +3,7 @@ package dev.treyer.sagapay.orchestrator.adapter.out.outbox;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,8 +35,7 @@ class TransferEventOutboxTable {
     /** Oldest first, without the rows of a quarantined key. */
     List<PublishableEvent> listPublishable(int limit) {
         return jdbc.sql("""
-                        select o.id, o.aggregate_id, o.partition_key, o.event_type, o.payload::text as payload,
-                               o.traceparent
+                        select o.id, o.aggregate_id, o.partition_key, o.event_type, o.payload, o.traceparent, o.created_at
                         from outbox o
                         where o.published_at is null
                           and not exists (select 1 from outbox_quarantine q where q.partition_key = o.partition_key)
@@ -48,8 +48,9 @@ class TransferEventOutboxTable {
                         rs.getObject("aggregate_id", UUID.class),
                         rs.getString("partition_key"),
                         rs.getString("event_type"),
-                        rs.getString("payload"),
-                        rs.getString("traceparent")))
+                        rs.getBytes("payload"),
+                        rs.getString("traceparent"),
+                        rs.getObject("created_at", OffsetDateTime.class).toInstant()))
                 .list();
     }
 

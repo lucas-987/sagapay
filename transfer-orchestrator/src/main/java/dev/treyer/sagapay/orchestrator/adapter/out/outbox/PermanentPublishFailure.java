@@ -1,7 +1,6 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.outbox;
 
 import org.apache.kafka.common.errors.RecordTooLargeException;
-import tools.jackson.core.JacksonException;
 
 import java.util.Optional;
 
@@ -13,7 +12,7 @@ final class PermanentPublishFailure {
 
     static Optional<Throwable> causeOf(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof JacksonException || cause instanceof RecordTooLargeException) {
+            if (cause instanceof RecordTooLargeException) {
                 return Optional.of(cause);
             }
         }

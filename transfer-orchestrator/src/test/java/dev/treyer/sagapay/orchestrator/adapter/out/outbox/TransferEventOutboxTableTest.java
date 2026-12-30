@@ -8,7 +8,6 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
 import java.util.List;
@@ -20,8 +19,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
 class TransferEventOutboxTableTest {
-
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -37,12 +34,12 @@ class TransferEventOutboxTableTest {
         UUID id = UUID.randomUUID();
         jdbc.update(
                 "insert into outbox (id, aggregate_type, aggregate_id, partition_key, event_type, payload, created_at)"
-                        + " values (?, 'Transfer', ?, ?, ?, cast(? as jsonb), ?)",
+                        + " values (?, 'Transfer', ?, ?, ?, ?, ?)",
                 id,
                 aggregateId,
                 key,
                 eventType,
-                "{\"transferId\":\"" + aggregateId + "\"}",
+                new byte[] {0, 1, 2},
                 java.sql.Timestamp.from(createdAt));
         return id;
     }
@@ -54,7 +51,8 @@ class TransferEventOutboxTableTest {
     @Test
     void aPublishableRowIsReadWithItsStoredFields() {
         UUID aggregateId = UUID.randomUUID();
-        UUID id = insert(aggregateId, "sender-1", "TransferInitiated", Instant.now());
+        Instant createdAt = Instant.parse("2026-12-01T10:00:00.123456Z");
+        UUID id = insert(aggregateId, "sender-1", "TransferInitiated.v1", createdAt);
 
         List<PublishableEvent> found = outbox.listPublishable(10);
 
@@ -63,9 +61,9 @@ class TransferEventOutboxTableTest {
         assertThat(event.id()).isEqualTo(id);
         assertThat(event.aggregateId()).isEqualTo(aggregateId);
         assertThat(event.partitionKey()).isEqualTo("sender-1");
-        assertThat(event.eventType()).isEqualTo("TransferInitiated");
-        // Parsed: PostgreSQL writes jsonb in its own spacing.
-        assertThat(JSON.readTree(event.payload())).isEqualTo(JSON.readTree("{\"transferId\":\"" + aggregateId + "\"}"));
+        assertThat(event.eventType()).isEqualTo("TransferInitiated.v1");
+        assertThat(event.payload()).containsExactly(0, 1, 2);
+        assertThat(event.createdAt()).isEqualTo(createdAt);
     }
 
     @Test

@@ -51,7 +51,7 @@ class FraudResultTraceTest {
     private static final String TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 
     @Autowired
-    private KafkaTemplate<String, String> kafka;
+    private KafkaTemplate<String, byte[]> kafka;
 
     @Autowired
     private KafkaContainer kafkaContainer;
@@ -89,7 +89,8 @@ class FraudResultTraceTest {
                 "time":"2026-11-01T10:00:00Z","subject":"%s","traceparent":null,\
                 "data":{"transferId":"%s","senderId":"%s","decision":"CLEARED","score":0.1500,\
                 "reasons":["AMOUNT_ROUND"],"modelVersion":"v1","ts":"2026-11-01T10:00:00Z"}}""".formatted(UUID.randomUUID(), transferId, transferId, UUID.randomUUID());
-        ProducerRecord<String, String> record = new ProducerRecord<>(RESULTS_TOPIC, transferId.toString(), event);
+        ProducerRecord<String, byte[]> record =
+                new ProducerRecord<>(RESULTS_TOPIC, transferId.toString(), event.getBytes(StandardCharsets.UTF_8));
         if (traceparent != null) {
             record.headers().add("traceparent", traceparent.getBytes(StandardCharsets.UTF_8));
         }
@@ -103,7 +104,7 @@ class FraudResultTraceTest {
                                 "select status::text from transfers where id = ?", String.class, transferId))
                         .isEqualTo("POSTED"));
         return jdbcTemplate.queryForObject(
-                "select traceparent from outbox where aggregate_id = ? and event_type = 'TransferPosted'",
+                "select traceparent from outbox where aggregate_id = ? and event_type = 'TransferPosted.v1'",
                 String.class,
                 transferId);
     }
@@ -112,7 +113,7 @@ class FraudResultTraceTest {
     private void assertAppliedOnceAndNotDeadLettered(UUID transferId) {
         await().during(Duration.ofSeconds(3)).atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
             assertThat(jdbcTemplate.queryForObject(
-                            "select count(*) from outbox where aggregate_id = ? and event_type = 'TransferPosted'",
+                            "select count(*) from outbox where aggregate_id = ? and event_type = 'TransferPosted.v1'",
                             Integer.class,
                             transferId))
                     .isEqualTo(1);

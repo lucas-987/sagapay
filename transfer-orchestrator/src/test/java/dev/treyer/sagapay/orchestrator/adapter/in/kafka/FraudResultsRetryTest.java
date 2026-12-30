@@ -28,6 +28,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.kafka.KafkaContainer;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -55,7 +56,7 @@ class FraudResultsRetryTest {
     private static final Duration PATIENCE = Duration.ofSeconds(60);
 
     @Autowired
-    private KafkaTemplate<String, String> kafka;
+    private KafkaTemplate<String, byte[]> kafka;
 
     @Autowired
     private KafkaContainer kafkaContainer;
@@ -104,7 +105,8 @@ class FraudResultsRetryTest {
     }
 
     private void send(UUID transferId, String value) {
-        kafka.send(RESULTS_TOPIC, transferId.toString(), value).join();
+        kafka.send(RESULTS_TOPIC, transferId.toString(), value.getBytes(StandardCharsets.UTF_8))
+                .join();
     }
 
     private void awaitStatus(UUID transferId, String status) {

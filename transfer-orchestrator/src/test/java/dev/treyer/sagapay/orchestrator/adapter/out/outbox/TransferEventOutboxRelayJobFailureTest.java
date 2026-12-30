@@ -12,8 +12,8 @@ import org.mockito.ArgumentMatcher;
 import org.springframework.kafka.core.KafkaProducerException;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
-import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -36,36 +36,28 @@ class TransferEventOutboxRelayJobFailureTest {
     private final TransferEventOutboxTable outbox = mock(TransferEventOutboxTable.class);
 
     @SuppressWarnings("unchecked")
-    private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+    private final KafkaTemplate<String, byte[]> kafka = mock(KafkaTemplate.class);
 
     private final TransferEventOutboxRelayJob relayJob = new TransferEventOutboxRelayJob(
-            outbox,
-            kafka,
-            JsonMapper.builder().build(),
-            Tracer.NOOP,
-            new OutboxProperties(500, 100),
-            "payments.transfers");
+            outbox, kafka, Tracer.NOOP, new OutboxProperties(500, 100, 1), "payments.transfers");
 
     private static final String KEY_1 = "key-1";
     private static final String KEY_2 = "key-2";
     private static final String KEY_3 = "key-3";
 
     private static PublishableEvent row(String key) {
-        return row(key, "{}");
+        return new PublishableEvent(
+                UUID.randomUUID(), UUID.randomUUID(), key, "TransferInitiated.v1", new byte[0], null, Instant.EPOCH);
     }
 
-    private static PublishableEvent row(String key, String payload) {
-        return new PublishableEvent(UUID.randomUUID(), UUID.randomUUID(), key, "TransferInitiated", payload, null);
-    }
-
-    private static ArgumentMatcher<ProducerRecord<String, String>> keyedBy(String key) {
+    private static ArgumentMatcher<ProducerRecord<String, byte[]>> keyedBy(String key) {
         return sent -> sent != null && key.equals(sent.key());
     }
 
     @SuppressWarnings("unchecked")
     private void sendsSucceed() {
         when(kafka.send(any(ProducerRecord.class)))
-                .thenReturn(CompletableFuture.<SendResult<String, String>>completedFuture(null));
+                .thenReturn(CompletableFuture.<SendResult<String, byte[]>>completedFuture(null));
     }
 
     private void sendFailsFor(String key, Exception failure) {
@@ -139,20 +131,6 @@ class TransferEventOutboxRelayJobFailureTest {
         verify(kafka, times(1)).send(argThat(keyedBy(KEY_1)));
         verify(outbox, never()).markPublished(idOf(tooLarge));
         verify(outbox, never()).markPublished(idOf(sameKey));
-        verify(outbox).markPublished(idOf(otherKey));
-    }
-
-    @Test
-    @SuppressWarnings("unchecked")
-    void aPayloadThatIsNotJsonQuarantinesItsKeyWithoutSendingIt() {
-        PublishableEvent malformed = row(KEY_1, "not json");
-        PublishableEvent otherKey = row(KEY_2);
-        rows(malformed, otherKey);
-
-        assertThatCode(relayJob::drain).doesNotThrowAnyException();
-
-        verify(outbox).quarantine(eq(KEY_1), eq(idOf(malformed)), any());
-        verify(kafka, times(1)).send(any(ProducerRecord.class));
         verify(outbox).markPublished(idOf(otherKey));
     }
 

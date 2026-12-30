@@ -56,7 +56,7 @@ class TransferSagaIntegrityConstraintsTest {
     void anOutboxRowWithoutAPartitionKeyIsRefused() {
         assertThatThrownBy(() -> jdbc.update(
                         "insert into outbox (id, aggregate_type, aggregate_id, partition_key, event_type, payload)"
-                                + " values (?, 'Transfer', ?, '', 'TransferInitiated', '{}'::jsonb)",
+                                + " values (?, 'Transfer', ?, '', 'TransferInitiated', ''::bytea)",
                         UUID.randomUUID(),
                         UUID.randomUUID()))
                 .isInstanceOf(DataIntegrityViolationException.class)

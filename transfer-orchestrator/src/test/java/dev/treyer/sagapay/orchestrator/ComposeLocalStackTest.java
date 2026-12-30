@@ -137,6 +137,17 @@ class ComposeLocalStackTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void theServicesThatEncodeOrDecodeEventsReadTheRegistryOfTheStack() throws IOException {
+        Map<String, Map<String, Object>> services = servicesOf("docker-compose.yml");
+
+        assertThat(List.of("transfer-orchestrator", "fraud-detection-service"))
+                .allSatisfy(service -> assertThat(
+                                (Map<String, Object>) services.get(service).get("environment"))
+                        .containsEntry("SCHEMA_REGISTRY_URL", "http://apicurio:8080/apis/registry/v3"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void everyServiceBuiltHereIsHealthyOnceItsHealthEndpointAnswersOnItsManagementPort() throws IOException {
         Map<String, Map<String, Object>> built = builtServices();
 

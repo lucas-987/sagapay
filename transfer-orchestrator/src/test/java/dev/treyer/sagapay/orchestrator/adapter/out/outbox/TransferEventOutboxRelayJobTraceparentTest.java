@@ -9,9 +9,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.kafka.core.KafkaTemplate;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -35,14 +35,14 @@ class TransferEventOutboxRelayJobTraceparentTest {
     private final TransferEventOutboxTable outbox = mock(TransferEventOutboxTable.class);
 
     @SuppressWarnings("unchecked")
-    private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+    private final KafkaTemplate<String, byte[]> kafka = mock(KafkaTemplate.class);
 
     private final Tracer tracer = mock(Tracer.class);
     private final Span span = mock(Span.class);
     private final TraceContext context = mock(TraceContext.class);
 
     private final TransferEventOutboxRelayJob relay = new TransferEventOutboxRelayJob(
-            outbox, kafka, JsonMapper.builder().build(), tracer, new OutboxProperties(500, 100), "payments.transfers");
+            outbox, kafka, tracer, new OutboxProperties(500, 100, 1), "payments.transfers");
 
     @ParameterizedTest(name = "stored flags {0}, child span sampled={1}")
     @CsvSource({"01,true,01", "00,false,00", "00,true,01", "01,false,00"})
@@ -70,15 +70,16 @@ class TransferEventOutboxRelayJobTraceparentTest {
                         UUID.randomUUID(),
                         UUID.randomUUID(),
                         "key-1",
-                        "TransferInitiated",
-                        "{}",
-                        "00-" + TRACE_ID + "-" + SPAN_ID + "-" + storedFlags)));
+                        "TransferInitiated.v1",
+                        new byte[0],
+                        "00-" + TRACE_ID + "-" + SPAN_ID + "-" + storedFlags,
+                        Instant.EPOCH)));
         when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null));
 
         relay.drain();
 
         @SuppressWarnings("unchecked")
-        ArgumentCaptor<ProducerRecord<String, String>> sent = ArgumentCaptor.forClass(ProducerRecord.class);
+        ArgumentCaptor<ProducerRecord<String, byte[]>> sent = ArgumentCaptor.forClass(ProducerRecord.class);
         verify(kafka).send(sent.capture());
         assertThat(new String(
                         sent.getValue().headers().lastHeader("traceparent").value(), StandardCharsets.UTF_8))

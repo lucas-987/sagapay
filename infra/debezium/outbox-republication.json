@@ -1,0 +1,5 @@
+{
+  "snapshot.mode": "initial",
+  "snapshot.select.statement.overrides": "public.outbox",
+  "snapshot.select.statement.overrides.public.outbox": "SELECT * FROM public.outbox ORDER BY created_at"
+}

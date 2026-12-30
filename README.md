@@ -125,7 +125,7 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 | `GRAFANA_ADMIN_PASSWORD` | password of the Grafana admin account, with `--profile observability` | none, fill in |
 | `PROMETHEUS_HOST_PORT` | host port Prometheus is published on, with `--profile observability` | `9090` |
 | `GRAFANA_HOST_PORT` | host port Grafana is published on, with `--profile observability` | `3000` |
-| `DATABASE_MONITOR_PASSWORD` | password of the database role the metrics exporters read the outbox databases with, with `--profile observability` | none, fill in |
+| `ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD`, `FRAUD_OUTBOX_MONITOR_PASSWORD` | passwords of the database roles the metrics exporters read each outbox database with, with `--profile observability` | none, fill in |
 | `GATEWAY_HOST_PORT` | host port the gateway is published on; the examples below assume the default | `8080` |
 | `SAGAPAY_SEED_MANIFEST` | manifest of the accounts the ledger seeds at startup, mounted read-only into it | `infra/seed/sample-manifest.json` |
 | `KEYCLOAK_REALM_DIR` | directory of the realm file Keycloak imports | `infra/keycloak` |
@@ -134,7 +134,7 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 
 ### Schema registry
 
-Apicurio keeps the Avro schemas of the events in a database of its own and serves Confluent's API on `http://localhost:8084/apis/ccompat/v7` beside its own on `http://localhost:8084/apis/registry/v3`. It takes any call without a credential, which only a local stack allows. Once the topics are created, `schema-init` sets the `FULL` rule of each schema of `contracts/src/main/resources/avro/`, registers it under the full name of its record, and exits; the orchestrator and the fraud service start after it. Under `FULL`, a new version reads what the latest one wrote and the latest one reads what it writes, so that a producer and a consumer are released in either order: a field is added or removed only if it has a default. A second start registers nothing new. A schema the rule refuses stops the start: `docker compose logs schema-init` gives the registry's reason.
+Apicurio keeps the Avro schemas of the events in a database of its own and serves Confluent's API on `http://localhost:8084/apis/ccompat/v7` beside its own on `http://localhost:8084/apis/registry/v3`. It takes any call without a credential, which only a local stack allows. Once the topics are created, `apicurio-schema-init` sets the `FULL` rule of each schema of `contracts/src/main/resources/avro/`, registers it under the full name of its record, and exits; the orchestrator and the fraud service start after it. Under `FULL`, a new version reads what the latest one wrote and the latest one reads what it writes, so that a producer and a consumer are released in either order: a field is added or removed only if it has a default. A second start registers nothing new. A schema the rule refuses stops the start: `docker compose logs apicurio-schema-init` gives the registry's reason.
 
 ```bash
 curl -s http://localhost:8084/apis/ccompat/v7/subjects
@@ -155,33 +155,76 @@ On a pull request, CI registers the schemas of the base branch in a new registry
 
 ### Outboxes
 
-Debezium, in Kafka Connect (`connect`), publishes each row inserted into the outbox of the orchestrator to `payments.transfers`, keyed by the sender, and each row of the fraud service to `payments.fraud.results`, keyed by the transfer: it reads the database log through a replication slot and copies the bytes of the row, with its attributes in the headers. The events of one key keep the order in which they were stored. It writes nothing back, so a row says nothing about its publication: to find out whether an event was published, search Kafka for its id (`ce_id`). The delivery is at least once. A row written outside any trace is published with a `traceparent` header that has no value.
+Debezium, in Kafka Connect (`kafka-connect`), publishes each row inserted into the outbox of the orchestrator to `payments.transfers`, keyed by the sender, and each row of the fraud service to `payments.fraud.results`, keyed by the transfer: it reads the database log through a replication slot and copies the bytes of the row, with its attributes in the headers. The events of one key keep the order in which they were stored. It writes nothing back, so a row says nothing about its publication: to find out whether an event was published, search Kafka for its id (`ce_id`). The delivery is at least once. A row written outside any trace is published with a `traceparent` header that has no value.
 
 Each service creates its outbox with its migrations, when it starts. Then a first one-shot service creates the database role of the connector, its publication and its replication slot, and a second one creates or updates the connector from its configuration:
 
 | Outbox | Role, publication and slot | Connector | Configuration | Starts after them |
 |---|---|---|---|---|
-| fraud service | `fraud-outbox-init` | `connector-init` | [`fraud-outbox-connector.json`](infra/debezium/fraud-outbox-connector.json) | the orchestrator, so that no transfer asks for a fraud result before the slot that keeps it exists |
-| orchestrator | `orchestrator-outbox-init` | `orchestrator-connector-init` | [`orchestrator-outbox-connector.json`](infra/debezium/orchestrator-outbox-connector.json) | the gateway, so that no transfer is accepted before the slot that keeps its events exists |
+| fraud service | `fraud-outbox-init` | `fraud-debezium-connector-init` | [`fraud-outbox-connector.json`](infra/debezium/fraud-outbox-connector.json) | the orchestrator, so that no transfer asks for a fraud result before the slot that keeps it exists |
+| orchestrator | `orchestrator-outbox-init` | `orchestrator-debezium-connector-init` | [`orchestrator-outbox-connector.json`](infra/debezium/orchestrator-outbox-connector.json) | the gateway, so that no transfer is accepted before the slot that keeps its events exists |
 
 The connector waits while Kafka is unavailable, and reconnects when its database restarts. After an outage of more than about a minute, publication resumes about 5 minutes after Kafka is back: Kafka Connect stopped the connector when it lost Kafka, and waits `scheduled.rebalance.max.delay.ms` (5 minutes by default) before it takes it back. No event is lost, and some can be published again, with the same `ce_id`. Meanwhile the status of the connector can still say `RUNNING`, its state metrics are absent and `OutboxConnectorNotRunning` stays raised. Nothing has to be restarted.
 
 The task of the connector stops on any other error, which its status shows:
 
 ```bash
-docker compose --env-file .env -f infra/docker-compose.yml exec connect \
+docker compose --env-file .env -f infra/docker-compose.yml exec kafka-connect \
   curl -s http://localhost:8083/connectors/orchestrator-outbox/status
 ```
 
 The connector of the fraud service is `fraud-outbox`.
 
-Once the cause is repaired, restart it with `curl -X POST "http://localhost:8083/connectors/<connector>/restart?includeTasks=true&onlyFailed=true"` from the same container. The database keeps its log until the connector has read it, up to 1 GB (`max_slot_wal_keep_size`): beyond that the slot is lost, together with the events it had not read.
+The database keeps its log until the connector has read it, up to 1 GB (`max_slot_wal_keep_size`): beyond that the slot is lost, and the connector no longer reads the events it had not read. A stopped connector is therefore to be restarted before that: [Restarting a stopped connector](#restarting-a-stopped-connector).
 
 Both services delete the rows of their outbox that are older than `OUTBOX_PURGE_RETENTION` (`3d` by default; a value written without a unit is in days), so that the tables stop growing. A deletion publishes nothing and loses no event, since the connector reads insertions from the database log; the recent rows are kept to investigate a problem, or to publish them again if a slot is lost. A run starts every `OUTBOX_PURGE_INTERVAL_MS` (5000 by default) and deletes at most `OUTBOX_PURGE_BATCH_SIZE` rows (5000 by default), oldest first: the two must together stay above the rate at which events are stored. A run that deletes rows logs their number.
 
+#### Restarting a stopped connector
+
+The alert `OutboxConnectorNotRunning` names the connector, and `ReplicationSlotLogRetained` names the database whose log grows. `ReplicationSlotNotReported` names a database whose log is not watched: its exporter is down (`compose --profile observability up -d postgres-orchestrator-exporter`), cannot read the database (`compose --profile observability logs postgres-orchestrator-exporter`), or the database has no slot left (step 2 below). No event is lost while the slot exists: the events wait in the log of the database. Run the commands from the root of the repository, here for the orchestrator; for the fraud service replace `orchestrator` with `fraud` (service `postgres-fraud`, database `fraud_svc`, slot `fraud_outbox`, connector `fraud-outbox`), and `orchestrator-debezium-connector-init` with `fraud-debezium-connector-init`.
+
+```bash
+compose() { docker compose --env-file .env -f infra/docker-compose.yml "$@"; }
+database() { compose exec -T postgres-orchestrator psql -U sagapay -d orchestrator_svc -Atc "$1"; }
+rest() { compose exec -T kafka-connect curl -s "$@"; }
+connector=http://localhost:8083/connectors/orchestrator-outbox
+```
+
+**Find the cause.**
+
+1. `rest $connector/status` shows the state of the connector and of its task, and in `trace` the error that stopped the task. `compose logs kafka-connect` has the rest.
+2. `database "select slot_name, active, wal_status, invalidation_reason, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)) from pg_replication_slots"` shows the slot and the log it holds. A `wal_status` of `lost`, or no row, is a lost slot: go to "Recreating a lost slot".
+
+| What the status shows | Cause | What to do |
+|---|---|---|
+| no answer | Kafka Connect is down | `compose up -d kafka-connect` |
+| `404`, no such connector | the Kafka data was recreated | `compose run --rm --no-deps orchestrator-debezium-connector-init` |
+| `PAUSED` or `STOPPED` | an operator paused or stopped it | `rest -X PUT $connector/resume` |
+| a `FAILED` task, `password authentication failed` | the password of the database role and the one Kafka Connect reads differ | set `ORCHESTRATOR_CONNECTOR_PASSWORD` in `.env`, then `compose run --rm --no-deps orchestrator-outbox-init` and `compose up -d kafka-connect` |
+| a `FAILED` task, another error | the `trace` names it | repair it |
+
+**Restart it.** Once the cause is repaired, `rest -X POST "$connector/restart?includeTasks=true&onlyFailed=true"`. The status must show `RUNNING` for the connector and for its task, the log held by the slot must fall, and the alerts end. PostgreSQL releases the log only while the database is written to: on a database that gets no write, the log and the alert on its size stay until the next one, without growing.
+
+**Recreating a lost slot.** A new slot only keeps what is stored after it, so the connector publishes again every row the outbox still holds, with a snapshot. Consumers ignore the events they have already processed. A row older than `OUTBOX_PURGE_RETENTION` has been deleted and is not published again: when the connector was stopped longer than that, a deleted row that was never published is lost and cannot be published again: a transfer still waiting for its screening fails at its screening deadline and its reservation is released, and a transfer already settled keeps its state, so that only the consumers of its final event miss it. The commands need `jq` on the machine.
+
+1. Stop the connector and forget its position: `rest -X PUT $connector/stop`, then `rest -X DELETE $connector/offsets`.
+2. Drop the lost slot and create a new one: `database "select pg_drop_replication_slot(slot_name) from pg_replication_slots where slot_name = 'orchestrator_outbox'"`, then `compose run --rm --no-deps orchestrator-outbox-init`.
+3. Let the role of the connector read the table for the snapshot: `database "grant select on outbox to orchestrator_connector"`.
+4. Start the connector with [`outbox-republication.json`](infra/debezium/outbox-republication.json) over its configuration, which takes a snapshot of the rows in the order they were stored:
+
+   ```bash
+   jq -s '.[0] + .[1]' infra/debezium/orchestrator-outbox-connector.json infra/debezium/outbox-republication.json \
+     | compose exec -T kafka-connect curl -s -X PUT -H 'Content-Type: application/json' --data @- $connector/config
+   rest -X PUT $connector/resume
+   ```
+
+5. Wait until `rest $connector/offsets` shows an offset without a `snapshot` field: the rows are then in Kafka. It takes up to a minute after the snapshot. Do not change the configuration earlier: it restarts the task, which would interrupt the snapshot.
+6. Take the read access back and restore the configuration: `database "revoke select on outbox from orchestrator_connector"`, then `compose run --rm --no-deps orchestrator-debezium-connector-init`.
+7. Check the status, as after a restart.
+
 #### Replacing a relay in an existing environment
 
-An environment whose services still publish their outbox with a scheduled relay, as in v0.1, moves to the connectors with a short interruption. The order matters: a connector takes no snapshot, so a row that the relay has not published before it stops is never published, and nothing may be written before the slot exists.
+An environment whose services still publish their outbox with a scheduled relay, as in v0.1, moves to the connectors with a short interruption. The order matters: a connector takes no snapshot, and the migrations of the new services empty the outbox, so nothing may be written before the slot exists. A migration refuses to run while its outbox still holds a row the relay has not published, or a quarantined key: start the previous version again and go back to step 2.
 
 **Check the stored amounts first, before anything is stopped and before you check out the new version.** The new version refuses to upgrade a database that holds an amount with more decimals than its currency allows, such as `1.005` EUR or `80.5` JPY, which v0.1 accepted. Run this from the checkout of the running version; each query must return no row. A row it returns has to be corrected by hand, since no migration rewrites money.
 
@@ -219,7 +262,7 @@ unpublished="select (select count(*) from outbox where published_at is null), (s
 1. **Stop the writes**: `compose stop api-gateway`. The services and their relays go on.
 2. **Wait until every row is published.** `orchestrator_db "select count(*) from transfers where status not in ('POSTED', 'FAILED')"` must answer `0`: a transfer still in progress writes further events. Then `orchestrator_db "$unpublished"` and `fraud_db "$unpublished"` must both answer `0|0`, unpublished rows and quarantined keys. A quarantined key is never published: repair its row and delete its entry from `outbox_quarantine` first.
 3. **Remove the relays**: `compose stop transfer-orchestrator fraud-detection-service`, then run the two `$unpublished` queries again. If one of them no longer answers `0|0`, `compose start` the two services and go back to step 2.
-4. **Create the slots and start the connectors**: `compose up -d --build orchestrator-connector-init`. It starts the new services, without the gateway, and each pair of one-shot services of the table above; the migrations of the new services remove what the relays used. Both connectors must report `RUNNING`, for the connector and for its task, on the status address above.
+4. **Create the slots and start the connectors**: `compose up -d --build orchestrator-debezium-connector-init`. It starts the new services, without the gateway, and each pair of one-shot services of the table above; the migrations of the new services remove what the relays used. Both connectors must report `RUNNING`, for the connector and for its task, on the status address above.
 5. **Resume the writes**: `compose up -d --build --wait --remove-orphans`. `--build` rebuilds the images of the ledger and of the gateway, and `--remove-orphans` removes the container of v0.1's `postgres` service, now `postgres-ledger`, which otherwise keeps its port and its volume.
 
 ### Recreating the Kafka data

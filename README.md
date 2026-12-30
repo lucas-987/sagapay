@@ -137,6 +137,8 @@ Apicurio keeps the Avro schemas of the events in a database of its own and serve
 curl -s http://localhost:8084/apis/ccompat/v7/subjects
 ```
 
+On a pull request, CI registers the schemas of the base branch in a new registry and asks it about those of the branch. It fails on a change the rule refuses, and on a record that is removed or renamed, which the registry cannot see since it compares a schema within one subject only.
+
 ### Recreating the Kafka data
 
 The broker keeps its data inside its container, not in a named volume. A broker may not read the data that a newer version wrote, so after a change of the Kafka version start from an empty broker. `docker compose up` does it when the image changes, since it replaces the container. To do it on demand, with the stack running:

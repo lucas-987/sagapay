@@ -22,6 +22,44 @@ jobs:
       - name: Build and verify
         run: ./mvnw -B verify
 
+  # What a pull request changes in the event schemas, judged by the registry a deployment runs.
+  schemas:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      SCHEMA_DIR: contracts/src/main/resources/avro
+      SCHEMA_REGISTRY_URL: http://localhost:8084/apis/ccompat/v7
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # A new registry with no database of its own: it only has to hold the base schemas for this job.
+      - name: Start a schema registry
+        shell: bash
+        run: |
+          image=$(yq '.services.apicurio.image' infra/docker-compose.yml)
+          docker run --detach --name registry --publish 8084:8080 --publish 9000:9000 "$image"
+          curl --silent --show-error --fail --retry 60 --retry-delay 2 --retry-all-errors --output /dev/null http://localhost:9000/health/ready
+
+      - name: Compare the schemas with those of the base branch
+        shell: bash
+        run: |
+          base="$RUNNER_TEMP/base"
+          mkdir -p "$base/$SCHEMA_DIR"
+          # Read on its own line, so that a base ref that cannot be read fails the step instead of
+          # passing as a base with no schema.
+          published=$(git ls-tree --name-only "origin/$GITHUB_BASE_REF" -- "$SCHEMA_DIR")
+          if [ -n "$published" ]; then
+            git archive "origin/$GITHUB_BASE_REF" "$SCHEMA_DIR" | tar -x -C "$base"
+          fi
+          image=$(yq '.services["apicurio-schema-init"].image' infra/docker-compose.yml)
+          docker run --rm --network host --env SCHEMA_REGISTRY_URL \
+            --volume "$PWD/infra/scripts/registry:/scripts:ro" \
+            --volume "$base/$SCHEMA_DIR:/base:ro" \
+            --volume "$PWD/$SCHEMA_DIR:/candidate:ro" \
+            "$image" node /scripts/check-compatibility.mjs /base /candidate
+
   secrets:
     runs-on: ubuntu-latest
     steps:

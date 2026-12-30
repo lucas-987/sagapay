@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createFakeRegistry } from './fake-registry.mjs';
+import { createFakeRegistry, listenFakeRegistry } from './fake-registry.mjs';
 import { registerSchemas } from './register-schemas.mjs';
 import { createRegistry } from './registry.mjs';
 import { createSchemaDirectories, record, runScript } from './test-support.mjs';
@@ -54,6 +50,21 @@ describe('register-schemas.mjs', () => {
       stdout: '',
       stderr: `no schema in ${directory}\n`,
     });
+  });
+
+  it('registers the schemas of the directory and says the id of each', async () => {
+    const directory = directories.directoryOf({ 'A.avsc': record('dev', 'A') });
+    const server = await listenFakeRegistry();
+
+    try {
+      assert.deepEqual(await runScript(SCRIPT, [directory], { SCHEMA_REGISTRY_URL: server.url }), {
+        exitCode: 0,
+        stdout: 'dev.A is schema 1\n',
+        stderr: '',
+      });
+    } finally {
+      server.close();
+    }
   });
 
   it('stops the deployment at the first schema the registry refuses', async () => {

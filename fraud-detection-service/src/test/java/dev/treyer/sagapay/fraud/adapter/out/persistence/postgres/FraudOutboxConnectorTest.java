@@ -8,6 +8,7 @@ import dev.treyer.sagapay.fraud.SchemaRegistryContainer;
 import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent;
 import dev.treyer.sagapay.fraud.config.OutboxProperties;
 import dev.treyer.sagapay.fraud.domain.FraudRule;
+import dev.treyer.sagapay.fraud.v1.ScreeningRule;
 import dev.treyer.sagapay.fraud.v1.TransferCleared;
 import dev.treyer.sagapay.fraud.v1.TransferFlagged;
 import io.micrometer.tracing.Span;
@@ -46,6 +47,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.images.builder.ImageFromDockerfile;
 import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -171,8 +173,12 @@ class FraudOutboxConnectorTest {
 
     @SuppressWarnings("unchecked")
     private static GenericContainer<?> startConnect() throws IOException {
-        Map<String, Object> service = composeServiceOf("connect");
-        GenericContainer<?> worker = new GenericContainer<>(DockerImageName.parse((String) service.get("image")))
+        Map<String, Object> service = composeServiceOf("kafka-connect");
+        // The image Compose builds for this service.
+        GenericContainer<?> worker = new GenericContainer<>(new ImageFromDockerfile()
+                        .withFileFromPath(".", Path.of("../infra/debezium"))
+                        .withBuildArg("DEBEZIUM_IMAGE", (String)
+                                ((Map<?, ?>) ((Map<?, ?>) service.get("build")).get("args")).get("DEBEZIUM_IMAGE")))
                 .withNetwork(NETWORK)
                 .withExposedPorts(8083, METRICS_PORT)
                 .withCopyToContainer(Transferable.of(metricsRulesOfTheTest()), "/kafka/config/metrics.yaml")
@@ -243,7 +249,7 @@ class FraudOutboxConnectorTest {
         return POSTGRES.execInContainer(
                 "sh",
                 "-c",
-                "PGUSER=%s PGPASSWORD=%s PGDATABASE=%s FRAUD_CONNECTOR_PASSWORD='%s' sh /debezium/create-fraud-outbox.sh"
+                "PGUSER=%s PGPASSWORD=%s PGDATABASE=%s FRAUD_CONNECTOR_PASSWORD='%s' sh /debezium/create-outbox.sh fraud"
                         .formatted(
                                 POSTGRES.getUsername(),
                                 POSTGRES.getPassword(),
@@ -444,12 +450,7 @@ class FraudOutboxConnectorTest {
         assertPublishedAsStored(record, transfer, "TransferCleared.v1", TRACEPARENT);
         assertThat(FraudResultTestPayloads.decode(record.value()))
                 .isEqualTo(new TransferCleared(
-                        transfer,
-                        sender,
-                        0.35,
-                        List.of(dev.treyer.sagapay.fraud.v1.ScreeningRule.NEW_RECIPIENT),
-                        "rules-v1",
-                        PUBLISHED_AT));
+                        transfer, sender, 0.35, List.of(ScreeningRule.NEW_RECIPIENT), "rules-v1", PUBLISHED_AT));
     }
 
     @Test
@@ -516,9 +517,9 @@ class FraudOutboxConnectorTest {
 
         new FraudResultPostgresAdapter(
                         JdbcClient.create(dataSourceOf("fraud_app", "secret")),
-                        org.mockito.Mockito.mock(dev.treyer.sagapay.common.event.AvroEventEncoder.class),
-                        org.mockito.Mockito.mock(io.micrometer.tracing.Tracer.class),
-                        org.mockito.Mockito.mock(dev.treyer.sagapay.fraud.config.OutboxProperties.class))
+                        mock(AvroEventEncoder.class),
+                        mock(Tracer.class),
+                        mock(OutboxProperties.class))
                 .purgeFraudResults(Instant.now().minus(Duration.ofDays(3)), 100);
 
         assertThat(owner().queryForList("select id from outbox where aggregate_id = ?", UUID.class, transfer))

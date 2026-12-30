@@ -65,7 +65,9 @@ export const prepareRunFiles = ({ profileName, seed, runDirectory, repositoryRoo
     `ORCHESTRATOR_CLIENT_ID=${ORCHESTRATOR_CLIENT_ID}`,
     `ORCHESTRATOR_CLIENT_SECRET=${createPassword()}`,
     `SAGAPAY_FRAUD_VERIFICATION_CODE=${createPassword()}`,
-    ...(observability ? [`GRAFANA_ADMIN_PASSWORD=${createPassword()}`] : []),
+    ...(observability
+      ? [`GRAFANA_ADMIN_PASSWORD=${createPassword()}`, `ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD=${createPassword()}`, `FRAUD_OUTBOX_MONITOR_PASSWORD=${createPassword()}`]
+      : []),
   ];
   const settings = {
     profile: profileName,

@@ -100,14 +100,14 @@ class ComposeLocalStackTest {
     void theSchemasAreRegisteredOnceTheTopicsExistAndBeforeAKafkaClientStarts() throws IOException {
         Map<String, Map<String, Object>> services = servicesOf("docker-compose.yml");
 
-        assertThat((Map<String, Object>) services.get("schema-init").get("depends_on"))
+        assertThat((Map<String, Object>) services.get("apicurio-schema-init").get("depends_on"))
                 .isEqualTo(Map.of(
                         "apicurio", Map.of("condition", "service_healthy"),
                         "kafka-init", Map.of("condition", "service_completed_successfully")));
         assertThat(List.of("transfer-orchestrator", "fraud-detection-service"))
                 .allSatisfy(client -> assertThat(
                                 (Map<String, Object>) services.get(client).get("depends_on"))
-                        .containsEntry("schema-init", Map.of("condition", "service_completed_successfully")));
+                        .containsEntry("apicurio-schema-init", Map.of("condition", "service_completed_successfully")));
     }
 
     @Test
@@ -140,17 +140,17 @@ class ComposeLocalStackTest {
     void theConnectorOfTheFraudOutboxIsCreatedOnceItsTableExistsAndBeforeATransferIsAccepted() throws IOException {
         Map<String, Map<String, Object>> services = servicesOf("docker-compose.yml");
 
-        assertThat(services.get("connect").get("depends_on"))
+        assertThat(services.get("kafka-connect").get("depends_on"))
                 .isEqualTo(Map.of("kafka-init", Map.of("condition", "service_completed_successfully")));
         assertThat(services.get("fraud-outbox-init").get("depends_on"))
                 .isEqualTo(Map.of("fraud-detection-service", Map.of("condition", "service_healthy")));
-        assertThat(services.get("connector-init").get("depends_on"))
+        assertThat(services.get("fraud-debezium-connector-init").get("depends_on"))
                 .isEqualTo(Map.of(
-                        "connect", Map.of("condition", "service_healthy"),
+                        "kafka-connect", Map.of("condition", "service_healthy"),
                         "fraud-outbox-init", Map.of("condition", "service_completed_successfully")));
         assertThat(services.get("transfer-orchestrator").get("depends_on"))
                 .asInstanceOf(InstanceOfAssertFactories.MAP)
-                .containsEntry("connector-init", Map.of("condition", "service_completed_successfully"));
+                .containsEntry("fraud-debezium-connector-init", Map.of("condition", "service_completed_successfully"));
     }
 
     // The broker creates no topic on first use: a heartbeat without its topic stalls the connector.
@@ -176,14 +176,15 @@ class ComposeLocalStackTest {
         assertThat(services.get("orchestrator-outbox-init"))
                 .extracting(service -> service.get("depends_on"))
                 .isEqualTo(Map.of("transfer-orchestrator", Map.of("condition", "service_healthy")));
-        assertThat(services.get("orchestrator-connector-init"))
+        assertThat(services.get("orchestrator-debezium-connector-init"))
                 .extracting(service -> service.get("depends_on"))
                 .isEqualTo(Map.of(
-                        "connect", Map.of("condition", "service_healthy"),
+                        "kafka-connect", Map.of("condition", "service_healthy"),
                         "orchestrator-outbox-init", Map.of("condition", "service_completed_successfully")));
         assertThat(services.get("api-gateway").get("depends_on"))
                 .asInstanceOf(InstanceOfAssertFactories.MAP)
-                .containsEntry("orchestrator-connector-init", Map.of("condition", "service_completed_successfully"));
+                .containsEntry(
+                        "orchestrator-debezium-connector-init", Map.of("condition", "service_completed_successfully"));
     }
 
     @Test
@@ -261,7 +262,8 @@ class ComposeLocalStackTest {
     private static Map<String, Map<String, Object>> builtServices() throws IOException {
         Map<String, Map<String, Object>> built = new TreeMap<>();
         servicesOf("docker-compose.yml").forEach((name, service) -> {
-            if (service.containsKey("build")) {
+            // The images of the services of this repository are built from its root.
+            if (service.get("build") instanceof Map<?, ?> build && "..".equals(build.get("context"))) {
                 built.put(name, service);
             }
         });

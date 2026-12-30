@@ -1,0 +1,26 @@
+# The metrics the alerts and the outbox dashboard read, and no other: the state of each connector and of its task, and
+# how far behind its database each connector publishes.
+lowercaseOutputName: true
+includeObjectNames:
+  - "kafka.connect:type=connector-metrics,*"
+  - "kafka.connect:type=connector-task-metrics,*"
+  - "debezium.postgres:type=connector-metrics,context=streaming,*"
+rules:
+  # A state is a text: it becomes a label of a series whose value is 1.
+  - pattern: 'kafka.connect<type=connector-metrics, connector=(.+)><>status: (.+)'
+    name: kafka_connect_connector_status
+    value: 1
+    labels:
+      connector: "$1"
+      status: "$2"
+  - pattern: 'kafka.connect<type=connector-task-metrics, connector=(.+), task=(.+)><>status: (.+)'
+    name: kafka_connect_connector_task_status
+    value: 1
+    labels:
+      connector: "$1"
+      task: "$2"
+      status: "$3"
+  - pattern: 'debezium.postgres<type=connector-metrics, context=streaming, server=(.+)><>MilliSecondsBehindSource'
+    name: debezium_metrics_milliseconds_behind_source
+    labels:
+      server: "$1"

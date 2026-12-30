@@ -37,3 +37,15 @@ scrape_configs:
   - job_name: kafka-exporter
     static_configs:
       - targets: ["kafka-exporter:9308"]
+
+  - job_name: kafka-connect
+    static_configs:
+      - targets: ["kafka-connect:9404"]
+
+  - job_name: postgres-orchestrator
+    static_configs:
+      - targets: ["postgres-orchestrator-exporter:9187"]
+
+  - job_name: postgres-fraud
+    static_configs:
+      - targets: ["postgres-fraud-exporter:9187"]

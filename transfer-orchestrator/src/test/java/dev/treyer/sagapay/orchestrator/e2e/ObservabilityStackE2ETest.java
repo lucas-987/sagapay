@@ -78,6 +78,8 @@ class ObservabilityStackE2ETest {
                         Map.entry("ORCHESTRATOR_CLIENT_SECRET", "compose-client-secret"),
                         Map.entry("SCRAPER_PASSWORD", SCRAPER_PASSWORD),
                         Map.entry("GRAFANA_ADMIN_PASSWORD", GRAFANA_ADMIN_PASSWORD),
+                        Map.entry("ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD", "compose-monitor-password"),
+                        Map.entry("FRAUD_OUTBOX_MONITOR_PASSWORD", "compose-monitor-password"),
                         Map.entry("SAGAPAY_FRAUD_VERIFICATION_CODE", "compose-verification-code"),
                         Map.entry("GATEWAY_HOST_PORT", String.valueOf(freePort())),
                         Map.entry("PROMETHEUS_HOST_PORT", String.valueOf(freePort())),
@@ -172,9 +174,12 @@ class ObservabilityStackE2ETest {
             assertThat(states)
                     .isEqualTo(Map.of(
                             "api-gateway", "1",
+                            "postgres-fraud", "1",
                             "fraud-detection-service", "1",
+                            "kafka-connect", "1",
                             "kafka-exporter", "1",
                             "ledger-accounts-service", "1",
+                            "postgres-orchestrator", "1",
                             "transfer-orchestrator", "1"));
         });
     }
@@ -213,9 +218,9 @@ class ObservabilityStackE2ETest {
     }
 
     @Test
-    @DisplayName("Prometheus loads the four alert rules")
+    @DisplayName("Prometheus loads the five alert rules")
     @SuppressWarnings("unchecked")
-    void prometheusLoadsTheFourAlertRules() {
+    void prometheusLoadsTheFiveAlertRules() {
         Map<String, Object> answer =
                 prometheus.get().uri("/api/v1/rules").retrieve().body(Map.class);
         List<Map<String, Object>> groups =
@@ -224,7 +229,12 @@ class ObservabilityStackE2ETest {
         assertThat(groups.stream()
                         .flatMap(group -> ((List<Map<String, Object>>) group.get("rules")).stream())
                         .map(rule -> rule.get("name")))
-                .containsExactlyInAnyOrder("ConfirmationWindowShortened", "GatewayCircuitBreakerOpen");
+                .containsExactlyInAnyOrder(
+                        "ConfirmationWindowShortened",
+                        "GatewayCircuitBreakerOpen",
+                        "OutboxConnectorNotRunning",
+                        "ReplicationSlotLogRetained",
+                        "ReplicationSlotNotReported");
     }
 
     @Test
@@ -243,7 +253,7 @@ class ObservabilityStackE2ETest {
                         org.assertj.core.groups.Tuple.tuple("tempo", "tempo", "http://tempo:3200"),
                         org.assertj.core.groups.Tuple.tuple("loki", "loki", "http://loki:3100"));
         assertThat(dashboards.stream().map(dashboard -> dashboard.get("title")))
-                .containsExactlyInAnyOrder("Services", "Saga", "Kafka lag", "Ledger balance");
+                .containsExactlyInAnyOrder("Services", "Saga", "Kafka lag", "Ledger balance", "Outbox");
     }
 
     @Test

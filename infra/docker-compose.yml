@@ -14,6 +14,9 @@ x-log-file-bounds: &log-file-bounds
   LOG_FILE_MAX_SIZE: ${LOG_FILE_MAX_SIZE:-10MB}
   LOG_FILE_MAX_FILES: ${LOG_FILE_MAX_FILES:-4}
 
+# Kafka Connect is built on it, and the steps that create the connectors run its curl.
+x-debezium-image: &debezium-image quay.io/debezium/connect:3.7.1.Final
+
 services:
   postgres-ledger:
     logging: *container-logs
@@ -62,7 +65,6 @@ services:
       OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
       OAUTH2_ISSUER_URI: http://localhost:8180/realms/sagapay
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
-      # Same DB as the postgres service above, addressed by its network hostname.
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-ledger:5432/ledger_svc
       SPRING_DATASOURCE_USERNAME: ${LEDGER_APP_USERNAME:-ledger_app}
       SPRING_DATASOURCE_PASSWORD: ${LEDGER_APP_PASSWORD}
@@ -166,7 +168,7 @@ services:
     volumes:
       - pgdata-apicurio:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d registry_svc"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d apicurio_svc"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -197,7 +199,7 @@ services:
       start_period: 20s
 
   # Sets the compatibility rule of each event schema and registers it, then exits.
-  schema-init:
+  apicurio-schema-init:
     logging: *container-logs
     image: node:26.15.0-alpine
     user: node
@@ -214,10 +216,13 @@ services:
       - ../contracts/src/main/resources/avro:/schemas:ro
 
   # Kafka Connect, with Debezium: it publishes the outboxes of the orchestrator and of the fraud service. Its REST API
-  # takes any call, so it is not published; `docker compose exec connect curl http://localhost:8083/connectors` reaches it.
-  connect:
+  # takes any call, so it is not published; `docker compose exec kafka-connect curl http://localhost:8083/connectors` reaches it.
+  kafka-connect:
     logging: *container-logs
-    image: quay.io/debezium/connect:3.7.1.Final
+    build:
+      context: ./debezium
+      args:
+        DEBEZIUM_IMAGE: *debezium-image
     depends_on:
       kafka-init:
         condition: service_completed_successfully
@@ -235,6 +240,8 @@ services:
       # connector configuration that Kafka stores does not hold it.
       CONNECT_CONFIG_PROVIDERS: env
       CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      # Serves the metrics on an internal port, for Prometheus.
+      ENABLE_JMX_EXPORTER: "true"
       FRAUD_CONNECTOR_PASSWORD: ${FRAUD_CONNECTOR_PASSWORD}
       ORCHESTRATOR_CONNECTOR_PASSWORD: ${ORCHESTRATOR_CONNECTOR_PASSWORD}
     healthcheck:
@@ -258,17 +265,17 @@ services:
       PGUSER: ${SAGAPAY_DB_USERNAME:-sagapay}
       PGPASSWORD: ${SAGAPAY_DB_PASSWORD}
       FRAUD_CONNECTOR_PASSWORD: ${FRAUD_CONNECTOR_PASSWORD}
-    command: ["sh", "/debezium/create-fraud-outbox.sh"]
+    command: ["sh", "/debezium/create-outbox.sh", "fraud"]
     volumes:
       - ./debezium:/debezium:ro
 
   # Creates or updates the connector, then exits. The orchestrator starts after it, so that no transfer asks for a
   # fraud result before the slot that keeps it exists.
-  connector-init:
+  fraud-debezium-connector-init:
     logging: *container-logs
-    image: quay.io/debezium/connect:3.7.1.Final
+    image: *debezium-image
     depends_on:
-      connect:
+      kafka-connect:
         condition: service_healthy
       fraud-outbox-init:
         condition: service_completed_successfully
@@ -283,7 +290,7 @@ services:
       - "Content-Type: application/json"
       - --data
       - "@/debezium/fraud-outbox-connector.json"
-      - http://connect:8083/connectors/fraud-outbox/config
+      - http://kafka-connect:8083/connectors/fraud-outbox/config
     volumes:
       - ./debezium:/debezium:ro
 
@@ -301,9 +308,9 @@ services:
       # the topics it reads and writes.
       kafka-init:
         condition: service_completed_successfully
-      schema-init:
+      apicurio-schema-init:
         condition: service_completed_successfully
-      connector-init:
+      fraud-debezium-connector-init:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:8082:8082"
@@ -363,17 +370,17 @@ services:
       PGUSER: ${SAGAPAY_DB_USERNAME:-sagapay}
       PGPASSWORD: ${SAGAPAY_DB_PASSWORD}
       ORCHESTRATOR_CONNECTOR_PASSWORD: ${ORCHESTRATOR_CONNECTOR_PASSWORD}
-    command: ["sh", "/debezium/create-orchestrator-outbox.sh"]
+    command: ["sh", "/debezium/create-outbox.sh", "orchestrator"]
     volumes:
       - ./debezium:/debezium:ro
 
   # Creates or updates the connector of the orchestrator, then exits. The gateway starts after it, so that no
   # transfer is accepted before the slot that keeps its events exists.
-  orchestrator-connector-init:
+  orchestrator-debezium-connector-init:
     logging: *container-logs
-    image: quay.io/debezium/connect:3.7.1.Final
+    image: *debezium-image
     depends_on:
-      connect:
+      kafka-connect:
         condition: service_healthy
       orchestrator-outbox-init:
         condition: service_completed_successfully
@@ -388,7 +395,7 @@ services:
       - "Content-Type: application/json"
       - --data
       - "@/debezium/orchestrator-outbox-connector.json"
-      - http://connect:8083/connectors/orchestrator-outbox/config
+      - http://kafka-connect:8083/connectors/orchestrator-outbox/config
     volumes:
       - ./debezium:/debezium:ro
 
@@ -439,7 +446,7 @@ services:
       # the topics it reads and writes.
       kafka-init:
         condition: service_completed_successfully
-      schema-init:
+      apicurio-schema-init:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:8083:8083"
@@ -486,7 +493,7 @@ services:
         condition: service_healthy
       ledger-accounts-service:
         condition: service_healthy
-      orchestrator-connector-init:
+      orchestrator-debezium-connector-init:
         condition: service_completed_successfully
     ports:
       # The host side can move when another program holds 8080 on the machine; the gateway always
@@ -588,6 +595,54 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+
+  # Creates the role the exporters read the two outbox databases with, then exits.
+  outbox-monitor-init:
+    logging: *container-logs
+    profiles: [observability]
+    image: postgres:17
+    depends_on:
+      postgres-orchestrator:
+        condition: service_healthy
+      postgres-fraud:
+        condition: service_healthy
+    environment:
+      PGUSER: ${SAGAPAY_DB_USERNAME:-sagapay}
+      PGPASSWORD: ${SAGAPAY_DB_PASSWORD}
+      DATABASE_MONITOR_PASSWORD: ${DATABASE_MONITOR_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - >-
+        PGHOST=postgres-orchestrator PGDATABASE=orchestrator_svc sh /monitoring/create-database-monitor.sh &&
+        PGHOST=postgres-fraud PGDATABASE=fraud_svc sh /monitoring/create-database-monitor.sh
+    volumes:
+      - ./observability/postgres-exporter:/monitoring:ro
+
+  # Read the size of the log each replication slot retains; their ports are internal, Prometheus scrapes them.
+  postgres-orchestrator-exporter:
+    logging: *container-logs
+    profiles: [observability]
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
+    command: ["--datasource.uri=postgres-orchestrator:5432/orchestrator_svc?sslmode=disable"]
+    depends_on:
+      outbox-monitor-init:
+        condition: service_completed_successfully
+    environment:
+      DATA_SOURCE_USER: orchestrator_outbox_monitor
+      DATA_SOURCE_PASS: ${ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD:-}
+
+  postgres-fraud-exporter:
+    logging: *container-logs
+    profiles: [observability]
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
+    command: ["--datasource.uri=postgres-fraud:5432/fraud_svc?sslmode=disable"]
+    depends_on:
+      outbox-monitor-init:
+        condition: service_completed_successfully
+    environment:
+      DATA_SOURCE_USER: fraud_outbox_monitor
+      DATA_SOURCE_PASS: ${FRAUD_OUTBOX_MONITOR_PASSWORD:-}
 
   # Services send spans here (OTLP over HTTP) and the Collector reads the log files through
   # read-only mounts of their volumes. It runs as root: the volume of its offsets starts owned by

@@ -37,8 +37,16 @@ class ComposeObservabilityTest {
 
     private static final Path GRAFANA = INFRA.resolve("observability/grafana");
 
-    private static final Set<String> OBSERVABILITY_SERVICES =
-            Set.of("prometheus", "kafka-exporter", "grafana", "otel-collector", "tempo", "loki");
+    private static final Set<String> OBSERVABILITY_SERVICES = Set.of(
+            "prometheus",
+            "kafka-exporter",
+            "outbox-monitor-init",
+            "postgres-orchestrator-exporter",
+            "postgres-fraud-exporter",
+            "grafana",
+            "otel-collector",
+            "tempo",
+            "loki");
 
     private static final List<String> SERVICES_WITH_LOGS =
             List.of("api-gateway", "ledger-accounts-service", "transfer-orchestrator", "fraud-detection-service");
@@ -347,7 +355,7 @@ class ComposeObservabilityTest {
         Map<String, Object> configuration = yamlOf(PROMETHEUS.resolve("prometheus.yml"));
         List<Map<String, Object>> jobs = (List<Map<String, Object>>) configuration.get("scrape_configs");
 
-        assertThat(jobs.stream().filter(job -> !job.get("job_name").equals("kafka-exporter")))
+        assertThat(jobs.stream().filter(job -> job.containsKey("basic_auth")))
                 .extracting(job -> job.get("job_name"), job -> job.get("metrics_path"), job -> job.get("basic_auth"))
                 .containsExactlyInAnyOrder(
                         tuple("api-gateway", "/actuator/prometheus", scraperCredential()),
@@ -358,7 +366,7 @@ class ComposeObservabilityTest {
 
     @SuppressWarnings("unchecked")
     @Test
-    void prometheusScrapesTheManagementPortOfEveryServiceAndTheKafkaExporter() throws IOException {
+    void prometheusScrapesTheServicesKafkaConnectAndTheExporters() throws IOException {
         Map<String, Object> configuration = yamlOf(PROMETHEUS.resolve("prometheus.yml"));
         List<Map<String, Object>> jobs = (List<Map<String, Object>>) configuration.get("scrape_configs");
 
@@ -368,7 +376,77 @@ class ComposeObservabilityTest {
                         "ledger-accounts-service", List.of("ledger-accounts-service:9081"),
                         "transfer-orchestrator", List.of("transfer-orchestrator:9082"),
                         "fraud-detection-service", List.of("fraud-detection-service:9083"),
-                        "kafka-exporter", List.of("kafka-exporter:9308")));
+                        "kafka-exporter", List.of("kafka-exporter:9308"),
+                        "kafka-connect", List.of("kafka-connect:9404"),
+                        "postgres-orchestrator", List.of("postgres-orchestrator-exporter:9187"),
+                        "postgres-fraud", List.of("postgres-fraud-exporter:9187")));
+    }
+
+    @Test
+    void kafkaConnectIsBuiltWithItsMetricsAndPublishesNoPort() throws IOException {
+        Map<String, Object> connect = servicesOfCompose().get("kafka-connect");
+
+        assertThat(connect.get("build"))
+                .isEqualTo(Map.of(
+                        "context",
+                        "./debezium",
+                        "args",
+                        Map.of("DEBEZIUM_IMAGE", "quay.io/debezium/connect:3.7.1.Final")));
+        assertThat(connect).doesNotContainKeys("image", "ports");
+    }
+
+    @Test
+    void theMonitoringRoleIsCreatedInBothDatabasesOnceTheyAnswer() throws IOException {
+        Map<String, Object> init = servicesOfCompose().get("outbox-monitor-init");
+
+        assertThat(init.get("depends_on"))
+                .isEqualTo(Map.of(
+                        "postgres-orchestrator", Map.of("condition", "service_healthy"),
+                        "postgres-fraud", Map.of("condition", "service_healthy")));
+    }
+
+    @Test
+    void theMonitoringRoleIsCreatedByTheScriptOfTheStackWithTheOwnerOfTheDatabases() throws IOException {
+        Map<String, Object> init = servicesOfCompose().get("outbox-monitor-init");
+
+        assertThat(environmentOf(init))
+                .isEqualTo(Map.of(
+                        "PGUSER", "${SAGAPAY_DB_USERNAME:-sagapay}",
+                        "PGPASSWORD", "${SAGAPAY_DB_PASSWORD}",
+                        "DATABASE_MONITOR_PASSWORD", "${DATABASE_MONITOR_PASSWORD:-}"));
+        assertThat(init.get("command"))
+                .isEqualTo(
+                        List.of(
+                                "sh",
+                                "-c",
+                                "PGHOST=postgres-orchestrator PGDATABASE=orchestrator_svc sh /monitoring/create-database-monitor.sh"
+                                        + " && PGHOST=postgres-fraud PGDATABASE=fraud_svc sh /monitoring/create-database-monitor.sh"));
+        assertThat(init.get("volumes")).isEqualTo(List.of("./observability/postgres-exporter:/monitoring:ro"));
+    }
+
+    @Test
+    void theEnvExampleDeclaresAnEmptyMonitorPasswordForEachOutbox() throws IOException {
+        assertThat(Files.readAllLines(INFRA.getParent().resolve(".env.example")))
+                .contains("ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD=", "FRAUD_OUTBOX_MONITOR_PASSWORD=");
+    }
+
+    @ParameterizedTest(name = "{0} reads {1} with the monitoring role once it exists, and publishes no port")
+    @CsvSource({
+        "postgres-orchestrator-exporter, postgres-orchestrator:5432/orchestrator_svc?sslmode=disable,"
+                + " orchestrator_outbox_monitor, ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD",
+        "postgres-fraud-exporter, postgres-fraud:5432/fraud_svc?sslmode=disable,"
+                + " fraud_outbox_monitor, FRAUD_OUTBOX_MONITOR_PASSWORD"
+    })
+    void eachDatabaseHasAnExporterThatReadsItWithItsMonitoringRole(
+            String service, String database, String role, String password) throws IOException {
+        Map<String, Object> exporter = servicesOfCompose().get(service);
+
+        assertThat(exporter.get("command")).isEqualTo(List.of("--datasource.uri=" + database));
+        assertThat(environmentOf(exporter))
+                .isEqualTo(Map.of("DATA_SOURCE_USER", role, "DATA_SOURCE_PASS", "${" + password + ":-}"));
+        assertThat(exporter.get("depends_on"))
+                .isEqualTo(Map.of("outbox-monitor-init", Map.of("condition", "service_completed_successfully")));
+        assertThat(exporter).doesNotContainKey("ports");
     }
 
     @SuppressWarnings("unchecked")
@@ -438,7 +516,13 @@ class ComposeObservabilityTest {
     }
 
     @ParameterizedTest(name = "the dashboard {0} is titled {1}")
-    @CsvSource({"services,Services", "saga,Saga", "kafka-lag,Kafka lag", "ledger-balance,Ledger balance"})
+    @CsvSource({
+        "services,Services",
+        "saga,Saga",
+        "kafka-lag,Kafka lag",
+        "ledger-balance,Ledger balance",
+        "outbox,Outbox"
+    })
     void grafanaProvisionsOneDashboardPerView(String file, String title) throws IOException {
         JsonNode dashboard = dashboardOf(file);
 
@@ -449,7 +533,7 @@ class ComposeObservabilityTest {
 
     @Test
     void everyDashboardReadsThePrometheusDataSourceByItsProvisionedUid() throws IOException {
-        List<JsonNode> sources = Stream.of("services", "saga", "kafka-lag", "ledger-balance")
+        List<JsonNode> sources = Stream.of("services", "saga", "kafka-lag", "ledger-balance", "outbox")
                 .flatMap(file -> dashboardOf(file).get("panels").valueStream())
                 .flatMap(panel -> Stream.concat(
                         Stream.of(panel.get("datasource")),
@@ -479,7 +563,7 @@ class ComposeObservabilityTest {
     void theServicesViewShowsTargetStateRequestRateErrorRateAndHeap() throws IOException {
         assertThat(expressionsOf("services"))
                 .containsExactly(
-                        "up{job!=\"kafka-exporter\"}",
+                        "up{job!~\"kafka-exporter|kafka-connect|postgres-.*\"}",
                         "sum by (application) (rate(http_server_requests_seconds_count[1m]))",
                         "sum by (application) (rate(http_server_requests_seconds_count{status=~\"5..\"}[1m]))",
                         "sum by (application) (jvm_memory_used_bytes{area=\"heap\"})");
@@ -494,6 +578,16 @@ class ComposeObservabilityTest {
                         "sum(rate(http_server_requests_seconds_sum{application=\"transfer-orchestrator\"}[1m])) / sum(rate(http_server_requests_seconds_count{application=\"transfer-orchestrator\"}[1m]))",
                         "max by (status) (transfer_unsettled{application=\"transfer-orchestrator\"})",
                         "sum by (outcome) (rate(transfer_settled_total{application=\"transfer-orchestrator\"}[1m]))");
+    }
+
+    @Test
+    void theOutboxViewShowsTheStateOfTheConnectorsAndTheirTasksTheRetainedLogAndTheDelay() throws IOException {
+        assertThat(expressionsOf("outbox"))
+                .containsExactly(
+                        "kafka_connect_connector_status",
+                        "kafka_connect_connector_task_status",
+                        "pg_replication_slots_pg_wal_lsn_diff",
+                        "debezium_metrics_milliseconds_behind_source");
     }
 
     private static List<String> expressionsOf(String view) {

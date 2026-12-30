@@ -7,6 +7,7 @@ import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.images.builder.ImageFromDockerfile;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -69,8 +70,12 @@ public class PublishingTestcontainersConfiguration {
     @Bean
     @SuppressWarnings("unchecked")
     GenericContainer<?> connectContainer(Network publicationNetwork, KafkaContainer kafkaContainer) throws IOException {
-        Map<String, Object> service = composeServiceOf("connect");
-        GenericContainer<?> worker = new GenericContainer<>(DockerImageName.parse((String) service.get("image")))
+        Map<String, Object> service = composeServiceOf("kafka-connect");
+        // The image Compose builds for this service.
+        GenericContainer<?> worker = new GenericContainer<>(new ImageFromDockerfile()
+                        .withFileFromPath(".", Path.of("../infra/debezium"))
+                        .withBuildArg("DEBEZIUM_IMAGE", (String)
+                                ((Map<?, ?>) ((Map<?, ?>) service.get("build")).get("args")).get("DEBEZIUM_IMAGE")))
                 .withNetwork(publicationNetwork)
                 .withExposedPorts(8083)
                 .waitingFor(Wait.forHttp("/connectors").forPort(8083));

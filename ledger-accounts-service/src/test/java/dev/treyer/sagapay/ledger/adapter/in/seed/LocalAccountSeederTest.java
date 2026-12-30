@@ -105,7 +105,7 @@ class LocalAccountSeederTest {
     @SuppressWarnings("unchecked")
     void anOpeningBalanceOfFourDecimalsIsCreatedAsWritten() throws IOException {
         when(registerAccountUseCase.registerAccount(any())).thenReturn(AccountRegistration.REGISTERED);
-        Path file = manifest(identity("00000000-0000-4000-a000-000000000001", "alice", "EUR", "1.2345"));
+        Path file = manifest(identity("00000000-0000-4000-a000-000000000001", "alice", "CLF", "1.2345"));
 
         seederOf(file).run();
 
@@ -196,6 +196,28 @@ class LocalAccountSeederTest {
         assertThatThrownBy(() -> seederOf(file).run())
                 .isInstanceOf(SeedManifestException.class)
                 .hasMessage("seed manifest " + file + ", identity 1: id must be a UUID");
+        verify(registerAccountUseCase, never()).registerAccount(any());
+    }
+
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({
+        "80.5, JPY, amount has more decimals than JPY allows",
+        "1.005, EUR, amount has more decimals than EUR allows",
+        "10000000000000000, EUR, amount has more than 16 digits before the point",
+        "1.00, ABC, unknown currency code ABC"
+    })
+    @DisplayName("An opening balance its currency cannot hold stops the seed before any account is created")
+    void anOpeningBalanceItsCurrencyCannotHoldStopsTheSeed(String openingBalance, String currency, String reason)
+            throws IOException {
+        Path file = manifest(
+                identity("00000000-0000-4000-a000-000000000001", "alice", "EUR", "1.00"),
+                identity("00000000-0000-4000-a000-000000000002", "bob", currency, openingBalance));
+
+        assertThatThrownBy(() -> seederOf(file).run())
+                .isInstanceOf(SeedManifestException.class)
+                .hasMessage("seed manifest " + file + ", identity 1: openingBalance " + openingBalance
+                        + " is not a valid amount of " + currency + ": " + reason)
+                .hasCauseExactlyInstanceOf(IllegalArgumentException.class);
         verify(registerAccountUseCase, never()).registerAccount(any());
     }
 

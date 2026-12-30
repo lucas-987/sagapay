@@ -67,4 +67,23 @@ class FraudRoleGrantsTest {
         assertThat(jdbcTemplate.queryForObject("select count(*) from fraud_cases", Integer.class))
                 .isEqualTo(1);
     }
+
+    @Test
+    void theRuntimeRoleCanDeleteFromNoOtherTableThanTheOutbox() {
+        assertThat(jdbcTemplate.queryForList(
+                        "select table_name from information_schema.role_table_grants"
+                                + " where grantee = 'fraud_app' and privilege_type = 'DELETE'",
+                        String.class))
+                .containsExactly("outbox");
+    }
+
+    // The purge runs every few seconds on a large table: without this index each run reads it whole.
+    @Test
+    void theOutboxIsIndexedByTheAgeOfItsRows() {
+        assertThat(jdbcTemplate.queryForList(
+                        "select regexp_replace(indexdef, '^.* USING ', '') from pg_indexes"
+                                + " where tablename = 'outbox' order by 1",
+                        String.class))
+                .containsExactly("btree (created_at)", "btree (id)");
+    }
 }

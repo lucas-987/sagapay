@@ -3,6 +3,7 @@ package dev.treyer.sagapay.fraud.adapter.out.persistence.postgres;
 import dev.treyer.sagapay.common.event.AvroEventEncoder;
 import dev.treyer.sagapay.common.event.CloudEventHeaders;
 import dev.treyer.sagapay.common.trace.Traceparent;
+import dev.treyer.sagapay.fraud.application.port.out.FraudResultOutboxPort;
 import dev.treyer.sagapay.fraud.application.port.out.FraudResultPublishingPort;
 import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent;
 import dev.treyer.sagapay.fraud.config.OutboxProperties;
@@ -15,10 +16,12 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 import java.sql.Types;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 
 @Component
-class FraudResultPostgresAdapter implements FraudResultPublishingPort {
+class FraudResultPostgresAdapter implements FraudResultPublishingPort, FraudResultOutboxPort {
 
     private final JdbcClient jdbc;
     private final AvroEventEncoder encoder;
@@ -58,6 +61,24 @@ class FraudResultPostgresAdapter implements FraudResultPublishingPort {
                 .param("eventType", row.getEventType())
                 .param("payload", row.getPayload())
                 .param("traceparent", row.getTraceparent(), Types.VARCHAR)
+                .update();
+    }
+
+    // An array, so that the rows are picked once: a subquery joined to the delete may be run again
+    // and pick more rows than the limit.
+    @Override
+    public int purgeFraudResults(Instant storedBefore, int limit) {
+        return jdbc.sql("""
+                        delete from outbox
+                        where id = any (array(
+                            select id from outbox
+                            where created_at < :storedBefore
+                            order by created_at
+                            limit :limit
+                            for update skip locked))
+                        """)
+                .param("storedBefore", storedBefore.atOffset(ZoneOffset.UTC))
+                .param("limit", limit)
                 .update();
     }
 

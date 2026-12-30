@@ -507,6 +507,28 @@ class FraudOutboxConnectorTest {
     }
 
     @Test
+    void theDeletionOfAPublishedRowPublishesNothing() {
+        UUID transfer = UUID.randomUUID();
+        UUID sender = UUID.randomUUID();
+        store(TRACEPARENT, cleared(transfer, sender, "deleted"));
+        awaitRecords(transfer, 1);
+        owner().update("update outbox set created_at = now() - interval '4 days' where aggregate_id = ?", transfer);
+
+        new FraudResultPostgresAdapter(
+                        JdbcClient.create(dataSourceOf("fraud_app", "secret")),
+                        org.mockito.Mockito.mock(dev.treyer.sagapay.common.event.AvroEventEncoder.class),
+                        org.mockito.Mockito.mock(io.micrometer.tracing.Tracer.class),
+                        org.mockito.Mockito.mock(dev.treyer.sagapay.fraud.config.OutboxProperties.class))
+                .purgeFraudResults(Instant.now().minus(Duration.ofDays(3)), 100);
+
+        assertThat(owner().queryForList("select id from outbox where aggregate_id = ?", UUID.class, transfer))
+                .isEmpty();
+        // Stored after the deletion in the log: once it arrives, a record of the deletion would have too.
+        store(TRACEPARENT, cleared(transfer, sender, "following"));
+        assertThat(modelVersionsOf(awaitRecords(transfer, 2))).containsExactly("deleted", "following");
+    }
+
+    @Test
     void resultsStoredWhileTheConnectorIsStoppedArePublishedInOrderWhenItRestarts() throws Exception {
         UUID transfer = UUID.randomUUID();
         UUID sender = UUID.randomUUID();

@@ -91,16 +91,7 @@ Generated sources are under each module's `target/generated-sources/` (not versi
 
 ## Running the stack locally
 
-The Docker Compose stack runs the API gateway, the ledger, the transfer orchestrator and the
-fraud service with their databases, Kafka, Redis and Keycloak. The gateway on port 8080 is the
-entry a client uses: it checks the token and routes each call to the orchestrator or the
-ledger. The ledger and the orchestrator start
-with the `local` profile: the ledger seeds sample accounts (`marco` holds 150000.00 EUR).
-The orchestrator and the ledger refuse a call without a valid token, and the orchestrator's own
-calls to the ledger carry a token of its own, which the ledger's gRPC API admits. The ledger's
-REST API serves each token's owner their own wallet.
-The stack sends the client secret and the bearer tokens over plain HTTP and gRPC, with the realm's
-`sslRequired` at `none`: that is for a local stack only, anywhere else both need TLS.
+The Docker Compose stack runs the API gateway, the ledger, the transfer orchestrator and the fraud service with their databases, Kafka, Redis, Keycloak and the schema registry. The gateway on port 8080 is the entry a client uses: it checks the token and routes each call to the orchestrator or the ledger. The ledger and the orchestrator start with the `local` profile: the ledger seeds sample accounts (`marco` holds 150000.00 EUR). The orchestrator and the ledger refuse a call without a valid token, and the orchestrator's own calls to the ledger carry a token of its own, which the ledger's gRPC API admits. The ledger's REST API serves each token's owner their own wallet. The stack sends the client secret and the bearer tokens over plain HTTP and gRPC, with the realm's `sslRequired` at `none`: that is for a local stack only, anywhere else both need TLS.
 
 ```bash
 cp .env.example .env     # then fill in every empty password
@@ -108,9 +99,7 @@ cp infra/keycloak.env.example infra/keycloak.env    # and the sample users' pass
 docker compose --env-file .env -f infra/docker-compose.yml up --build
 ```
 
-The published ports (8080 to 8083, 8180, the databases, Redis and Kafka) are bound on
-`127.0.0.1` only: the stack sends its tokens over plain HTTP, so no other machine reaches it.
-They must be free on the host, so stop any other stack first.
+The published ports (8080 to 8084, 8180, the databases, Redis and Kafka) are bound on `127.0.0.1` only: the stack sends its tokens over plain HTTP, so no other machine reaches it. They must be free on the host, so stop any other stack first.
 
 Actuator has a port of its own on every service, never published to the host: gateway 9080, ledger 9081, orchestrator 9082, fraud service 9083. Only the stack's network reaches them, and the application ports serve no Actuator endpoint. `GET /actuator/health` answers `{"status":"UP"}` there with no credential, and the Compose health checks read it. `GET /actuator/prometheus` answers only to the scraper's credential (HTTP Basic, user `SCRAPER_USERNAME`, password `SCRAPER_PASSWORD`): `401` with no credential or with a user token. Health and Prometheus are the only endpoints exposed.
 
@@ -139,6 +128,14 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 | `KEYCLOAK_REALM_DIR` | directory of the realm file Keycloak imports | `infra/keycloak` |
 | `KEYCLOAK_ENV_FILE` | env file that gives the realm's users their passwords | `infra/keycloak.env` |
 | `MAVEN_MIRROR_URL` | optional Maven mirror used by the image builds | empty |
+
+### Schema registry
+
+Apicurio keeps the Avro schemas of the events in a database of its own and serves Confluent's API on `http://localhost:8084/apis/ccompat/v7`. It takes any call without a credential, which only a local stack allows. Once the topics are created, `schema-init` sets the `BACKWARD` rule of each schema of `contracts/src/main/resources/avro/`, registers it under the full name of its record, and exits; the orchestrator and the fraud service start after it. A second start registers nothing new. A schema the rule refuses stops the start: `docker compose logs schema-init` gives the registry's reason.
+
+```bash
+curl -s http://localhost:8084/apis/ccompat/v7/subjects
+```
 
 ### Recreating the Kafka data
 

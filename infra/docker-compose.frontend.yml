@@ -13,6 +13,8 @@ services:
     ports: !reset []
   redis:
     ports: !reset []
+  apicurio:
+    ports: !reset []
   fraud-detection-service:
     ports: !reset []
   api-gateway:

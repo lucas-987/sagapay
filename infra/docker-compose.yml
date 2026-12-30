@@ -151,6 +151,63 @@ services:
         done
         echo "topics created"
 
+  # The registry of the event schemas has a database of its own, as every service does.
+  postgres-apicurio:
+    logging: *container-logs
+    image: postgres:17
+    environment:
+      POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
+      POSTGRES_PASSWORD: ${SAGAPAY_DB_PASSWORD}
+      POSTGRES_DB: registry_svc
+    volumes:
+      - pgdata-apicurio:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d registry_svc"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # The schema registry, reached through Confluent's API under /apis/ccompat/v7. Local only: it takes
+  # any call without a credential.
+  apicurio:
+    logging: *container-logs
+    image: quay.io/apicurio/apicurio-registry:3.4.1
+    depends_on:
+      postgres-apicurio:
+        condition: service_healthy
+    environment:
+      APICURIO_STORAGE_KIND: sql
+      APICURIO_STORAGE_SQL_KIND: postgresql
+      APICURIO_DATASOURCE_URL: jdbc:postgresql://postgres-apicurio:5432/registry_svc
+      APICURIO_DATASOURCE_USERNAME: ${SAGAPAY_DB_USERNAME:-sagapay}
+      APICURIO_DATASOURCE_PASSWORD: ${SAGAPAY_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:8084:8080"
+    healthcheck:
+      # Readiness is served on the image's management port, which is not published.
+      test: ["CMD-SHELL", "curl -sf -o /dev/null http://localhost:9000/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+  # Sets the compatibility rule of each event schema and registers it, then exits.
+  schema-init:
+    logging: *container-logs
+    image: node:26.15.0-alpine
+    user: node
+    depends_on:
+      apicurio:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    command: ["node", "/scripts/registry/register-schemas.mjs", "/schemas"]
+    environment:
+      SCHEMA_REGISTRY_URL: http://apicurio:8080/apis/ccompat/v7
+    volumes:
+      - ./scripts/registry:/scripts/registry:ro
+      - ../contracts/src/main/resources/avro:/schemas:ro
+
   transfer-orchestrator:
     logging: *container-logs
     build:
@@ -164,6 +221,8 @@ services:
       # The broker creates no topic on first use: the service starts once kafka-init has created
       # the topics it reads and writes.
       kafka-init:
+        condition: service_completed_successfully
+      schema-init:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:8082:8082"
@@ -252,6 +311,8 @@ services:
       # The broker creates no topic on first use: the service starts once kafka-init has created
       # the topics it reads and writes.
       kafka-init:
+        condition: service_completed_successfully
+      schema-init:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:8083:8083"
@@ -504,6 +565,7 @@ volumes:
   pgdata:
   pgdata-orchestrator:
   pgdata-fraud:
+  pgdata-apicurio:
   # The services' rolling log files, written with or without the observability profile.
   api-gateway-logs:
   ledger-accounts-service-logs:

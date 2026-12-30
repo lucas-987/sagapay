@@ -5,14 +5,10 @@ info:
   description: >-
     Kafka is the only asynchronous channel. Both topics carry CloudEvents, `type` = `<Event>.v1`,
     and the event id is the id of the outbox row the event is published from, so a replay carries
-    the same id. On `payments.transfers` an event is in binary content mode: its attributes are
-    Kafka headers prefixed with `ce_`, and its value is the Avro record of the event, in the message
-    format of the schema registry (a zero byte, the four-byte identifier of the schema, the binary
-    record), with the schema registered under the full name of the record. On
-    `payments.fraud.results` an event is in structured content mode: the value is a JSON envelope
-    and `data` = the payload of the event. The `data` of a fraud result also has an Avro schema,
-    which its message refers to: it holds the same fields, without `decision`, which the name of the
-    record says. The fraud service does not encode with it yet.
+    the same id. An event is in binary content mode: its attributes are Kafka headers prefixed with
+    `ce_`, and its value is the Avro record of the event, in the message format of the schema
+    registry (a zero byte, the four-byte identifier of the schema, the binary record), with the
+    schema registered under the full name of the record.
 servers:
   kafka:
     host: kafka:9092
@@ -32,7 +28,9 @@ channels:
       TransferFailed: { $ref: '#/components/messages/TransferFailed' }
   payments.fraud.results:
     address: payments.fraud.results
-    description: Outcome of the fraud screening of a transfer, keyed by `transferId`.
+    description: >-
+      Outcome of the fraud screening of a transfer, keyed by `transferId`. Each result has its own
+      record; the result is in the `ce_type` header and in the name of the record.
     messages:
       TransferCleared: { $ref: '#/components/messages/TransferCleared' }
       TransferFlagged: { $ref: '#/components/messages/TransferFlagged' }
@@ -59,7 +57,9 @@ operations:
   applyFraudResults:
     action: receive
     channel: { $ref: '#/channels/payments.fraud.results' }
-    summary: transfer-orchestrator (group `orchestrator-fraud`) applies the decision.
+    summary: >-
+      transfer-orchestrator (group `orchestrator-fraud`) applies the decision. A record it cannot
+      use, an unknown type or version included, goes to `payments.fraud.results.DLT`.
 
 components:
   messages:
@@ -134,82 +134,55 @@ components:
     TransferCleared:
       name: TransferCleared
       title: TransferCleared
-      externalDocs:
-        description: Avro schema of the data
-        url: ../avro/TransferCleared.avsc
       summary: The screening cleared the transfer.
-      contentType: application/json
-      payload:
+      contentType: avro/binary
+      headers:
         allOf:
-          - $ref: '#/components/schemas/CloudEvent'
+          - $ref: '#/components/schemas/FraudResultEventHeaders'
           - properties:
-              type: { const: TransferCleared.v1 }
-              data: { $ref: '#/components/schemas/TransferClearedData' }
+              ce_type: { const: TransferCleared.v1 }
+      payload:
+        schemaFormat: 'application/vnd.apache.avro;version=1.9.0'
+        schema: { $ref: '../avro/TransferCleared.avsc' }
     TransferFlagged:
       name: TransferFlagged
       title: TransferFlagged
-      externalDocs:
-        description: Avro schema of the data
-        url: ../avro/TransferFlagged.avsc
       summary: The screening flagged the transfer.
-      contentType: application/json
-      payload:
+      contentType: avro/binary
+      headers:
         allOf:
-          - $ref: '#/components/schemas/CloudEvent'
+          - $ref: '#/components/schemas/FraudResultEventHeaders'
           - properties:
-              type: { const: TransferFlagged.v1 }
-              data: { $ref: '#/components/schemas/TransferFlaggedData' }
+              ce_type: { const: TransferFlagged.v1 }
+      payload:
+        schemaFormat: 'application/vnd.apache.avro;version=1.9.0'
+        schema: { $ref: '../avro/TransferFlagged.avsc' }
   schemas:
-    CloudEvent:
+    CloudEventHeaders:
       type: object
-      required: [id, source, type, time, subject, data]
-      properties:
-        id: { type: string, format: uuid }
-        source: { type: string, description: Producing service, example: transfer-orchestrator }
-        type: { type: string, example: TransferPosted.v1 }
-        time: { type: string, format: date-time }
-        subject: { type: string, description: Id of the transfer }
-        traceparent:
-          {
-            type: [string, 'null'],
-            description: Null in the body; the W3C header travels as a Kafka header,
-          }
-        data: { type: object }
-    TransferEventHeaders:
-      type: object
-      description: The Kafka headers of an event of `payments.transfers`.
+      description: The Kafka headers every event carries, on both topics.
       required: [ce_specversion, ce_id, ce_source, ce_type, ce_subject, ce_time]
       properties:
         ce_specversion: { const: '1.0' }
         ce_id: { type: string, format: uuid, description: Id of the outbox row }
-        ce_source: { const: transfer-orchestrator }
-        ce_type: { type: string, example: TransferPosted.v1 }
+        ce_type: { type: string, description: The event and its major version }
         ce_subject: { type: string, format: uuid, description: Id of the transfer }
         ce_time: { type: string, format: date-time }
-        traceparent: { type: string, description: W3C trace context, absent outside any trace }
-    FraudResultPayload:
+        traceparent:
+          type: [string, 'null']
+          description:
+            W3C trace context, a header with no value for an event written outside any trace
+    TransferEventHeaders:
       type: object
-      description: The fields every payload of `payments.fraud.results` carries.
-      required: [transferId, senderId, decision, score, reasons, modelVersion, ts]
-      properties:
-        transferId: { type: string, format: uuid }
-        senderId: { type: string, format: uuid }
-        decision: { type: string, enum: [CLEARED, FLAGGED] }
-        score: { type: number, minimum: 0, maximum: 1 }
-        reasons:
-          type: array
-          items: { type: string, enum: [VELOCITY, NEW_RECIPIENT, AMOUNT_ROUND] }
-        modelVersion: { type: string }
-        ts: { type: string, format: date-time }
-    TransferClearedData:
+      description: The Kafka headers of an event of `payments.transfers`.
       allOf:
-        - $ref: '#/components/schemas/FraudResultPayload'
-        - type: object
-          properties:
-            decision: { const: CLEARED }
-    TransferFlaggedData:
+        - $ref: '#/components/schemas/CloudEventHeaders'
+        - properties:
+            ce_source: { const: transfer-orchestrator }
+    FraudResultEventHeaders:
+      type: object
+      description: The Kafka headers of an event of `payments.fraud.results`.
       allOf:
-        - $ref: '#/components/schemas/FraudResultPayload'
-        - type: object
-          properties:
-            decision: { const: FLAGGED }
+        - $ref: '#/components/schemas/CloudEventHeaders'
+        - properties:
+            ce_source: { const: fraud-detection-service }

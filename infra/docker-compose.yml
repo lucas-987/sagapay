@@ -91,6 +91,9 @@ services:
       POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
       POSTGRES_PASSWORD: ${SAGAPAY_DB_PASSWORD}
       POSTGRES_DB: orchestrator_svc
+    # Debezium reads the outbox from the log. A slot whose connector stays stopped is dropped beyond the limit, so
+    # that it cannot fill the disk of the database: the events it had not read are then not published.
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=1GB"]
     ports:
       - "127.0.0.1:5433:5432"
     volumes:
@@ -144,7 +147,7 @@ services:
       - |
         set -e
         for topic in payments.transfers payments.fraud.results payments.transfers.DLT payments.fraud.results.DLT \
-            __debezium-heartbeat.fraud; do
+            __debezium-heartbeat.fraud __debezium-heartbeat.orchestrator; do
           partitions=6
           case "$$topic" in *.DLT|__debezium-heartbeat.*) partitions=1 ;; esac
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
@@ -210,8 +213,8 @@ services:
       - ./scripts/registry:/scripts/registry:ro
       - ../contracts/src/main/resources/avro:/schemas:ro
 
-  # Kafka Connect, with Debezium: it publishes the outbox of the fraud service. Its REST API takes any call, so it is
-  # not published; `docker compose exec connect curl http://localhost:8083/connectors` reaches it.
+  # Kafka Connect, with Debezium: it publishes the outboxes of the orchestrator and of the fraud service. Its REST API
+  # takes any call, so it is not published; `docker compose exec connect curl http://localhost:8083/connectors` reaches it.
   connect:
     logging: *container-logs
     image: quay.io/debezium/connect:3.7.1.Final
@@ -233,6 +236,7 @@ services:
       CONNECT_CONFIG_PROVIDERS: env
       CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
       FRAUD_CONNECTOR_PASSWORD: ${FRAUD_CONNECTOR_PASSWORD}
+      ORCHESTRATOR_CONNECTOR_PASSWORD: ${ORCHESTRATOR_CONNECTOR_PASSWORD}
     healthcheck:
       test: ["CMD", "curl", "-sf", "-o", "/dev/null", "http://localhost:8083/connectors"]
       interval: 5s
@@ -346,6 +350,48 @@ services:
       retries: 10
       start_period: 20s
 
+  # The same for the orchestrator, whose table is also created by the migrations it runs when it starts.
+  orchestrator-outbox-init:
+    logging: *container-logs
+    image: postgres:17
+    depends_on:
+      transfer-orchestrator:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres-orchestrator
+      PGDATABASE: orchestrator_svc
+      PGUSER: ${SAGAPAY_DB_USERNAME:-sagapay}
+      PGPASSWORD: ${SAGAPAY_DB_PASSWORD}
+      ORCHESTRATOR_CONNECTOR_PASSWORD: ${ORCHESTRATOR_CONNECTOR_PASSWORD}
+    command: ["sh", "/debezium/create-orchestrator-outbox.sh"]
+    volumes:
+      - ./debezium:/debezium:ro
+
+  # Creates or updates the connector of the orchestrator, then exits. The gateway starts after it, so that no
+  # transfer is accepted before the slot that keeps its events exists.
+  orchestrator-connector-init:
+    logging: *container-logs
+    image: quay.io/debezium/connect:3.7.1.Final
+    depends_on:
+      connect:
+        condition: service_healthy
+      orchestrator-outbox-init:
+        condition: service_completed_successfully
+    entrypoint:
+      - curl
+      - --silent
+      - --show-error
+      - --fail-with-body
+      - --request
+      - PUT
+      - --header
+      - "Content-Type: application/json"
+      - --data
+      - "@/debezium/orchestrator-outbox-connector.json"
+      - http://connect:8083/connectors/orchestrator-outbox/config
+    volumes:
+      - ./debezium:/debezium:ro
+
   postgres-fraud:
     logging: *container-logs
     image: postgres:17
@@ -440,6 +486,8 @@ services:
         condition: service_healthy
       ledger-accounts-service:
         condition: service_healthy
+      orchestrator-connector-init:
+        condition: service_completed_successfully
     ports:
       # The host side can move when another program holds 8080 on the machine; the gateway always
       # listens on 8080 inside the network.

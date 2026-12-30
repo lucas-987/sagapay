@@ -10,4 +10,6 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties(prefix = "outbox")
 public record OutboxProperties(
-        @Positive long pollIntervalMs, @Min(1) int batchSize) {}
+        @Positive long pollIntervalMs,
+        @Min(1) int batchSize,
+        @Positive int maxPayloadBytes) {}

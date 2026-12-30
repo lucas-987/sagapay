@@ -11,9 +11,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.kafka.core.KafkaTemplate;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -34,19 +34,14 @@ class FraudResultOutboxRelayJobTraceparentTest {
     private final FraudResultOutboxTable outbox = mock(FraudResultOutboxTable.class);
 
     @SuppressWarnings("unchecked")
-    private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+    private final KafkaTemplate<String, byte[]> kafka = mock(KafkaTemplate.class);
 
     private final Tracer tracer = mock(Tracer.class);
     private final Span span = mock(Span.class);
     private final TraceContext context = mock(TraceContext.class);
 
     private final FraudResultOutboxRelayJob relay = new FraudResultOutboxRelayJob(
-            outbox,
-            kafka,
-            JsonMapper.builder().build(),
-            tracer,
-            new OutboxProperties(500, 100),
-            "payments.fraud.results");
+            outbox, kafka, tracer, new OutboxProperties(500, 100, 65536), "payments.fraud.results");
 
     private void oneRowToPublish() {
         when(tracer.nextSpan()).thenReturn(span);
@@ -57,8 +52,13 @@ class FraudResultOutboxRelayJobTraceparentTest {
         when(context.spanId()).thenReturn(SPAN_ID);
         when(outbox.tryLockPublisher()).thenReturn(true);
         when(outbox.listPublishable(100))
-                .thenReturn(List.of(
-                        new PublishableEvent(UUID.randomUUID(), UUID.randomUUID(), "TransferCleared", "{}", null)));
+                .thenReturn(List.of(new PublishableEvent(
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        "TransferCleared.v1",
+                        new byte[] {1},
+                        null,
+                        Instant.EPOCH)));
     }
 
     @ParameterizedTest(name = "sampled={0}")
@@ -71,7 +71,7 @@ class FraudResultOutboxRelayJobTraceparentTest {
         relay.drain();
 
         @SuppressWarnings("unchecked")
-        ArgumentCaptor<ProducerRecord<String, String>> sent = ArgumentCaptor.forClass(ProducerRecord.class);
+        ArgumentCaptor<ProducerRecord<String, byte[]>> sent = ArgumentCaptor.forClass(ProducerRecord.class);
         verify(kafka).send(sent.capture());
         assertThat(new String(
                         sent.getValue().headers().lastHeader("traceparent").value(), StandardCharsets.UTF_8))
@@ -119,15 +119,16 @@ class FraudResultOutboxRelayJobTraceparentTest {
                 .thenReturn(List.of(new PublishableEvent(
                         UUID.randomUUID(),
                         UUID.randomUUID(),
-                        "TransferCleared",
-                        "{}",
-                        "00-" + TRACE_ID + "-" + SPAN_ID + "-" + storedFlags)));
+                        "TransferCleared.v1",
+                        new byte[] {1},
+                        "00-" + TRACE_ID + "-" + SPAN_ID + "-" + storedFlags,
+                        Instant.EPOCH)));
         when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null));
 
         relay.drain();
 
         @SuppressWarnings("unchecked")
-        ArgumentCaptor<ProducerRecord<String, String>> sent = ArgumentCaptor.forClass(ProducerRecord.class);
+        ArgumentCaptor<ProducerRecord<String, byte[]>> sent = ArgumentCaptor.forClass(ProducerRecord.class);
         verify(kafka).send(sent.capture());
         assertThat(new String(
                         sent.getValue().headers().lastHeader("traceparent").value(), StandardCharsets.UTF_8))
@@ -141,8 +142,13 @@ class FraudResultOutboxRelayJobTraceparentTest {
     void aRowStoredWithAnUnreadableTraceIsPublishedInANewSpan(String stored) {
         oneRowToPublish();
         when(outbox.listPublishable(100))
-                .thenReturn(List.of(
-                        new PublishableEvent(UUID.randomUUID(), UUID.randomUUID(), "TransferCleared", "{}", stored)));
+                .thenReturn(List.of(new PublishableEvent(
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        "TransferCleared.v1",
+                        new byte[] {1},
+                        stored,
+                        Instant.EPOCH)));
         when(context.sampled()).thenReturn(true);
         when(kafka.send(any(ProducerRecord.class))).thenReturn(CompletableFuture.completedFuture(null));
 

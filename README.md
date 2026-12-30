@@ -137,9 +137,9 @@ Apicurio keeps the Avro schemas of the events in a database of its own and serve
 curl -s http://localhost:8084/apis/ccompat/v7/subjects
 ```
 
-The transfer orchestrator encodes an event of `payments.transfers` in the transaction that writes it, and the outbox row holds the bytes Kafka receives. An event longer than `OUTBOX_MAX_PAYLOAD_BYTES` (65536 by default, well under what Kafka accepts) fails that transaction. The orchestrator and the fraud service find the registry at `SCHEMA_REGISTRY_URL` and give up on a call after `SCHEMA_REGISTRY_TIMEOUT_MS` (5000 by default). Each loads the schemas it needs when it starts: a running service goes on without the registry, and a service does not start without it.
+The transfer orchestrator encodes an event of `payments.transfers`, and the fraud service a result of `payments.fraud.results`, in the transaction that writes it, and the outbox row holds the bytes Kafka receives. An event longer than `OUTBOX_MAX_PAYLOAD_BYTES` (65536 by default, well under what Kafka accepts) fails that transaction. The orchestrator and the fraud service write and read the events with Apicurio's Avro serializers, in Confluent's message format. They find the registry's own API at `SCHEMA_REGISTRY_URL` and give up on a call after `SCHEMA_REGISTRY_TIMEOUT_MS` (5000 by default). Each loads the schemas it needs when it starts: a running service goes on without the registry, and a service does not start without it.
 
-To read the event a row holds, give its payload in hexadecimal to the decoder that ships in the orchestrator's image, from `infra/`:
+To read the event a row holds, give its payload in hexadecimal to the decoder that ships in the orchestrator's image, from the root of the repository. For a fraud result, read the row from the database of the fraud service instead (`postgres-fraud`, `fraud_svc`):
 
 ```bash
 compose() { docker compose --env-file .env -f infra/docker-compose.yml "$@"; }

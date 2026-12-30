@@ -19,7 +19,7 @@ class FraudRoleGrantsTest {
             "insert into fraud_cases (transfer_id, sender_id, amount, currency, score, reasons)"
                     + " values (gen_random_uuid(), gen_random_uuid(), 10, 'EUR', 0.5, array['VELOCITY'])";
     private static final String INSERT_OUTBOX = "insert into outbox (aggregate_type, aggregate_id, event_type, payload)"
-            + " values ('FraudCase', gen_random_uuid(), 'TransferCleared', '{}'::jsonb)";
+            + " values ('FraudCase', gen_random_uuid(), 'TransferCleared.v1', ''::bytea)";
     private static final String INSERT_PROCESSED =
             "insert into processed_events (event_id, consumer)" + " values (gen_random_uuid(), 'transfers')";
 

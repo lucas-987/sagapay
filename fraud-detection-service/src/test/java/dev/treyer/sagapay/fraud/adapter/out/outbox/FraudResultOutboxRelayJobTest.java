@@ -11,8 +11,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -22,8 +20,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
@@ -71,8 +67,6 @@ class FraudResultOutboxRelayJobTest {
     @MockitoSpyBean
     private KafkaTemplate kafka;
 
-    private final JsonMapper jsonMapper = JsonMapper.builder().build();
-
     // The outbox is shared by the tests of this class: start each one with nothing left to send.
     @BeforeEach
     void startWithAnEmptyOutbox() {
@@ -82,47 +76,53 @@ class FraudResultOutboxRelayJobTest {
 
     private static final OffsetDateTime T0 = OffsetDateTime.of(2026, 3, 1, 10, 0, 0, 0, ZoneOffset.UTC);
 
+    private static final byte[] PAYLOAD = {0, 0, 0, 0, 7, 42};
+
     private UUID insertRowCreatedAt(OffsetDateTime createdAt, UUID transfer) {
         UUID id = UUID.randomUUID();
         jdbc.update(
                 "insert into outbox (id, aggregate_type, aggregate_id, event_type, payload, created_at)"
-                        + " values (?, 'Transfer', ?, 'TransferCleared', cast(? as jsonb), ?)",
+                        + " values (?, 'Transfer', ?, 'TransferCleared.v1', ?, ?)",
                 id,
                 transfer,
-                "{\"transferId\":\"" + transfer + "\"}",
+                PAYLOAD,
                 createdAt);
         return id;
     }
 
-    private static ProducerRecord<String, String> recordKeyedBy(UUID transfer) {
-        return argThat((ProducerRecord<String, String> r) -> transfer.toString().equals(r.key()));
+    private static ProducerRecord<String, byte[]> recordKeyedBy(UUID transfer) {
+        return argThat((ProducerRecord<String, byte[]> r) -> transfer.toString().equals(r.key()));
     }
 
-    private UUID insertRow(UUID id, UUID transfer, String eventType, String payload) {
+    private UUID insertRow(UUID transfer) {
+        UUID id = UUID.randomUUID();
         jdbc.update(
                 "insert into outbox (id, aggregate_type, aggregate_id, event_type, payload)"
-                        + " values (?, 'Transfer', ?, ?, cast(? as jsonb))",
+                        + " values (?, 'Transfer', ?, 'TransferCleared.v1', ?)",
                 id,
                 transfer,
-                eventType,
-                payload);
+                PAYLOAD);
         return id;
+    }
+
+    private static String idOf(ConsumerRecord<String, byte[]> record) {
+        return new String(record.headers().lastHeader("ce_id").value(), StandardCharsets.UTF_8);
     }
 
     private void insertResult(UUID transfer, @Nullable String traceparent) {
         jdbc.update(
                 "insert into outbox (id, aggregate_type, aggregate_id, event_type, payload, traceparent)"
-                        + " values (?, 'Transfer', ?, 'TransferCleared', cast(? as jsonb), ?)",
+                        + " values (?, 'Transfer', ?, 'TransferCleared.v1', ?, ?)",
                 UUID.randomUUID(),
                 transfer,
-                "{\"transferId\":\"" + transfer + "\"}",
+                PAYLOAD,
                 traceparent);
     }
 
     private String publishedTraceparentOf(UUID transfer, @Nullable String traceparent) {
         insertResult(transfer, traceparent);
         relay.drain();
-        List<ConsumerRecord<String, String>> records = recordsOf(transfer);
+        List<ConsumerRecord<String, byte[]>> records = recordsOf(transfer);
         assertThat(records).hasSize(1);
         return new String(records.get(0).headers().lastHeader("traceparent").value(), StandardCharsets.UTF_8);
     }
@@ -149,7 +149,7 @@ class FraudResultOutboxRelayJobTest {
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
-    private List<ConsumerRecord<String, String>> recordsOf(UUID transfer) {
+    private List<ConsumerRecord<String, byte[]>> recordsOf(UUID transfer) {
         return FraudResultsTopic.recordsKeyedBy(consumerFactory, transfer.toString());
     }
 
@@ -162,66 +162,34 @@ class FraudResultOutboxRelayJobTest {
     @DisplayName("A fraud result republished after a crash keeps its identity")
     void aResultPublishedTwiceKeepsTheIdentityOfItsRow() {
         UUID transfer = UUID.randomUUID();
-        UUID rowId = insertRow(UUID.randomUUID(), transfer, "TransferCleared", "{\"transferId\":\"" + transfer + "\"}");
+        UUID rowId = insertRow(transfer);
         relay.drain();
         jdbc.update("update outbox set published_at = null where id = ?", rowId);
 
         relay.drain();
 
-        List<ConsumerRecord<String, String>> records = recordsOf(transfer);
-        assertThat(records).hasSize(2);
-        assertThat(records.stream()
-                        .map(r -> jsonMapper.readTree(r.value()).get("id").asString()))
-                .containsExactly(rowId.toString(), rowId.toString());
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @CsvSource({"TransferCleared,CLEARED", "TransferFlagged,FLAGGED"})
-    void aRowIsPublishedAsACloudEventKeyedByTheTransfer(String eventType, String decision) {
-        UUID transfer = UUID.randomUUID();
-        UUID sender = UUID.randomUUID();
-        UUID rowId = insertRow(
-                UUID.randomUUID(),
-                transfer,
-                eventType,
-                "{\"transferId\":\"%s\",\"senderId\":\"%s\",\"decision\":\"%s\",\"score\":0.7,\"reasons\":[\"NEW_RECIPIENT\"],\"modelVersion\":\"rules-v1\",\"ts\":\"2026-03-01T10:15:30Z\"}"
-                        .formatted(transfer, sender, decision));
-
-        relay.drain();
-
-        List<ConsumerRecord<String, String>> records = recordsOf(transfer);
-        assertThat(records).hasSize(1);
-        ConsumerRecord<String, String> record = records.getFirst();
-        assertThat(record.key()).isEqualTo(transfer.toString());
-        // The envelope time is drawn at each publish: it is the only field left out of the comparison.
-        ObjectNode event = (ObjectNode) jsonMapper.readTree(record.value());
-        assertThat(event.remove("time")).isNotNull();
-        assertThat(event)
-                .isEqualTo(jsonMapper.readTree(
-                        "{\"id\":\"%s\",\"source\":\"fraud-detection-service\",\"type\":\"%s.v1\",\"subject\":\"%s\",\"traceparent\":null,\"data\":{\"transferId\":\"%s\",\"senderId\":\"%s\",\"decision\":\"%s\",\"score\":0.7,\"reasons\":[\"NEW_RECIPIENT\"],\"modelVersion\":\"rules-v1\",\"ts\":\"2026-03-01T10:15:30Z\"}}"
-                                .formatted(rowId, eventType, transfer, transfer, sender, decision)));
+        assertThat(recordsOf(transfer).stream().map(r -> idOf(r))).containsExactly(rowId.toString(), rowId.toString());
         assertThat(isPublished(rowId)).isTrue();
     }
 
     @Test
-    void theTraceContextTravelsInATraceparentHeaderNotInThePayload() {
+    void theTraceContextTravelsInATraceparentHeader() {
         UUID transfer = UUID.randomUUID();
-        insertRow(UUID.randomUUID(), transfer, "TransferCleared", "{\"transferId\":\"" + transfer + "\"}");
+        insertRow(transfer);
 
         relay.drain();
 
-        ConsumerRecord<String, String> record = recordsOf(transfer).getFirst();
+        ConsumerRecord<String, byte[]> record = recordsOf(transfer).getFirst();
         String traceparent =
                 new String(record.headers().lastHeader("traceparent").value(), StandardCharsets.UTF_8);
         assertThat(traceparent).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
-        assertThat(jsonMapper.readTree(record.value()).get("traceparent").isNull())
-                .isTrue();
+        assertThat(record.value()).isEqualTo(PAYLOAD);
     }
 
     @Test
     void aRowAlreadyPublishedIsNotPublishedAgain() {
         UUID transfer = UUID.randomUUID();
-        insertRow(UUID.randomUUID(), transfer, "TransferCleared", "{\"transferId\":\"" + transfer + "\"}");
+        insertRow(transfer);
         relay.drain();
 
         relay.drain();
@@ -240,7 +208,7 @@ class FraudResultOutboxRelayJobTest {
     void aDrainSendsAtMostOneHundredRowsAndTheNextOneTakesTheRest() {
         jdbc.update("""
                 insert into outbox (aggregate_type, aggregate_id, event_type, payload, created_at)
-                select 'Transfer', gen_random_uuid(), 'TransferCleared', '{}'::jsonb,
+                select 'Transfer', gen_random_uuid(), 'TransferCleared.v1', ''::bytea,
                        timestamptz '2026-04-01 10:00:00+00' + n * interval '1 second'
                 from generate_series(1, 101) n
                 """);
@@ -274,7 +242,7 @@ class FraudResultOutboxRelayJobTest {
         relay.drain();
 
         @SuppressWarnings("unchecked")
-        ArgumentCaptor<ProducerRecord<String, String>> sent = ArgumentCaptor.forClass(ProducerRecord.class);
+        ArgumentCaptor<ProducerRecord<String, byte[]>> sent = ArgumentCaptor.forClass(ProducerRecord.class);
         verify(kafka, times(3)).send(sent.capture());
         assertThat(sent.getAllValues().stream().map(ProducerRecord::key))
                 .containsExactly(oldest.toString(), middle.toString(), newest.toString());
@@ -346,8 +314,7 @@ class FraudResultOutboxRelayJobTest {
         jdbc.update("delete from outbox_quarantine where aggregate_id = ?", key);
         relay.drain();
 
-        assertThat(recordsOf(key).stream()
-                        .map(r -> jsonMapper.readTree(r.value()).get("id").asString()))
+        assertThat(recordsOf(key).stream().map(r -> idOf(r)))
                 .containsExactly(firstRow.toString(), secondRow.toString());
     }
 

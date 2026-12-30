@@ -1,5 +1,7 @@
 package dev.treyer.sagapay.fraud;
 
+import dev.treyer.sagapay.common.event.CloudEventHeaders;
+import dev.treyer.sagapay.fraud.v1.TransferFlagged;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -13,12 +15,8 @@ import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.testcontainers.kafka.KafkaContainer;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -45,7 +43,6 @@ class FraudResultPublishingTest {
     @Autowired
     private StringRedisTemplate redis;
 
-    private final JsonMapper jsonMapper = JsonMapper.builder().build();
     private final UUID sender = UUID.randomUUID();
     private final UUID recipient = UUID.randomUUID();
 
@@ -100,17 +97,24 @@ class FraudResultPublishingTest {
         sendReserved(UUID.randomUUID().toString(), transfer, "500.00");
         awaitPublished(transfer);
 
-        List<ConsumerRecord<String, String>> records =
+        List<ConsumerRecord<String, byte[]>> records =
                 FraudResultsTopic.recordsKeyedBy(consumerFactory, transfer.toString());
         assertThat(records).hasSize(1);
         assertThat(records.getFirst().key()).isEqualTo(transfer.toString());
-        JsonNode event = jsonMapper.readTree(records.getFirst().value());
-        assertThat(event.get("type").asString()).isEqualTo("TransferFlagged.v1");
-        ObjectNode result = (ObjectNode) event.get("data");
-        assertThat(Instant.parse(result.remove("ts").asString())).isNotNull();
-        assertThat(result).isEqualTo(jsonMapper.readTree("""
-                        {"transferId":"%s","senderId":"%s","decision":"FLAGGED","score":0.7000,\
-                        "reasons":["NEW_RECIPIENT","AMOUNT_ROUND"],"modelVersion":"rules-v1"}""".formatted(transfer, sender)));
+        assertThat(CloudEventHeaders.findHeaderValue(records.getFirst().headers(), CloudEventHeaders.TYPE))
+                .contains("TransferFlagged.v1");
+        TransferFlagged result = (TransferFlagged)
+                FraudResultTestPayloads.decode(records.getFirst().value());
+        assertThat(result)
+                .isEqualTo(new TransferFlagged(
+                        transfer,
+                        sender,
+                        0.7,
+                        List.of(
+                                dev.treyer.sagapay.fraud.v1.ScreeningRule.NEW_RECIPIENT,
+                                dev.treyer.sagapay.fraud.v1.ScreeningRule.AMOUNT_ROUND),
+                        "rules-v1",
+                        result.getTs()));
     }
 
     @Test

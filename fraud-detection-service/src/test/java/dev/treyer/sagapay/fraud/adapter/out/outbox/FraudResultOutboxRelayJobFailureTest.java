@@ -12,8 +12,8 @@ import org.mockito.ArgumentMatcher;
 import org.springframework.kafka.core.KafkaProducerException;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
-import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -36,32 +36,27 @@ class FraudResultOutboxRelayJobFailureTest {
     private final FraudResultOutboxTable outbox = mock(FraudResultOutboxTable.class);
 
     @SuppressWarnings("unchecked")
-    private final KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+    private final KafkaTemplate<String, byte[]> kafka = mock(KafkaTemplate.class);
 
     private final FraudResultOutboxRelayJob relay = new FraudResultOutboxRelayJob(
-            outbox,
-            kafka,
-            JsonMapper.builder().build(),
-            Tracer.NOOP,
-            new OutboxProperties(500, 100),
-            "payments.fraud.results");
+            outbox, kafka, Tracer.NOOP, new OutboxProperties(500, 100, 65536), "payments.fraud.results");
 
     private static final UUID KEY_1 = UUID.randomUUID();
     private static final UUID KEY_2 = UUID.randomUUID();
     private static final UUID KEY_3 = UUID.randomUUID();
 
     private static PublishableEvent row(UUID key) {
-        return new PublishableEvent(UUID.randomUUID(), key, "TransferCleared", "{}", null);
+        return new PublishableEvent(UUID.randomUUID(), key, "TransferCleared.v1", new byte[] {1}, null, Instant.EPOCH);
     }
 
-    private static ArgumentMatcher<ProducerRecord<String, String>> keyedBy(UUID key) {
+    private static ArgumentMatcher<ProducerRecord<String, byte[]>> keyedBy(UUID key) {
         return sent -> sent != null && key.toString().equals(sent.key());
     }
 
     @SuppressWarnings("unchecked")
     private void sendsSucceed() {
         when(kafka.send(any(ProducerRecord.class)))
-                .thenReturn(CompletableFuture.<SendResult<String, String>>completedFuture(null));
+                .thenReturn(CompletableFuture.<SendResult<String, byte[]>>completedFuture(null));
     }
 
     private void sendFailsFor(UUID key, Exception failure) {
@@ -126,21 +121,6 @@ class FraudResultOutboxRelayJobFailureTest {
         verify(kafka, times(1)).send(argThat(keyedBy(KEY_1)));
         verify(outbox, never()).markPublished(idOf(tooLarge));
         verify(outbox, never()).markPublished(idOf(sameKey));
-        verify(outbox).markPublished(idOf(otherKey));
-    }
-
-    @Test
-    @SuppressWarnings("unchecked")
-    void aPayloadThatIsNotJsonQuarantinesItsKeyWithoutSendingIt() {
-        PublishableEvent malformed =
-                new PublishableEvent(UUID.randomUUID(), KEY_1, "TransferCleared", "not json", null);
-        PublishableEvent otherKey = row(KEY_2);
-        rows(malformed, otherKey);
-
-        assertThatCode(relay::drain).doesNotThrowAnyException();
-
-        verify(outbox).quarantine(eq(KEY_1), eq(idOf(malformed)), any());
-        verify(kafka, times(1)).send(any(ProducerRecord.class));
         verify(outbox).markPublished(idOf(otherKey));
     }
 

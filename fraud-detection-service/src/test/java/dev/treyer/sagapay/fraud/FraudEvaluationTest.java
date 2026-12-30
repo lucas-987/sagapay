@@ -3,6 +3,8 @@ package dev.treyer.sagapay.fraud;
 import dev.treyer.sagapay.common.domain.Money;
 import dev.treyer.sagapay.fraud.application.port.in.EvaluateTransferUseCase;
 import dev.treyer.sagapay.fraud.domain.TransferWithReservedFunds;
+import dev.treyer.sagapay.fraud.v1.TransferCleared;
+import dev.treyer.sagapay.fraud.v1.TransferFlagged;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -64,6 +66,8 @@ import static org.awaitility.Awaitility.await;
 @ExtendWith(OutputCaptureExtension.class)
 class FraudEvaluationTest {
 
+    private final JsonMapper jsonMapper = JsonMapper.builder().build();
+
     private static final String TOPIC = "payments.transfers";
     private static final String DEAD_LETTER_TOPIC = "payments.transfers.DLT";
     private static final Duration PATIENCE = Duration.ofSeconds(60);
@@ -90,7 +94,6 @@ class FraudEvaluationTest {
     private DefaultErrorHandler errorHandler;
 
     private final List<String> failedDeliveries = new CopyOnWriteArrayList<>();
-    private final JsonMapper jsonMapper = JsonMapper.builder().build();
     private final UUID sender = UUID.randomUUID();
     private final UUID recipient = UUID.randomUUID();
 
@@ -173,17 +176,16 @@ class FraudEvaluationTest {
         return jdbc.queryForObject("select event_type from outbox where aggregate_id = ?", String.class, transfer);
     }
 
-    private String resultOf(UUID transfer) {
-        return jdbc.queryForObject("select payload::text from outbox where aggregate_id = ?", String.class, transfer);
-    }
-
     private List<String> reasonsOf(UUID transfer) {
-        return jsonMapper
-                .readTree(resultOf(transfer))
-                .get("reasons")
-                .valueStream()
-                .map(r -> r.asString())
-                .toList();
+        byte[] payload =
+                jdbc.queryForObject("select payload from outbox where aggregate_id = ?", byte[].class, transfer);
+        return switch (FraudResultTestPayloads.decode(payload)) {
+            case TransferCleared cleared ->
+                cleared.getReasons().stream().map(Enum::name).toList();
+            case TransferFlagged flagged ->
+                flagged.getReasons().stream().map(Enum::name).toList();
+            default -> throw new IllegalStateException("not a fraud result");
+        };
     }
 
     @Test
@@ -205,7 +207,7 @@ class FraudEvaluationTest {
         assertThat(flagged.get("transfer_outcome")).isNull();
         assertThat(flagged.get("score")).isEqualTo("0.7000");
         assertThat(flagged.get("reasons")).isEqualTo("NEW_RECIPIENT,AMOUNT_ROUND");
-        assertThat(outboxEventTypeOf(transfer)).isEqualTo("TransferFlagged");
+        assertThat(outboxEventTypeOf(transfer)).isEqualTo("TransferFlagged.v1");
     }
 
     @Test
@@ -283,7 +285,7 @@ class FraudEvaluationTest {
         assertThat(deadLetters.getFirst().value()).isEqualTo(notAvro);
         assertThat(headerOf(deadLetters.getFirst(), "ce_id")).isEqualTo(eventId);
         assertThat(headerOf(deadLetters.getFirst(), "ce_type")).isEqualTo("FundsReserved.v1");
-        assertThat(outboxEventTypeOf(transfer)).isEqualTo("TransferCleared");
+        assertThat(outboxEventTypeOf(transfer)).isEqualTo("TransferCleared.v1");
     }
 
     private static String headerOf(ConsumerRecord<?, ?> record, String name) {
@@ -433,7 +435,7 @@ class FraudEvaluationTest {
         assertThat(failedDeliveries).containsExactly(sender + " attempt 1");
         assertThat(processedEvents()).isEqualTo(processedBefore + 1);
         assertThat(outboxRows()).isEqualTo(outboxBefore + 1);
-        assertThat(outboxEventTypeOf(transfer)).isEqualTo("TransferCleared");
+        assertThat(outboxEventTypeOf(transfer)).isEqualTo("TransferCleared.v1");
     }
 
     @Test
@@ -500,8 +502,8 @@ class FraudEvaluationTest {
         sendReserved(UUID.randomUUID().toString(), sentAgain, recipient, "500.00");
         awaitResultFor(sentAgain);
 
-        assertThat(outboxEventTypeOf(blocked)).isEqualTo("TransferFlagged");
-        assertThat(outboxEventTypeOf(sentAgain)).isEqualTo("TransferFlagged");
+        assertThat(outboxEventTypeOf(blocked)).isEqualTo("TransferFlagged.v1");
+        assertThat(outboxEventTypeOf(sentAgain)).isEqualTo("TransferFlagged.v1");
         assertThat(reasonsOf(sentAgain)).containsExactly("NEW_RECIPIENT", "AMOUNT_ROUND");
     }
 
@@ -516,7 +518,7 @@ class FraudEvaluationTest {
         sendReserved(UUID.randomUUID().toString(), next, recipient, "500.00");
         awaitResultFor(next);
 
-        assertThat(outboxEventTypeOf(next)).isEqualTo("TransferCleared");
+        assertThat(outboxEventTypeOf(next)).isEqualTo("TransferCleared.v1");
         assertThat(reasonsOf(next)).containsExactly("AMOUNT_ROUND");
         assertThat(countOf("processed_events", "event_id", paid.toString())).isZero();
     }

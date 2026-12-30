@@ -3,6 +3,7 @@ package dev.treyer.sagapay.fraud.adapter.out.outbox;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,8 +35,7 @@ class FraudResultOutboxTable {
     /** Oldest first, without the rows of a quarantined key. */
     List<PublishableEvent> listPublishable(int limit) {
         return jdbc.sql("""
-                        select o.id, o.aggregate_id, o.event_type, o.payload::text as payload,
-                               o.traceparent
+                        select o.id, o.aggregate_id, o.event_type, o.payload, o.traceparent, o.created_at
                         from outbox o
                         where o.published_at is null
                           and not exists (select 1 from outbox_quarantine q where q.aggregate_id = o.aggregate_id)
@@ -47,8 +47,9 @@ class FraudResultOutboxTable {
                         rs.getObject("id", UUID.class),
                         rs.getObject("aggregate_id", UUID.class),
                         rs.getString("event_type"),
-                        rs.getString("payload"),
-                        rs.getString("traceparent")))
+                        rs.getBytes("payload"),
+                        rs.getString("traceparent"),
+                        rs.getObject("created_at", OffsetDateTime.class).toInstant()))
                 .list();
     }
 

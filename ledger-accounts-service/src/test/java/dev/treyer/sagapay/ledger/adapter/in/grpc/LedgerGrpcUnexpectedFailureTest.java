@@ -2,6 +2,7 @@ package dev.treyer.sagapay.ledger.adapter.in.grpc;
 
 import dev.treyer.sagapay.common.v1.Money;
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
+import dev.treyer.sagapay.ledger.adapter.in.scheduler.ReservationExpiryJob;
 import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
 import dev.treyer.sagapay.ledger.application.service.LedgerService;
 import dev.treyer.sagapay.ledger.security.TestJwtConfiguration;
@@ -32,10 +33,7 @@ import org.springframework.grpc.client.GrpcChannelFactory;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionSystemException;
-import tools.jackson.databind.json.JsonMapper;
 
-import java.util.Arrays;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -44,7 +42,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.when;
 
 /**
  * An exception no handler of the ledger expects ends the call {@code INTERNAL}, with none of
@@ -57,8 +54,6 @@ import static org.mockito.Mockito.when;
 @Import({TestcontainersConfiguration.class, TestJwtConfiguration.class})
 class LedgerGrpcUnexpectedFailureTest {
 
-    private static final String SERVICE = "sagapay.ledger.v1.LedgerService";
-
     private static final String INTERNAL_DETAIL = "connection pool exhausted";
 
     private static final String ACCOUNT = UUID.randomUUID().toString();
@@ -69,6 +64,10 @@ class LedgerGrpcUnexpectedFailureTest {
     /** One bean serves every use case of the ledger, so it is the one to replace. */
     @MockitoBean
     private LedgerService ledgerService;
+
+    /** Kept from running: it calls that bean on its own, in the middle of a test's stubbing. */
+    @MockitoBean
+    private ReservationExpiryJob reservationExpiryJob;
 
     @Autowired
     private GrpcChannelFactory channelFactory;
@@ -103,13 +102,17 @@ class LedgerGrpcUnexpectedFailureTest {
             assertThat(e).hasMessage("INTERNAL");
         });
 
-        Map<?, ?> line = theOnlyUnexpectedFailureLogged(output);
-        assertThat(line.get("level")).isEqualTo("ERROR");
-        assertThat(line.get("rpc.service")).isEqualTo(SERVICE);
-        assertThat(line.get("rpc.method")).isEqualTo(method);
+        Map<String, Object> line = GrpcCallRecords.theFieldsOfTheOnlyLine(output, "rpc failed unexpectedly");
         // The cause is only in the log: its type and message are what the operator needs.
-        assertThat((String) line.get("stack_trace"))
+        assertThat((String) line.remove("stack_trace"))
                 .startsWith(failure.getClass().getName() + ": " + INTERNAL_DETAIL);
+        // Differs on every run.
+        assertThat((String) line.remove("traceId")).matches("[0-9a-f]{32}");
+        assertThat(line)
+                .isEqualTo(Map.of(
+                        "level", "ERROR",
+                        "message", "rpc failed unexpectedly",
+                        "rpc.method", "sagapay.ledger.v1.LedgerService/" + method));
     }
 
     static Stream<Arguments> transientDatabaseFailures() {
@@ -138,7 +141,7 @@ class LedgerGrpcUnexpectedFailureTest {
     @Test
     void aFailureAHandlerMapsIsNotLogged(CapturedOutput output) {
         UUID unknown = UUID.randomUUID();
-        when(ledgerService.getBalance(any())).thenThrow(new AccountNotFoundException(unknown));
+        doThrow(new AccountNotFoundException(unknown)).when(ledgerService).getBalance(any());
 
         assertThatThrownBy(() -> callRpc("GetBalance")).isInstanceOfSatisfying(StatusRuntimeException.class, e -> {
             assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.NOT_FOUND);
@@ -150,11 +153,10 @@ class LedgerGrpcUnexpectedFailureTest {
 
     private void makeRpcThrow(String method, Throwable failure) {
         switch (method) {
-            case "ReserveFunds" ->
-                when(ledgerService.reserveFunds(any(), any(), any(), any())).thenThrow(failure);
+            case "ReserveFunds" -> doThrow(failure).when(ledgerService).reserveFunds(any(), any(), any(), any());
             case "PostTransfer" -> doThrow(failure).when(ledgerService).postTransfer(any(), any(), any(), any());
             case "ReleaseReservation" -> doThrow(failure).when(ledgerService).releaseReservation(any(), any());
-            case "GetBalance" -> when(ledgerService.getBalance(any())).thenThrow(failure);
+            case "GetBalance" -> doThrow(failure).when(ledgerService).getBalance(any());
             default -> throw new IllegalArgumentException(method);
         }
     }
@@ -185,14 +187,5 @@ class LedgerGrpcUnexpectedFailureTest {
                         GetBalanceRequest.newBuilder().setAccountId(ACCOUNT).build());
             default -> throw new IllegalArgumentException(method);
         }
-    }
-
-    private static Map<?, ?> theOnlyUnexpectedFailureLogged(CapturedOutput output) {
-        List<Map<?, ?>> lines = Arrays.stream(output.getOut().split("\n"))
-                .filter(line -> line.contains("rpc failed unexpectedly"))
-                .<Map<?, ?>>map(line -> JsonMapper.builder().build().readValue(line, Map.class))
-                .toList();
-        assertThat(lines).hasSize(1);
-        return lines.get(0);
     }
 }

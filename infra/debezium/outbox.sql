@@ -1,3 +1,5 @@
+\getenv connector_password CONNECTOR_PASSWORD
+
 -- The role reads the replication stream and nothing else: it holds no privilege on a table.
 SELECT format('CREATE ROLE %I', :'connector_role')
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'connector_role') \gexec

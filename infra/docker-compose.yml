@@ -143,9 +143,10 @@ services:
     command:
       - |
         set -e
-        for topic in payments.transfers payments.fraud.results payments.transfers.DLT payments.fraud.results.DLT; do
+        for topic in payments.transfers payments.fraud.results payments.transfers.DLT payments.fraud.results.DLT \
+            __debezium-heartbeat.fraud; do
           partitions=6
-          case "$$topic" in *.DLT) partitions=1 ;; esac
+          case "$$topic" in *.DLT|__debezium-heartbeat.*) partitions=1 ;; esac
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
             --create --if-not-exists --topic "$$topic" --partitions "$$partitions" --replication-factor 1
         done
@@ -209,6 +210,79 @@ services:
       - ./scripts/registry:/scripts/registry:ro
       - ../contracts/src/main/resources/avro:/schemas:ro
 
+  # Kafka Connect, with Debezium: it publishes the outbox of the fraud service. Its REST API takes any call, so it is
+  # not published; `docker compose exec connect curl http://localhost:8083/connectors` reaches it.
+  connect:
+    logging: *container-logs
+    image: quay.io/debezium/connect:3.7.1.Final
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: sagapay-connect
+      CONFIG_STORAGE_TOPIC: connect-configs
+      OFFSET_STORAGE_TOPIC: connect-offsets
+      STATUS_STORAGE_TOPIC: connect-status
+      # A single broker, as for the topics of the services.
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 1
+      # A connector names the password of its database role: the worker reads it from its environment, so the
+      # connector configuration that Kafka stores does not hold it.
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      FRAUD_CONNECTOR_PASSWORD: ${FRAUD_CONNECTOR_PASSWORD}
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "-o", "/dev/null", "http://localhost:8083/connectors"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+  # Creates the database role of the fraud connector, its publication and its replication slot, then exits. The
+  # table they refer to is created by the migrations of the fraud service, which run when it starts.
+  fraud-outbox-init:
+    logging: *container-logs
+    image: postgres:17
+    depends_on:
+      fraud-detection-service:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres-fraud
+      PGDATABASE: fraud_svc
+      PGUSER: ${SAGAPAY_DB_USERNAME:-sagapay}
+      PGPASSWORD: ${SAGAPAY_DB_PASSWORD}
+      FRAUD_CONNECTOR_PASSWORD: ${FRAUD_CONNECTOR_PASSWORD}
+    command: ["sh", "/debezium/create-fraud-outbox.sh"]
+    volumes:
+      - ./debezium:/debezium:ro
+
+  # Creates or updates the connector, then exits. The orchestrator starts after it, so that no transfer asks for a
+  # fraud result before the slot that keeps it exists.
+  connector-init:
+    logging: *container-logs
+    image: quay.io/debezium/connect:3.7.1.Final
+    depends_on:
+      connect:
+        condition: service_healthy
+      fraud-outbox-init:
+        condition: service_completed_successfully
+    entrypoint:
+      - curl
+      - --silent
+      - --show-error
+      - --fail-with-body
+      - --request
+      - PUT
+      - --header
+      - "Content-Type: application/json"
+      - --data
+      - "@/debezium/fraud-outbox-connector.json"
+      - http://connect:8083/connectors/fraud-outbox/config
+    volumes:
+      - ./debezium:/debezium:ro
+
   transfer-orchestrator:
     logging: *container-logs
     build:
@@ -224,6 +298,8 @@ services:
       kafka-init:
         condition: service_completed_successfully
       schema-init:
+        condition: service_completed_successfully
+      connector-init:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:8082:8082"
@@ -277,6 +353,9 @@ services:
       POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
       POSTGRES_PASSWORD: ${SAGAPAY_DB_PASSWORD}
       POSTGRES_DB: fraud_svc
+    # Debezium reads the outbox from the log. A slot whose connector stays stopped is dropped beyond the limit, so
+    # that it cannot fill the disk of the database: the events it had not read are then not published.
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=1GB"]
     ports:
       - "127.0.0.1:5434:5432"
     volumes:

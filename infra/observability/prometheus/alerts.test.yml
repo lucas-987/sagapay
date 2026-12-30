@@ -26,7 +26,7 @@ tests:
   - interval: 15s
     name: the outbox age at 30 seconds raises no alert
     input_series:
-      - series: 'outbox_oldest_unpublished_age_seconds{application="fraud-detection-service",outbox="fraud-results"}'
+      - series: 'outbox_oldest_unpublished_age_seconds{application="transfer-orchestrator",outbox="transfer-events"}'
         values: "30+0x40"
     alert_rule_test:
       - eval_time: 10m
@@ -36,7 +36,7 @@ tests:
   - interval: 15s
     name: an outbox that drains before 2 minutes raises no alert
     input_series:
-      - series: 'outbox_oldest_unpublished_age_seconds{application="fraud-detection-service",outbox="fraud-results"}'
+      - series: 'outbox_oldest_unpublished_age_seconds{application="transfer-orchestrator",outbox="transfer-events"}'
         values: "31+0x6 0+0x20"
     alert_rule_test:
       - eval_time: 3m
@@ -46,7 +46,7 @@ tests:
   - interval: 15s
     name: a quarantined key raises an alert at once
     input_series:
-      - series: 'outbox_quarantined_keys{application="fraud-detection-service",outbox="fraud-results"}'
+      - series: 'outbox_quarantined_keys{application="transfer-orchestrator",outbox="transfer-events"}'
         values: "1+0x4"
     alert_rule_test:
       - eval_time: 0s
@@ -54,15 +54,15 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: critical
-              application: fraud-detection-service
-              outbox: fraud-results
+              application: transfer-orchestrator
+              outbox: transfer-events
             exp_annotations:
-              summary: "A key of the outbox fraud-results of fraud-detection-service is quarantined and needs an operator"
+              summary: "A key of the outbox transfer-events of transfer-orchestrator is quarantined and needs an operator"
 
   - interval: 15s
     name: no quarantined key raises no alert
     input_series:
-      - series: 'outbox_quarantined_keys{application="fraud-detection-service",outbox="fraud-results"}'
+      - series: 'outbox_quarantined_keys{application="transfer-orchestrator",outbox="transfer-events"}'
         values: "0+0x20"
     alert_rule_test:
       - eval_time: 3m

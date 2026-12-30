@@ -115,6 +115,7 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 | `ORCHESTRATOR_CLIENT_SECRET` | its secret: Keycloak imports it into the realm and the orchestrator presents it; neither starts without it | none, required |
 | `SAGAPAY_FRAUD_VERIFICATION_CODE` | code the sender submits to confirm a blocked transfer; the curl commands below read it from the shell | none, required |
 | `SAGA_CONFIRMATION_WINDOW_MS` | how long a blocked transfer waits for its confirmation, less if its reservation expires first | `120000` |
+| `FRAUD_CONNECTOR_PASSWORD` | password of the database role Debezium reads the fraud outbox with ([Fraud outbox](#fraud-outbox)) | none, fill in |
 | `SAGA_SCREENING_TIMEOUT_MS` | how long the orchestrator waits for the fraud verdict | `10000` |
 | `SAGA_CONFIRMATION_RESERVATION_MARGIN_MS` | time kept between a confirmation deadline and the expiry of the reservation | `5000` |
 | `SAGA_RESUMPTION_BATCH_SIZE` | transfers a run of the resumption job takes per kind of work | `100` |
@@ -150,6 +151,23 @@ compose exec -T postgres-orchestrator psql -U sagapay -d orchestrator_svc \
 
 On a pull request, CI registers the schemas of the base branch in a new registry and asks it about those of the branch. It fails on a change the rule refuses, and on a record that is removed or renamed, which the registry cannot see since it compares a schema within one subject only.
 
+### Fraud outbox
+
+Debezium, in Kafka Connect (`connect`), publishes each row inserted into the outbox of the fraud service to `payments.fraud.results`: it reads the database log through a replication slot and copies the bytes of the row, with its attributes in the headers. It writes nothing back, so a row says nothing about its publication: to find out whether an event was published, search Kafka for its id (`ce_id`). The delivery is at least once. A row written outside any trace is published with a `traceparent` header that has no value.
+
+Once the fraud service has migrated its database, `fraud-outbox-init` creates the database role of the connector, its publication and its replication slot, and `connector-init` creates or updates the connector from [its configuration](infra/debezium/fraud-outbox-connector.json). The orchestrator starts after them, so that no transfer asks for a fraud result before the slot that keeps it exists.
+
+The connector waits while Kafka is unavailable, and reconnects when its database restarts. After an outage of more than about a minute, publication resumes about 5 minutes after Kafka is back: Kafka Connect stopped the connector when it lost Kafka, and waits `scheduled.rebalance.max.delay.ms` (5 minutes by default) before it takes it back. No event is lost, and some can be published again, with the same `ce_id`. Meanwhile the status of the connector can still say `RUNNING`, its state metrics are absent and `OutboxConnectorNotRunning` stays raised. Nothing has to be restarted.
+
+The task of the connector stops on any other error, which its status shows:
+
+```bash
+docker compose --env-file .env -f infra/docker-compose.yml exec connect \
+  curl -s http://localhost:8083/connectors/fraud-outbox/status
+```
+
+Once the cause is repaired, restart it with `curl -X POST "http://localhost:8083/connectors/fraud-outbox/restart?includeTasks=true&onlyFailed=true"` from the same container. The database keeps its log until the connector has read it, up to 1 GB (`max_slot_wal_keep_size`): beyond that the slot is lost, together with the events it had not read.
+
 ### Recreating the Kafka data
 
 The broker keeps its data inside its container, not in a named volume. A broker may not read the data that a newer version wrote, so after a change of the Kafka version start from an empty broker. `docker compose up` does it when the image changes, since it replaces the container. To do it on demand, with the stack running:
@@ -162,7 +180,7 @@ docker compose --env-file .env -f infra/docker-compose.yml up -d --force-recreat
 
 ### Observability
 
-`docker compose --profile observability up` adds Prometheus, the Kafka exporter, the OpenTelemetry Collector, Tempo, Loki and Grafana to the stack; a plain `docker compose up` leaves them out. Prometheus (`http://localhost:9090`) scrapes the four services on their management ports with the scraper credential, and the Kafka exporter, every 15 seconds, and evaluates the alert rules of `infra/observability/prometheus/alerts.yml`: the outbox not draining, a quarantined key, a shortened confirmation window and a circuit breaker of the gateway that stays open. A service that is down shows as `up == 0` in Prometheus. Grafana (`http://localhost:3000`) provisions its Prometheus data source and five views from `infra/observability/grafana`: services, saga, outbox, Kafka lag and ledger balance. The views are readable without signing in; the admin account is `admin` with `GRAFANA_ADMIN_PASSWORD`. The rules and their tests are checked with `promtool` (`PromtoolRulesTest`). The services export spans to the Collector, which forwards them to Tempo; every service always writes its JSON logs to a rolling file in its own named volume (`LOG_FILE_MAX_SIZE`, default 10MB, and `LOG_FILE_MAX_FILES` rotated files, default 4, both settable in `.env`), which the Collector reads, with its offsets kept in a volume, and forwards to Loki. The standard output of every container is bounded too, by Docker's `json-file` driver at 5 files of 10 MB. Loki, Tempo and the Collector publish no port; Grafana's Tempo and Loki data sources link a trace to its logs and a log line to its trace.
+`docker compose --profile observability up` adds Prometheus, the Kafka exporter, the OpenTelemetry Collector, Tempo, Loki and Grafana to the stack; a plain `docker compose up` leaves them out. Prometheus (`http://localhost:9090`) scrapes the four services on their management ports with the scraper credential, and the Kafka exporter, every 15 seconds, and evaluates the alert rules of `infra/observability/prometheus/alerts.yml`: the outbox of the orchestrator not draining, a quarantined key of it, a shortened confirmation window and a circuit breaker of the gateway that stays open. A service that is down shows as `up == 0` in Prometheus. Grafana (`http://localhost:3000`) provisions its Prometheus data source and five views from `infra/observability/grafana`: services, saga, outbox, Kafka lag and ledger balance. The views are readable without signing in; the admin account is `admin` with `GRAFANA_ADMIN_PASSWORD`. The rules and their tests are checked with `promtool` (`PromtoolRulesTest`). The services export spans to the Collector, which forwards them to Tempo; every service always writes its JSON logs to a rolling file in its own named volume (`LOG_FILE_MAX_SIZE`, default 10MB, and `LOG_FILE_MAX_FILES` rotated files, default 4, both settable in `.env`), which the Collector reads, with its offsets kept in a volume, and forwards to Loki. The standard output of every container is bounded too, by Docker's `json-file` driver at 5 files of 10 MB. Loki, Tempo and the Collector publish no port; Grafana's Tempo and Loki data sources link a trace to its logs and a log line to its trace.
 
 ### Accounts and users: the manifest
 

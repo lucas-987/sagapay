@@ -59,10 +59,10 @@ describe('prepareRunFiles', () => {
     const identities = parseManifest(readFileSync(join(runDirectory, 'manifest.json'), 'utf8'), 'manifest.json');
     const passwords = parsePasswordEnvironment(readFileSync(join(runDirectory, 'keycloak.env'), 'utf8'), identities);
 
-    // The eight passwords of the stack are drawn first, then one for each identity in manifest order.
+    // The nine passwords of the stack are drawn first, then one for each identity in manifest order.
     assert.deepEqual(
       passwords,
-      Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`load-${String(index + 1).padStart(6, '0')}`, `password-${index + 9}`])),
+      Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`load-${String(index + 1).padStart(6, '0')}`, `password-${index + 10}`])),
     );
     for (const file of ['manifest.json', 'realm/sagapay-realm.json']) {
       assert.ok(Object.values(passwords).every((password) => !readFileSync(join(runDirectory, file), 'utf8').includes(password)));
@@ -79,11 +79,12 @@ describe('prepareRunFiles', () => {
         'LEDGER_APP_PASSWORD=password-2',
         'ORCHESTRATOR_APP_PASSWORD=password-3',
         'FRAUD_APP_PASSWORD=password-4',
-        'SCRAPER_PASSWORD=password-5',
-        'KEYCLOAK_ADMIN_PASSWORD=password-6',
+        'FRAUD_CONNECTOR_PASSWORD=password-5',
+        'SCRAPER_PASSWORD=password-6',
+        'KEYCLOAK_ADMIN_PASSWORD=password-7',
         'ORCHESTRATOR_CLIENT_ID=transfer-orchestrator',
-        'ORCHESTRATOR_CLIENT_SECRET=password-7',
-        'SAGAPAY_FRAUD_VERIFICATION_CODE=password-8',
+        'ORCHESTRATOR_CLIENT_SECRET=password-8',
+        'SAGAPAY_FRAUD_VERIFICATION_CODE=password-9',
         '',
       ].join('\n'),
     );
@@ -94,7 +95,7 @@ describe('prepareRunFiles', () => {
 
     assert.equal(
       readFileSync(join(runDirectory, 'compose.env'), 'utf8').split('\n').at(-2),
-      'GRAFANA_ADMIN_PASSWORD=password-9',
+      'GRAFANA_ADMIN_PASSWORD=password-10',
     );
   });
 

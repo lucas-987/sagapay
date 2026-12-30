@@ -11,5 +11,6 @@ case "${1:-}" in
 esac
 [ -n "$password" ] || { echo "set $variable in .env" >&2; exit 1; }
 
-psql -v ON_ERROR_STOP=1 -v connector_role="$1_connector" -v outbox_name="$1_outbox" \
-    -v connector_password="$password" -f "$(dirname "$0")/outbox.sql"
+# The password goes through the environment: an argument shows in the list of processes.
+CONNECTOR_PASSWORD="$password" psql -v ON_ERROR_STOP=1 -v connector_role="$1_connector" -v outbox_name="$1_outbox" \
+    -f "$(dirname "$0")/outbox.sql"

@@ -47,7 +47,7 @@ class PromtoolRulesTest {
     @Test
     void theAlertRulesPassPromtoolCheckRules() throws IOException {
         assertThat(runPromtool("check", "rules", "alerts.yml"))
-                .isEqualTo("Checking alerts.yml\n  SUCCESS: 2 rules found\n\n");
+                .isEqualTo("Checking alerts.yml\n  SUCCESS: 5 rules found\n\n");
     }
 
     @Test
@@ -61,7 +61,7 @@ class PromtoolRulesTest {
     }
 
     @Test
-    void theRulesDeclareExactlyTheTwoAlertsWithTheirThresholds() throws IOException {
+    void theRulesDeclareExactlyTheseAlertsWithTheirThresholds() throws IOException {
         assertThat(alertsOfRules())
                 .containsExactly(
                         Map.of(
@@ -77,7 +77,34 @@ class PromtoolRulesTest {
                                 "expr",
                                 "resilience4j_circuitbreaker_state{application=\"api-gateway\",state=\"closed\"} == 0",
                                 "for",
-                                "2m"));
+                                "2m"),
+                        Map.of(
+                                "alert",
+                                "OutboxConnectorNotRunning",
+                                "expr",
+                                "(label_replace(vector(1), \"connector\", \"fraud-outbox\", \"\", \"\")"
+                                        + " or label_replace(vector(1), \"connector\", \"orchestrator-outbox\", \"\", \"\"))"
+                                        + " unless on (connector)"
+                                        + " (kafka_connect_connector_task_status{status=\"running\"}"
+                                        + " and on (connector) kafka_connect_connector_status{status=\"running\"})",
+                                "for",
+                                ""),
+                        Map.of(
+                                "alert",
+                                "ReplicationSlotLogRetained",
+                                "expr",
+                                "pg_replication_slots_pg_wal_lsn_diff > 512 * 1024 * 1024",
+                                "for",
+                                ""),
+                        Map.of(
+                                "alert",
+                                "ReplicationSlotNotReported",
+                                "expr",
+                                "(label_replace(vector(1), \"database\", \"fraud_svc\", \"\", \"\")"
+                                        + " or label_replace(vector(1), \"database\", \"orchestrator_svc\", \"\", \"\"))"
+                                        + " unless on (database) pg_replication_slots_pg_wal_lsn_diff",
+                                "for",
+                                ""));
     }
 
     @SuppressWarnings("unchecked")

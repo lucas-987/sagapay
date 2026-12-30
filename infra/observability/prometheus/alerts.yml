@@ -1,4 +1,4 @@
-# The alerts of the failure modes: a confirmation window the screening cut short, a gateway breaker that stays open.
+# The alerts of the failure modes: a confirmation window the screening cut short, a gateway breaker that stays open, a connector that no longer publishes its outbox, a replication slot that fills the disk of its database or is not reported.
 groups:
   - name: sagapay
     rules:
@@ -17,3 +17,32 @@ groups:
           severity: warning
         annotations:
           summary: "The gateway's circuit breaker {{ $labels.name }} has not closed for 2 minutes and refuses calls to its service"
+
+      # The connectors are listed, so that one the worker no longer reports counts as not running: a stopped connector has no task left, and a worker that is down reports nothing.
+      - alert: OutboxConnectorNotRunning
+        expr: >-
+          (label_replace(vector(1), "connector", "fraud-outbox", "", "") or label_replace(vector(1), "connector", "orchestrator-outbox", "", ""))
+          unless on (connector)
+          (kafka_connect_connector_task_status{status="running"} and on (connector) kafka_connect_connector_status{status="running"})
+        labels:
+          severity: critical
+        annotations:
+          summary: "The connector {{ $labels.connector }} is not running: the events of its outbox are not published"
+
+      # Half of the size at which PostgreSQL drops a slot (max_slot_wal_keep_size in the Compose file), which leaves time to restart the connector before its events are lost.
+      - alert: ReplicationSlotLogRetained
+        expr: pg_replication_slots_pg_wal_lsn_diff > 512 * 1024 * 1024
+        labels:
+          severity: warning
+        annotations:
+          summary: "The replication slot {{ $labels.slot_name }} of the database {{ $labels.database }} retains more than 512 MiB of log"
+
+      # The log alert reads the exporter of each database, and says nothing about a database it has no value for. The databases are listed, so that one whose exporter is down or returns no slot is still named. A new outbox database must be added to the list.
+      - alert: ReplicationSlotNotReported
+        expr: >-
+          (label_replace(vector(1), "database", "fraud_svc", "", "") or label_replace(vector(1), "database", "orchestrator_svc", "", ""))
+          unless on (database) pg_replication_slots_pg_wal_lsn_diff
+        labels:
+          severity: warning
+        annotations:
+          summary: "No replication slot of the database {{ $labels.database }} is reported: the log it retains is not watched"

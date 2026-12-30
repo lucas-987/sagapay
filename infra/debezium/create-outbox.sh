@@ -1,0 +1,15 @@
+#!/bin/sh
+# Creates what the connector of a service needs in the database of that service: the argument is `orchestrator` or
+# `fraud`. The connection is given by the PG* variables of libpq, for a role that owns the outbox. Running it again
+# changes nothing but the password.
+set -eu
+
+case "${1:-}" in
+    orchestrator) variable=ORCHESTRATOR_CONNECTOR_PASSWORD password="${ORCHESTRATOR_CONNECTOR_PASSWORD:-}" ;;
+    fraud) variable=FRAUD_CONNECTOR_PASSWORD password="${FRAUD_CONNECTOR_PASSWORD:-}" ;;
+    *) echo "usage: create-outbox.sh orchestrator|fraud" >&2; exit 2 ;;
+esac
+[ -n "$password" ] || { echo "set $variable in .env" >&2; exit 1; }
+
+psql -v ON_ERROR_STOP=1 -v connector_role="$1_connector" -v outbox_name="$1_outbox" \
+    -v connector_password="$password" -f "$(dirname "$0")/outbox.sql"

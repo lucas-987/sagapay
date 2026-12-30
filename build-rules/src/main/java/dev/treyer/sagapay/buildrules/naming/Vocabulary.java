@@ -67,7 +67,7 @@ public record Vocabulary(
                 common.words("staticFactories", Casing.CAMEL_OR_PREFIX),
                 common.words("selfConversions", Casing.CAMEL),
                 common.words("eventParticiples", Casing.PASCAL),
-                common.words("meterMechanisms", Casing.LOWER));
+                common.wordsOrNone("meterMechanisms", Casing.LOWER));
     }
 
     private enum Casing {

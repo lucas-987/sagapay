@@ -43,8 +43,7 @@ class NamingRulesTest {
     private static final String UNNAMED_CONVERSION = ": converts without naming its source";
     private static final String WRONG_SOURCE = ": does not name its source";
     private static final String DERIVED_QUERY = ": names a derived query or a lock";
-    private static final String NOT_A_JOB =
-            ": is not a <Subject><Action>Job of adapter.in.scheduler or adapter.out.outbox";
+    private static final String NOT_A_JOB = ": is not a <Subject><Action>Job of adapter.in.scheduler";
     private static final String NOT_ITS_PORT = ": is not named, in the singular or plural, after its port: ";
     private static final String NOT_A_PORT_NAME =
             ": is not named <Subject><Role>Port, nor <Verb><Subject>Port with a single operation";
@@ -313,8 +312,6 @@ class NamingRulesTest {
                         "adapter.in.UnchanneledController",
                         "adapter.in.UnchanneledController: serves requests outside adapter.in.<channel>"),
                 breaks("adapter.in.kafka.AccountExpiryJob", "adapter.in.kafka.AccountExpiryJob" + NOT_A_JOB),
-                passes("adapter.out.outbox.AccountRelayJob"),
-                breaks("adapter.out.outbox.AccountRelay", "adapter.out.outbox.AccountRelay" + NOT_A_JOB),
                 passes("application.port.out.OutgoingAccountEvent"),
                 passes("application.port.out.AccountClosure"),
                 breaks(

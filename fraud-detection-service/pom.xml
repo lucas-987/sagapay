@@ -153,14 +153,8 @@
 			<artifactId>archunit-junit5</artifactId>
 			<scope>test</scope>
 		</dependency>
-		<!-- Validates the outgoing events against their AsyncAPI schemas. -->
-		<dependency>
-			<groupId>com.networknt</groupId>
-			<artifactId>json-schema-validator</artifactId>
-			<scope>test</scope>
-		</dependency>
-		<!-- The generated event records, their schema files and events.asyncapi.yaml: the gRPC libraries its
-		     stubs need stay off the classpath. -->
+		<!-- The generated event records and their schema files: the gRPC libraries of its stubs stay off the
+		     classpath. -->
 		<dependency>
 			<groupId>dev.treyer.sagapay</groupId>
 			<artifactId>contracts</artifactId>

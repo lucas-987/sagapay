@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -253,6 +254,25 @@ class SendIdempotencyTest {
         assertThat(json(first).get("code")).isEqualTo("MALFORMED_REQUEST");
         assertThat(second.statusCode()).isEqualTo(400);
         assertThat(second.body()).isEqualTo(first.body());
+        assertThat(transfersOf(sender)).isZero();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"0", "0.00"})
+    @DisplayName("A send of zero is refused and stores nothing")
+    void aSendOfZeroIsRefusedAndStoresNothing(String amount) throws Exception {
+        UUID sender = UUID.randomUUID();
+
+        HttpResponse<String> response = send(sender, UUID.randomUUID(), toUser(RECIPIENT, amount, "EUR", "pizza"));
+
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(json(response))
+                .isEqualTo(Map.of(
+                        "title", "Bad Request",
+                        "status", 400,
+                        "detail", "the amount of a transfer must be above zero: 0.0000",
+                        "instance", "/v1/transfers",
+                        "code", "MALFORMED_REQUEST"));
         assertThat(transfersOf(sender)).isZero();
     }
 

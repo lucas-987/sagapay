@@ -12,6 +12,7 @@ import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferAmountNotPositiveException;
 import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import dev.treyer.sagapay.orchestrator.domain.TransferIdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.TransferNotBlockedException;
@@ -123,6 +124,27 @@ class TransferSagaServiceTest {
     private List<String> eventTypesFor(UUID transferId) {
         return jdbcTemplate.queryForList(
                 "select event_type from outbox where aggregate_id = ? order by created_at", String.class, transferId);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.0000", "-1.0000"})
+    @DisplayName("A transfer whose amount is not above zero is refused before anything is stored")
+    void refusesATransferWhoseAmountIsNotAboveZero(String written) {
+        Money notPositive = Money.newInstance(new BigDecimal(written), "EUR");
+
+        assertThatThrownBy(() -> transferSagaService.initiateTransfer(
+                        senderId,
+                        senderAccountId,
+                        recipientId,
+                        recipientAccountId,
+                        notPositive,
+                        UUID.randomUUID(),
+                        null))
+                .isExactlyInstanceOf(TransferAmountNotPositiveException.class)
+                .hasMessage("the amount of a transfer must be above zero: " + written);
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(*) from transfers where sender_id = ?", Integer.class, senderId))
+                .isZero();
     }
 
     @Test

@@ -5,6 +5,7 @@ import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundExcep
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferPageSizeOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
+import dev.treyer.sagapay.orchestrator.domain.TransferAmountNotPositiveException;
 import dev.treyer.sagapay.orchestrator.domain.TransferIdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.TransferNotBlockedException;
 import io.opentelemetry.semconv.HttpAttributes;
@@ -70,6 +71,11 @@ public class TransferRestExceptionHandler extends ResponseEntityExceptionHandler
     public ProblemDetail problemFromTransferIdempotencyKeyReusedException(TransferIdempotencyKeyReusedException e) {
         return ApiProblemDetail.newInstance(
                 HttpStatus.UNPROCESSABLE_ENTITY, AppErrorCode.IDEMPOTENCY_KEY_REUSED, e.getMessage());
+    }
+
+    @ExceptionHandler(TransferAmountNotPositiveException.class)
+    public ProblemDetail problemFromTransferAmountNotPositiveException(TransferAmountNotPositiveException e) {
+        return ApiProblemDetail.newInstance(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
     @ExceptionHandler(MalformedRequestException.class)

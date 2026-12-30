@@ -33,7 +33,7 @@ paths:
           description: >-
             no Idempotency-Key or one that is not a UUID, a body that cannot be read or lacks a
             required field, a toUserId that is not a UUID, or an amount that is not a valid sum of
-            money (code MALFORMED_REQUEST)
+            money or is zero (code MALFORMED_REQUEST)
           content:
             application/problem+json:
               schema:

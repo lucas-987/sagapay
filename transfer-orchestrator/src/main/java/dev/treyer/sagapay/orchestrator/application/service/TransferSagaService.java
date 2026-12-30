@@ -32,6 +32,7 @@ import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.SenderOnlyDetails;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferAmountNotPositiveException;
 import dev.treyer.sagapay.orchestrator.domain.TransferCursor;
 import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import dev.treyer.sagapay.orchestrator.domain.TransferIdempotencyKeyReusedException;
@@ -141,6 +142,9 @@ public class TransferSagaService
             Money amount,
             UUID idempotencyKey,
             String note) {
+        if (amount.amount().signum() <= 0) {
+            throw new TransferAmountNotPositiveException(amount.amount());
+        }
         UUID id = UUID.randomUUID();
         boolean initiated = transferInitiation.tryInitiate(
                 id,

@@ -438,13 +438,7 @@ class ComposeObservabilityTest {
     }
 
     @ParameterizedTest(name = "the dashboard {0} is titled {1}")
-    @CsvSource({
-        "services,Services",
-        "saga,Saga",
-        "outbox,Outbox",
-        "kafka-lag,Kafka lag",
-        "ledger-balance,Ledger balance"
-    })
+    @CsvSource({"services,Services", "saga,Saga", "kafka-lag,Kafka lag", "ledger-balance,Ledger balance"})
     void grafanaProvisionsOneDashboardPerView(String file, String title) throws IOException {
         JsonNode dashboard = dashboardOf(file);
 
@@ -455,7 +449,7 @@ class ComposeObservabilityTest {
 
     @Test
     void everyDashboardReadsThePrometheusDataSourceByItsProvisionedUid() throws IOException {
-        List<JsonNode> sources = Stream.of("services", "saga", "outbox", "kafka-lag", "ledger-balance")
+        List<JsonNode> sources = Stream.of("services", "saga", "kafka-lag", "ledger-balance")
                 .flatMap(file -> dashboardOf(file).get("panels").valueStream())
                 .flatMap(panel -> Stream.concat(
                         Stream.of(panel.get("datasource")),
@@ -500,12 +494,6 @@ class ComposeObservabilityTest {
                         "sum(rate(http_server_requests_seconds_sum{application=\"transfer-orchestrator\"}[1m])) / sum(rate(http_server_requests_seconds_count{application=\"transfer-orchestrator\"}[1m]))",
                         "max by (status) (transfer_unsettled{application=\"transfer-orchestrator\"})",
                         "sum by (outcome) (rate(transfer_settled_total{application=\"transfer-orchestrator\"}[1m]))");
-    }
-
-    @Test
-    void theOutboxViewShowsTheAgeOfTheOldestEventAndTheQuarantinedKeys() throws IOException {
-        assertThat(expressionsOf("outbox"))
-                .containsExactly("outbox_oldest_unpublished_age_seconds", "outbox_quarantined_keys");
     }
 
     private static List<String> expressionsOf(String view) {

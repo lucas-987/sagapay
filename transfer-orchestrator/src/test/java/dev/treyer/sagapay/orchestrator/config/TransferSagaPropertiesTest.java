@@ -34,7 +34,7 @@ class TransferSagaPropertiesTest {
             assertThat(context).hasNotFailed();
             assertThat(context.getBean(TransferSagaProperties.class).toSettings())
                     .isEqualTo(new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100));
-            assertThat(context.getBean(OutboxProperties.class)).isEqualTo(new OutboxProperties(500, 100, 65536));
+            assertThat(context.getBean(OutboxProperties.class)).isEqualTo(new OutboxProperties(65536));
             assertThat(context.getBean(SchemaRegistryProperties.class))
                     .isEqualTo(
                             new SchemaRegistryProperties(URI.create("http://localhost:8084/apis/registry/v3"), 5000));
@@ -55,8 +55,6 @@ class TransferSagaPropertiesTest {
                 "saga.screening.timeout-ms=0",
                 "saga.confirmation.window-ms=0",
                 "saga.confirmation.reservation-margin-ms=-1",
-                "outbox.poll-interval-ms=0",
-                "outbox.batch-size=0",
                 "outbox.max-payload-bytes=0",
                 "schema-registry.timeout-ms=0",
                 "ledger.grpc.deadline-ms=0",

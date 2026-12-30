@@ -71,6 +71,7 @@ class ObservabilityStackE2ETest {
                         Map.entry("ORCHESTRATOR_APP_PASSWORD", "compose-orchestrator-password"),
                         Map.entry("FRAUD_APP_PASSWORD", "compose-fraud-password"),
                         Map.entry("FRAUD_CONNECTOR_PASSWORD", "compose-connector-password"),
+                        Map.entry("ORCHESTRATOR_CONNECTOR_PASSWORD", "compose-connector-password"),
                         Map.entry("KEYCLOAK_ADMIN_PASSWORD", "compose-keycloak-password"),
                         Map.entry("KEYCLOAK_ENV_FILE", sampleUserPasswords().toString()),
                         Map.entry("ORCHESTRATOR_CLIENT_ID", "transfer-orchestrator"),
@@ -223,11 +224,7 @@ class ObservabilityStackE2ETest {
         assertThat(groups.stream()
                         .flatMap(group -> ((List<Map<String, Object>>) group.get("rules")).stream())
                         .map(rule -> rule.get("name")))
-                .containsExactlyInAnyOrder(
-                        "OutboxNotDraining",
-                        "OutboxKeyQuarantined",
-                        "ConfirmationWindowShortened",
-                        "GatewayCircuitBreakerOpen");
+                .containsExactlyInAnyOrder("ConfirmationWindowShortened", "GatewayCircuitBreakerOpen");
     }
 
     @Test
@@ -246,7 +243,7 @@ class ObservabilityStackE2ETest {
                         org.assertj.core.groups.Tuple.tuple("tempo", "tempo", "http://tempo:3200"),
                         org.assertj.core.groups.Tuple.tuple("loki", "loki", "http://loki:3100"));
         assertThat(dashboards.stream().map(dashboard -> dashboard.get("title")))
-                .containsExactlyInAnyOrder("Services", "Saga", "Outbox", "Kafka lag", "Ledger balance");
+                .containsExactlyInAnyOrder("Services", "Saga", "Kafka lag", "Ledger balance");
     }
 
     @Test

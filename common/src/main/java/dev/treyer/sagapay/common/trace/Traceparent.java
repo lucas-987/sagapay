@@ -43,10 +43,6 @@ public record Traceparent(String traceId, String spanId, int flags) {
                 matcher.group("trace"), matcher.group("span"), Integer.parseInt(matcher.group("flags"), 16)));
     }
 
-    public boolean isSampled() {
-        return (flags & SAMPLED) != 0;
-    }
-
     public String header() {
         return "00-%s-%s-%02x".formatted(traceId, spanId, flags);
     }

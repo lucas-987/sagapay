@@ -2,6 +2,7 @@ package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
 import dev.treyer.sagapay.orchestrator.EventPayloads;
 import dev.treyer.sagapay.orchestrator.security.TestTokens;
+import dev.treyer.sagapay.transfer.v1.FailureReason;
 import dev.treyer.sagapay.transfer.v1.FundsReserved;
 import dev.treyer.sagapay.transfer.v1.TransferBlocked;
 import dev.treyer.sagapay.transfer.v1.TransferFailed;
@@ -55,7 +56,7 @@ public final class ActivityStreamSupport {
                 .orElseThrow();
     }
 
-    /** An event of {@code payments.transfers} as the outbox relay job publishes it, keyed by the sender. */
+    /** An event of {@code payments.transfers} as the outbox connector publishes it, keyed by the sender. */
     public static void publish(
             KafkaTemplate<String, byte[]> kafka,
             UUID eventId,
@@ -67,13 +68,7 @@ public final class ActivityStreamSupport {
         SpecificRecord event = switch (type) {
             case "TransferPosted.v1" -> new TransferPosted(transferId, senderId, recipientId, "80.0000", "EUR");
             case "TransferFailed.v1" ->
-                new TransferFailed(
-                        transferId,
-                        senderId,
-                        recipientId,
-                        "80.0000",
-                        "EUR",
-                        dev.treyer.sagapay.transfer.v1.FailureReason.valueOf(reason));
+                new TransferFailed(transferId, senderId, recipientId, "80.0000", "EUR", FailureReason.valueOf(reason));
             case "FundsReserved.v1" -> new FundsReserved(transferId, senderId, recipientId, "80.0000", "EUR");
             case "TransferInitiated.v1" -> new TransferInitiated(transferId, senderId, recipientId, "80.0000", "EUR");
             default -> throw new IllegalArgumentException("no event of type " + type + " is published here");

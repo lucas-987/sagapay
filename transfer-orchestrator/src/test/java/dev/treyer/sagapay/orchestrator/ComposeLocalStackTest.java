@@ -167,6 +167,38 @@ class ComposeLocalStackTest {
                 .isEqualTo(List.of("postgres", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=1GB"));
     }
 
+    // The orchestrator creates its own outbox: the slot can only follow its start, and the public
+    // entry waits for it.
+    @Test
+    void theConnectorOfTheOrchestratorOutboxIsCreatedOnceItsTableExistsAndBeforeTheGatewayServes() throws IOException {
+        Map<String, Map<String, Object>> services = servicesOf("docker-compose.yml");
+
+        assertThat(services.get("orchestrator-outbox-init"))
+                .extracting(service -> service.get("depends_on"))
+                .isEqualTo(Map.of("transfer-orchestrator", Map.of("condition", "service_healthy")));
+        assertThat(services.get("orchestrator-connector-init"))
+                .extracting(service -> service.get("depends_on"))
+                .isEqualTo(Map.of(
+                        "connect", Map.of("condition", "service_healthy"),
+                        "orchestrator-outbox-init", Map.of("condition", "service_completed_successfully")));
+        assertThat(services.get("api-gateway").get("depends_on"))
+                .asInstanceOf(InstanceOfAssertFactories.MAP)
+                .containsEntry("orchestrator-connector-init", Map.of("condition", "service_completed_successfully"));
+    }
+
+    @Test
+    void theHeartbeatTopicOfTheOrchestratorConnectorIsCreatedWithTheOtherTopics() throws IOException {
+        assertThat(servicesOf("docker-compose.yml").get("kafka-init").get("command"))
+                .asString()
+                .contains("__debezium-heartbeat.orchestrator");
+    }
+
+    @Test
+    void theOrchestratorDatabaseLogsForReplicationAndBoundsTheLogASlotRetains() throws IOException {
+        assertThat(servicesOf("docker-compose.yml").get("postgres-orchestrator").get("command"))
+                .isEqualTo(List.of("postgres", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=1GB"));
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void theServicesThatEncodeOrDecodeEventsReadTheRegistryOfTheStack() throws IOException {

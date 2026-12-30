@@ -1,9 +1,12 @@
 package dev.treyer.sagapay.orchestrator.e2e;
 
-import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
+import dev.treyer.sagapay.orchestrator.PublishingTestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.in.rest.ActivityStreamSupport;
 import dev.treyer.sagapay.orchestrator.adapter.in.rest.ActivityStreamSupport.Event;
 import dev.treyer.sagapay.orchestrator.adapter.out.ledger.grpc.FixedLedgerTokenProvider;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEvent;
+import dev.treyer.sagapay.orchestrator.application.port.out.OutgoingTransferEventPublishingPort;
+import dev.treyer.sagapay.orchestrator.domain.Transfer;
 import dev.treyer.sagapay.orchestrator.security.TestJwtConfiguration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -25,8 +28,10 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.math.BigDecimal;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -40,7 +45,11 @@ import static org.awaitility.Awaitility.await;
  * transfer finds no time left to confirm.
  */
 @Testcontainers
-@Import({TestcontainersConfiguration.class, TestJwtConfiguration.class, FixedLedgerTokenProvider.Configuration.class})
+@Import({
+    PublishingTestcontainersConfiguration.class,
+    TestJwtConfiguration.class,
+    FixedLedgerTokenProvider.Configuration.class
+})
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
@@ -77,6 +86,9 @@ class LateFlagE2ETest {
 
     @Autowired
     private JdbcTemplate orchestratorDb;
+
+    @Autowired
+    private OutgoingTransferEventPublishingPort outgoingTransferEventPublishing;
 
     private enum Situation {
         ALREADY_FAILED_ITS_SCREENING_TIME("gina", "hugo"),
@@ -119,18 +131,27 @@ class LateFlagE2ETest {
                 "select count(*) from processed_events where event_id = ?", Integer.class, eventId);
     }
 
-    private int unpublishedOutboxRows(UUID transferId) {
-        return orchestratorDb.queryForObject(
-                "select count(*) from outbox where aggregate_id = ? and published_at is null",
-                Integer.class,
-                transferId);
-    }
-
     private int blockedOutboxRows(UUID transferId) {
         return orchestratorDb.queryForObject(
                 "select count(*) from outbox where aggregate_id = ? and event_type = 'TransferBlocked.v1'",
                 Integer.class,
                 transferId);
+    }
+
+    private UUID publishSentinel(UUID senderId, UUID recipientId) {
+        Transfer sentinel = new Transfer(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                senderId,
+                UUID.randomUUID(),
+                recipientId,
+                UUID.randomUUID(),
+                new BigDecimal("80.0000"),
+                "EUR",
+                "e2e",
+                Instant.now());
+        outgoingTransferEventPublishing.enqueue(new OutgoingTransferEvent.TransferPosted(sentinel, Instant.now()));
+        return sentinel.getId();
     }
 
     @ParameterizedTest
@@ -151,12 +172,9 @@ class LateFlagE2ETest {
             UUID flagEventId = flagTheTransfer(situation, transferId, senderId);
 
             await().atMost(WAIT).until(() -> processedCount(flagEventId) == 1);
-            await().atMost(WAIT).until(() -> unpublishedOutboxRows(transferId) == 0);
-            // Events of one sender share a partition: the sentinel arrives after everything published before.
-            UUID sentinelTransfer = UUID.randomUUID();
-            UUID sentinelId = UUID.randomUUID();
-            ActivityStreamSupport.publish(
-                    kafka, sentinelId, "TransferPosted.v1", sentinelTransfer, senderId, recipientId, null);
+            // Stored after everything the flag wrote, and published in the order of storage: the sentinel
+            // arrives after all of it.
+            UUID sentinelTransfer = publishSentinel(senderId, recipientId);
 
             String cause = situation == Situation.ALREADY_FAILED_ITS_SCREENING_TIME
                     ? "SCREENING_TIMEOUT"

@@ -47,7 +47,7 @@ class PromtoolRulesTest {
     @Test
     void theAlertRulesPassPromtoolCheckRules() throws IOException {
         assertThat(runPromtool("check", "rules", "alerts.yml"))
-                .isEqualTo("Checking alerts.yml\n  SUCCESS: 4 rules found\n\n");
+                .isEqualTo("Checking alerts.yml\n  SUCCESS: 2 rules found\n\n");
     }
 
     @Test
@@ -61,17 +61,9 @@ class PromtoolRulesTest {
     }
 
     @Test
-    void theRulesDeclareExactlyTheFourAlertsWithTheirThresholds() throws IOException {
+    void theRulesDeclareExactlyTheTwoAlertsWithTheirThresholds() throws IOException {
         assertThat(alertsOfRules())
                 .containsExactly(
-                        Map.of(
-                                "alert",
-                                "OutboxNotDraining",
-                                "expr",
-                                "outbox_oldest_unpublished_age_seconds > 30",
-                                "for",
-                                "2m"),
-                        Map.of("alert", "OutboxKeyQuarantined", "expr", "outbox_quarantined_keys > 0", "for", ""),
                         Map.of(
                                 "alert",
                                 "ConfirmationWindowShortened",

@@ -25,7 +25,7 @@ import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.sli
 @AnalyzeClasses(packages = "dev.treyer.sagapay.orchestrator", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
 
-    private static final String OUTBOX_ROW_TYPE = ".*\\.(TransferEventOutboxRow|PublishableEvent)(\\$.*)?";
+    private static final String OUTBOX_ROW_TYPE = ".*\\.TransferEventOutboxRow(\\$.*)?";
 
     @ArchTest
     static final ArchRule namesFollowTheDomain = NamingRules.namesFollowTheDomain(

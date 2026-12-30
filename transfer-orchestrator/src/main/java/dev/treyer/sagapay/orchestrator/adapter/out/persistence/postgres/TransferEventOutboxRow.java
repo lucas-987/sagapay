@@ -15,8 +15,9 @@ import java.util.UUID;
 
 /**
  * A row of {@code outbox}, built only from the event it records: the payload column holds the bytes
- * published to Kafka, and the type column the type published with them. The traceparent column holds the trace current when the
- * event was written, which the relay continues when it publishes, and is null when there was none.
+ * published to Kafka, and the type column the type published with them. The traceparent column
+ * holds the trace current when the event was written, published with it, and is null when there was
+ * none.
  */
 @Entity
 @Table(name = "outbox")

@@ -29,7 +29,7 @@ class TransferEventOutboxJpaRepositoryTest {
     private TestEntityManager entityManager;
 
     @Test
-    void aRowRoundTripsItsJsonbPayloadAndStaysUnpublished() {
+    void aRowRoundTripsItsPayload() {
         Transfer transfer = new Transfer(
                 UUID.randomUUID(),
                 UUID.randomUUID(),
@@ -52,12 +52,6 @@ class TransferEventOutboxJpaRepositoryTest {
 
         assertThat(found.getPayload()).containsExactly(0, 1, 2);
         assertThat(found.getAggregateId()).isEqualTo(transfer.getId());
-        assertThat(entityManager
-                        .getEntityManager()
-                        .createNativeQuery("select published_at from outbox where id = ?1")
-                        .setParameter(1, saved.getId())
-                        .getSingleResult())
-                .isNull();
     }
 
     private String storedTraceparent(Optional<Traceparent> traceparent) {

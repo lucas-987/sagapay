@@ -46,7 +46,7 @@ class OutgoingTransferEventPostgresAdapterTest {
     private final Tracer tracer = mock(Tracer.class);
     private final AvroEventEncoder encoder = mock(AvroEventEncoder.class);
     private final OutgoingTransferEventPostgresAdapter adapter =
-            new OutgoingTransferEventPostgresAdapter(repository, encoder, tracer, new OutboxProperties(500, 100, 3));
+            new OutgoingTransferEventPostgresAdapter(repository, encoder, tracer, new OutboxProperties(3));
 
     @BeforeEach
     void encodeInThreeBytes() {
@@ -75,8 +75,7 @@ class OutgoingTransferEventPostgresAdapterTest {
         AvroEventEncoder encoderOfTheLimit = mock(AvroEventEncoder.class);
         when(encoderOfTheLimit.encode(any())).thenReturn(new byte[] {0, 1, 2, 3, 4});
 
-        new OutgoingTransferEventPostgresAdapter(
-                        repository, encoderOfTheLimit, tracer, new OutboxProperties(500, 100, 5))
+        new OutgoingTransferEventPostgresAdapter(repository, encoderOfTheLimit, tracer, new OutboxProperties(5))
                 .enqueue(new OutgoingTransferEvent.FundsReserved(TRANSFER, AT));
 
         ArgumentCaptor<TransferEventOutboxRow> saved = ArgumentCaptor.forClass(TransferEventOutboxRow.class);

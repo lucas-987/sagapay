@@ -1,7 +1,7 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
 import dev.treyer.sagapay.common.domain.Money;
-import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
+import dev.treyer.sagapay.orchestrator.PublishingTestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.application.port.in.ApplyScreeningResultUseCase;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
@@ -46,7 +46,7 @@ import static org.mockito.Mockito.when;
 
 /** Real port and real PostgreSQL: the caller is the subject of a token signed with the test key. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@Import({TestcontainersConfiguration.class, TestJwtConfiguration.class})
+@Import({PublishingTestcontainersConfiguration.class, TestJwtConfiguration.class})
 class FailureCauseVisibilityTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();

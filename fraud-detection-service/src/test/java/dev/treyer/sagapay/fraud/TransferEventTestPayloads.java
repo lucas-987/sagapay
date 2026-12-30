@@ -2,6 +2,7 @@ package dev.treyer.sagapay.fraud;
 
 import dev.treyer.sagapay.common.event.AvroEventEncoder;
 import dev.treyer.sagapay.common.event.AvroSchemaRegistryClient;
+import dev.treyer.sagapay.transfer.v1.FailureReason;
 import dev.treyer.sagapay.transfer.v1.FundsReserved;
 import dev.treyer.sagapay.transfer.v1.TransferBlocked;
 import dev.treyer.sagapay.transfer.v1.TransferFailed;
@@ -36,7 +37,7 @@ public final class TransferEventTestPayloads {
 
     private TransferEventTestPayloads() {}
 
-    /** The service under test publishes strings: the events it consumes need a producer of bytes. */
+    /** A producer of its own, standing for the orchestrator. */
     public static DefaultKafkaProducerFactory<String, byte[]> producerFactory(KafkaContainer kafka) {
         return new DefaultKafkaProducerFactory<>(
                 Map.of("bootstrap.servers", kafka.getBootstrapServers()),
@@ -53,13 +54,7 @@ public final class TransferEventTestPayloads {
             case "TransferBlocked" ->
                 new TransferBlocked(transfer, sender, recipient, amount, "EUR", Instant.parse("2026-03-01T10:17:30Z"));
             case "TransferFailed" ->
-                new TransferFailed(
-                        transfer,
-                        sender,
-                        recipient,
-                        amount,
-                        "EUR",
-                        dev.treyer.sagapay.transfer.v1.FailureReason.POST_REJECTED);
+                new TransferFailed(transfer, sender, recipient, amount, "EUR", FailureReason.POST_REJECTED);
             default -> throw new IllegalArgumentException("no event is named " + eventName);
         };
         return ENCODER.encode(event);

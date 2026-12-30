@@ -176,6 +176,49 @@ The connector of the fraud service is `fraud-outbox`.
 
 Once the cause is repaired, restart it with `curl -X POST "http://localhost:8083/connectors/<connector>/restart?includeTasks=true&onlyFailed=true"` from the same container. The database keeps its log until the connector has read it, up to 1 GB (`max_slot_wal_keep_size`): beyond that the slot is lost, together with the events it had not read.
 
+#### Replacing a relay in an existing environment
+
+An environment whose services still publish their outbox with a scheduled relay, as in v0.1, moves to the connectors with a short interruption. The order matters: a connector takes no snapshot, so a row that the relay has not published before it stops is never published, and nothing may be written before the slot exists.
+
+**Check the stored amounts first, before anything is stopped and before you check out the new version.** The new version refuses to upgrade a database that holds an amount with more decimals than its currency allows, such as `1.005` EUR or `80.5` JPY, which v0.1 accepted. Run this from the checkout of the running version; each query must return no row. A row it returns has to be corrected by hand, since no migration rewrites money.
+
+```bash
+compose() { docker compose --env-file .env -f infra/docker-compose.yml "$@"; }
+query() { compose exec -T "$1" psql -U sagapay -d "$2" -Atc "$3"; }
+allowed="case
+  when currency in ('ADP','BEF','BIF','BYB','BYR','CLP','DJF','ESP','GNF','GRD','ISK','ITL','JPY','KMF','KRW','LUF','MGF','PTE','PYG','ROL','RWF','TPE','TRL','UGX','UYI','VND','VUV','XAF','XOF','XPF') then 0
+  when currency in ('BHD','IQD','JOD','KWD','LYD','OMR','TND') then 3
+  when currency in ('CLF','XAG','XAU','XBA','XBB','XBC','XBD','XDR','XFO','XFU','XPD','XPT','XSU','XTS','XUA','XXX') then 4
+  else 2 end"
+query postgres ledger_svc "select id, balance, currency from accounts where scale(trim_scale(balance)) > $allowed"
+query postgres ledger_svc "select r.id, r.amount, currency from reservations r join accounts a on a.id = r.account_id where scale(trim_scale(r.amount)) > $allowed"
+query postgres ledger_svc "select p.id, p.amount, currency from postings p join accounts a on a.id = p.account_id where scale(trim_scale(p.amount)) > $allowed"
+query postgres-orchestrator orchestrator_svc "select id, amount, currency from transfers where scale(trim_scale(amount)) > $allowed"
+query postgres-fraud fraud_svc "select case_id, amount, currency from fraud_cases where scale(trim_scale(amount)) > $allowed"
+```
+
+Then check out the new version and set in `.env`:
+
+- `LEDGER_DB_PASSWORD`, `ORCHESTRATOR_DB_PASSWORD` and `FRAUD_DB_PASSWORD`, each to the value `SAGAPAY_DB_PASSWORD` had: an existing database keeps its password;
+- `APICURIO_DB_PASSWORD`, a new value, for the database of the schema registry;
+- `ORCHESTRATOR_CONNECTOR_PASSWORD` and `FRAUD_CONNECTOR_PASSWORD`;
+- `ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD` and `FRAUD_OUTBOX_MONITOR_PASSWORD`, if you run the `observability` profile.
+
+Then run the commands from the root of the repository:
+
+```bash
+compose() { docker compose --env-file .env -f infra/docker-compose.yml "$@"; }
+orchestrator_db() { compose exec -T postgres-orchestrator psql -U sagapay -d orchestrator_svc -Atc "$1"; }
+fraud_db() { compose exec -T postgres-fraud psql -U sagapay -d fraud_svc -Atc "$1"; }
+unpublished="select (select count(*) from outbox where published_at is null), (select count(*) from outbox_quarantine)"
+```
+
+1. **Stop the writes**: `compose stop api-gateway`. The services and their relays go on.
+2. **Wait until every row is published.** `orchestrator_db "select count(*) from transfers where status not in ('POSTED', 'FAILED')"` must answer `0`: a transfer still in progress writes further events. Then `orchestrator_db "$unpublished"` and `fraud_db "$unpublished"` must both answer `0|0`, unpublished rows and quarantined keys. A quarantined key is never published: repair its row and delete its entry from `outbox_quarantine` first.
+3. **Remove the relays**: `compose stop transfer-orchestrator fraud-detection-service`, then run the two `$unpublished` queries again. If one of them no longer answers `0|0`, `compose start` the two services and go back to step 2.
+4. **Create the slots and start the connectors**: `compose up -d --build orchestrator-connector-init`. It starts the new services, without the gateway, and each pair of one-shot services of the table above; the migrations of the new services remove what the relays used. Both connectors must report `RUNNING`, for the connector and for its task, on the status address above.
+5. **Resume the writes**: `compose up -d --build --wait --remove-orphans`. `--build` rebuilds the images of the ledger and of the gateway, and `--remove-orphans` removes the container of v0.1's `postgres` service, now `postgres-ledger`, which otherwise keeps its port and its volume.
+
 ### Recreating the Kafka data
 
 The broker keeps its data inside its container, not in a named volume. A broker may not read the data that a newer version wrote, so after a change of the Kafka version start from an empty broker. `docker compose up` does it when the image changes, since it replaces the container. To do it on demand, with the stack running:

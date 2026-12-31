@@ -3,7 +3,8 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
-import { countCompletedTransfers, countRunPostings, findAffectedTransfers, findUnsettledTransfers } from './facts.mjs';
+import { countCompletedTransfers, countRunPostings, findAffectedTransfers, findUnsettledTransfers, readOutboxEvents } from './facts.mjs';
+import { ORCHESTRATOR_DATABASE } from './names.mjs';
 import { runAccountingChecks } from '../accounting/run.mjs';
 import { hasDocker, startDatabases } from '../accounting/database-fixture.mjs';
 import { takeSnapshot } from '../accounting/snapshot.mjs';
@@ -168,6 +169,39 @@ describe('the queries of the chaos run against a run in PostgreSQL', { skip: has
       insertStep(1, 'SCREEN', 'OK', AFTER_READY);
 
       assert.equal(findAffectedTransfers({ compose: databases.compose, runStart: RUN_START, readyAt: READY_AT }).count, 0);
+    });
+  });
+
+  describe('readOutboxEvents', () => {
+    const insertEvent = (number, type, createdAt) =>
+      databases.orchestrator(`
+        INSERT INTO outbox (id, aggregate_type, aggregate_id, partition_key, event_type, payload, created_at)
+        VALUES ('${key(number)}', 'Transfer', '${id(number)}', '${ALICE}', '${type}', '\\x00', ${createdAt});`);
+    const read = () => readOutboxEvents({ compose: databases.compose, target: ORCHESTRATOR_DATABASE });
+
+    it('reads every event of the outbox, oldest first, and that no row was deleted', () => {
+      insertEvent(2, 'TransferPosted.v1', AFTER_READY);
+      insertEvent(1, 'TransferInitiated.v1', BEFORE_RUN);
+
+      const outbox = read();
+
+      assert.deepEqual(
+        outbox.events.map(({ createdAt, ...event }) => ({ ...event, createdAt: new Date(createdAt).toISOString() })),
+        [
+          { id: key(1), type: 'TransferInitiated.v1', aggregateId: id(1), createdAt: '2026-01-01T09:00:00.000Z' },
+          { id: key(2), type: 'TransferPosted.v1', aggregateId: id(2), createdAt: '2026-01-01T10:05:30.000Z' },
+        ],
+      );
+      assert.equal(outbox.deletedCount, 0);
+    });
+
+    it('counts the rows deleted from the outbox since it was created', () => {
+      insertEvent(1, 'TransferInitiated.v1', DURING_RUN);
+      insertEvent(2, 'TransferPosted.v1', DURING_RUN);
+      // The statistics of a session are published when it ends.
+      databases.orchestrator('DELETE FROM outbox;');
+
+      assert.deepEqual(read(), { deletedCount: 2, events: [] });
     });
   });
 

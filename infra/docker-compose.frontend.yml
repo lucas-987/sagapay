@@ -1,5 +1,5 @@
 services:
-  postgres:
+  postgres-ledger:
     ports: !reset []
   ledger-accounts-service:
     ports: !reset []
@@ -12,6 +12,8 @@ services:
   postgres-fraud:
     ports: !reset []
   redis:
+    ports: !reset []
+  apicurio:
     ports: !reset []
   fraud-detection-service:
     ports: !reset []

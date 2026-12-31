@@ -13,6 +13,7 @@ const SETTINGS = {
   profile: 'functional',
   seed: 1,
   runDirectory: '/runs/one',
+  outage: 'ledger',
   keep: false,
   startupTimeoutSeconds: 600,
   recoveryTimeoutSeconds: 2,
@@ -94,7 +95,27 @@ const PASSING_TRANSFER_LOGS = {
 };
 const ONE_AFFECTED = { count: 1, transfers: [{ id: 't-affected', status: 'FAILED' }] };
 
-// The clock moves only when the run waits, so every time of the evidence is known in advance.
+// Kafka is stopped at 10:00:00 and started again at 10:00:10.
+const event = (id, type, second) => ({ id, type, aggregateId: 't-affected', createdAt: at(second).toISOString() });
+const OUTBOXES = {
+  'postgres-orchestrator': {
+    deletedCount: 0,
+    events: [event('e-1', 'TransferInitiated.v1', -1), event('e-2', 'TransferPosted.v1', 5)],
+  },
+  'postgres-fraud': { deletedCount: 0, events: [event('f-1', 'TransferCleared.v1', 12)] },
+};
+const KAFKA_SETTINGS = { ...SETTINGS, outage: 'kafka' };
+const PUBLISHED_COMPARISONS = [
+  { outbox: 'orchestrator outbox', topic: 'payments.transfers', stored: 2, records: 3, duplicated: 1, missing: [] },
+  { outbox: 'fraud outbox', topic: 'payments.fraud.results', stored: 1, records: 1, duplicated: 0, missing: [] },
+];
+const MISSING_REPORT =
+  '1 event(s) of the outboxes are not in Kafka\n' +
+  'FAIL orchestrator outbox: 1 event(s) missing from payments.transfers\n' +
+  '  e-2 TransferPosted.v1 of transfer t-affected';
+
+// The clock moves only when the run waits, or by the time a test gives to the kill of Kafka, so every time
+// of the evidence is known in advance.
 const harness = (overrides = {}) => {
   let clockSeconds = 0;
   const events = [];
@@ -107,6 +128,10 @@ const harness = (overrides = {}) => {
   const telemetryAnswers = [...(overrides.telemetryAnswers ?? [PASSING_TELEMETRY])];
   const unsettledAnswers = [...(overrides.unsettledAnswers ?? [NONE])];
   const completedAnswers = [...(overrides.completedAnswers ?? [10])];
+  const publishedAnswers = {
+    'payments.transfers': [...(overrides.transferAnswers ?? [['e-1', 'e-2', 'e-2']])],
+    'payments.fraud.results': [...(overrides.fraudAnswers ?? [['f-1']])],
+  };
   const note = (name) => events.push(name);
   const steps = {
     prepare: async () => {
@@ -203,6 +228,25 @@ const harness = (overrides = {}) => {
       note(`readFollowedTransferLogs ${followed.transferId}`);
       return PASSING_TRANSFER_LOGS;
     },
+    killKafka: () => {
+      note('killKafka');
+      clockSeconds += overrides.killSeconds ?? 0;
+    },
+    startKafka: async ({ timeoutSeconds }) => {
+      note(`startKafka ${timeoutSeconds}`);
+      if (overrides.kafkaError !== undefined) {
+        throw overrides.kafkaError;
+      }
+    },
+    readOutboxEvents: ({ service }) => {
+      note(`readOutboxEvents ${service}`);
+      return (overrides.outboxes ?? OUTBOXES)[service];
+    },
+    readPublishedEventIds: (topic) => {
+      note(`readPublishedEventIds ${topic}`);
+      const answers = publishedAnswers[topic];
+      return answers.length > 1 ? answers.shift() : answers[0];
+    },
     removeStack: async () => {
       note('stop');
       if (overrides.stopError !== undefined) {
@@ -242,6 +286,7 @@ describe('runChaos', () => {
       'chaos-settings': {
         profile: 'functional',
         seed: 1,
+        outage: 'ledger',
         startupTimeoutSeconds: 600,
         recoveryTimeoutSeconds: 2,
         observeTimeoutSeconds: 3,
@@ -252,6 +297,7 @@ describe('runChaos', () => {
       machine: MACHINE,
       outage: {
         killedAt: at(0).toISOString(),
+        downAt: at(0).toISOString(),
         restartedAt: at(10).toISOString(),
         readyAt: at(10).toISOString(),
         outageSeconds: 10,
@@ -633,6 +679,206 @@ describe('runChaos', () => {
       assert.equal(error.message, 'the stack did not start: x');
       assert.deepEqual(events.slice(-2), ['warn the stack could not be removed: down failed', 'record result']);
     });
+  });
+});
+
+describe('runChaos with an outage of Kafka', () => {
+  it('stops Kafka, compares both outboxes with their topics and leaves the ledger and Grafana alone', async () => {
+    const { execute, events, recorded } = harness();
+
+    assert.equal(await execute(KAFKA_SETTINGS), 0);
+
+    assert.deepEqual(events, [
+      'prepare',
+      'record chaos-settings',
+      'record machine',
+      'start 600',
+      'report',
+      'snapshot',
+      'startWorkload 900',
+      'countCompleted',
+      'killKafka',
+      'record outage',
+      'startKafka 600',
+      'record outage',
+      'findUnsettled',
+      'readOutboxEvents postgres-orchestrator',
+      'readOutboxEvents postgres-fraud',
+      'readPublishedEventIds payments.transfers',
+      'readPublishedEventIds payments.fraud.results',
+      'record events',
+      'countCompleted',
+      'record performance',
+      'record outage',
+      'runChecks',
+      'record checks',
+      'stop',
+      'record result',
+    ]);
+    assert.equal(recorded['chaos-settings'].outage, 'kafka');
+    assert.deepEqual(recorded.events, PUBLISHED_COMPARISONS);
+    assert.deepEqual(recorded.outage, {
+      killedAt: at(0).toISOString(),
+      downAt: at(0).toISOString(),
+      restartedAt: at(10).toISOString(),
+      readyAt: at(10).toISOString(),
+      outageSeconds: 10,
+      affected: { count: 1 },
+    });
+    assert.deepEqual(recorded.result, { passed: true, reason: null });
+  });
+
+  it('reads a topic again every 5 seconds until the events the connector is still publishing are there', async () => {
+    const { execute, waits, events } = harness({ transferAnswers: [['e-1'], ['e-1'], ['e-1', 'e-2']] });
+
+    assert.equal(await execute({ ...KAFKA_SETTINGS, recoveryTimeoutSeconds: 10 }), 0);
+
+    assert.deepEqual(waits, [10000, 5000, 5000]);
+    assert.equal(events.filter((entry) => entry === 'readPublishedEventIds payments.transfers').length, 3);
+    assert.equal(events.filter((entry) => entry === 'readOutboxEvents postgres-orchestrator').length, 1);
+  });
+
+  const orchestratorMissing = {
+    outbox: 'orchestrator outbox',
+    topic: 'payments.transfers',
+    stored: 2,
+    records: 1,
+    duplicated: 0,
+    missing: [event('e-2', 'TransferPosted.v1', 5)],
+  };
+  const fraudMissing = {
+    outbox: 'fraud outbox',
+    topic: 'payments.fraud.results',
+    stored: 1,
+    records: 0,
+    duplicated: 0,
+    missing: [event('f-1', 'TransferCleared.v1', 12)],
+  };
+  const FRAUD_MISSING_LINES =
+    'FAIL fraud outbox: 1 event(s) missing from payments.fraud.results\n' + '  f-1 TransferCleared.v1 of transfer t-affected';
+
+  for (const { cause, overrides, message, comparisons } of [
+    {
+      cause: 'an event of the orchestrator',
+      overrides: { transferAnswers: [['e-1']] },
+      message: MISSING_REPORT,
+      comparisons: [orchestratorMissing, PUBLISHED_COMPARISONS[1]],
+    },
+    {
+      cause: 'a result of the fraud service',
+      overrides: { fraudAnswers: [[]] },
+      message: `1 event(s) of the outboxes are not in Kafka\n${FRAUD_MISSING_LINES}`,
+      comparisons: [PUBLISHED_COMPARISONS[0], fraudMissing],
+    },
+    {
+      cause: 'an event of each outbox',
+      overrides: { transferAnswers: [['e-1']], fraudAnswers: [[]] },
+      message: `${MISSING_REPORT.replace('1 event(s) of the outboxes', '2 event(s) of the outboxes')}\n${FRAUD_MISSING_LINES}`,
+      comparisons: [orchestratorMissing, fraudMissing],
+    },
+  ]) {
+    it(`fails naming ${cause} that is still in no record at the recovery bound`, async () => {
+      const { execute, recorded, waits } = harness(overrides);
+
+      const { error } = await settle(execute(KAFKA_SETTINGS));
+
+      assert.equal(error.message, message);
+      assert.deepEqual(recorded.events, comparisons);
+      assert.deepEqual(recorded.result, { passed: false, reason: message });
+      assert.deepEqual(waits, [10000, 5000]);
+      assert.equal(recorded.checks, undefined);
+    });
+  }
+
+  it('counts no event stored while Kafka was still being killed as stored while it was down', async () => {
+    const outboxes = {
+      'postgres-orchestrator': { deletedCount: 0, events: [event('e-1', 'TransferInitiated.v1', -1), event('e-2', 'TransferPosted.v1', 2)] },
+      'postgres-fraud': { deletedCount: 0, events: [event('f-1', 'TransferCleared.v1', 20)] },
+    };
+    const { execute, recorded } = harness({ killSeconds: 3, outboxes });
+
+    const { error } = await settle(execute(KAFKA_SETTINGS));
+
+    assert.equal(error.message, 'the outage affected no event: none was stored while Kafka was down');
+    assert.deepEqual(recorded.outage, {
+      killedAt: at(0).toISOString(),
+      downAt: at(3).toISOString(),
+      restartedAt: at(13).toISOString(),
+      readyAt: at(13).toISOString(),
+      outageSeconds: 10,
+      affected: { count: 0 },
+    });
+  });
+
+  describe('when transfers of the run do not settle', () => {
+    const UNSETTLED = [{ count: 1, transfers: [{ id: 't-1', status: 'INITIATED' }] }];
+    const REASON = '1 transfer(s) of the run still unsettled 2s after Kafka was back: t-1 (INITIATED)';
+
+    it('also names the events that are in no record, reading each topic once', async () => {
+      const { execute, events } = harness({ unsettledAnswers: UNSETTLED, transferAnswers: [['e-1']] });
+
+      const { error } = await settle(execute(KAFKA_SETTINGS));
+
+      assert.equal(error.message, `${REASON}\n${MISSING_REPORT}`);
+      assert.equal(events.filter((entry) => entry === 'readPublishedEventIds payments.transfers').length, 1);
+    });
+
+    it('keeps that failure when every event is in Kafka', async () => {
+      const { execute, recorded } = harness({ unsettledAnswers: UNSETTLED });
+
+      const { error } = await settle(execute(KAFKA_SETTINGS));
+
+      assert.equal(error.message, REASON);
+      assert.deepEqual(recorded.events, PUBLISHED_COMPARISONS);
+    });
+
+    it('keeps that failure when the outboxes cannot be compared', async () => {
+      const outboxes = { ...OUTBOXES, 'postgres-fraud': { deletedCount: 0, events: [] } };
+      const { execute } = harness({ unsettledAnswers: UNSETTLED, outboxes });
+
+      const { error } = await settle(execute(KAFKA_SETTINGS));
+
+      assert.equal(error.message, `${REASON}\nthe fraud outbox holds no event: there is nothing to compare with payments.fraud.results`);
+    });
+  });
+
+  for (const { cause, overrides, reason } of [
+    {
+      cause: 'an outbox has deleted rows',
+      overrides: { outboxes: { ...OUTBOXES, 'postgres-orchestrator': { ...OUTBOXES['postgres-orchestrator'], deletedCount: 3 } } },
+      reason: 'the orchestrator outbox has had 3 row(s) deleted since it was created: the events of these rows cannot be compared with Kafka',
+    },
+    {
+      cause: 'an outbox holds no event',
+      overrides: { outboxes: { ...OUTBOXES, 'postgres-fraud': { deletedCount: 0, events: [] } } },
+      reason: 'the fraud outbox holds no event: there is nothing to compare with payments.fraud.results',
+    },
+    {
+      cause: 'no event was stored while Kafka was down',
+      overrides: {
+        outboxes: {
+          'postgres-orchestrator': { deletedCount: 0, events: [event('e-1', 'TransferInitiated.v1', -1), event('e-2', 'TransferPosted.v1', 11)] },
+          'postgres-fraud': OUTBOXES['postgres-fraud'],
+        },
+      },
+      reason: 'the outage affected no event: none was stored while Kafka was down',
+    },
+  ]) {
+    it(`fails when ${cause}`, async () => {
+      const { execute } = harness(overrides);
+
+      const { error } = await settle(execute(KAFKA_SETTINGS));
+
+      assert.equal(error.message, reason);
+    });
+  }
+
+  it('names Kafka when it is not ready again within the startup bound', async () => {
+    const { execute } = harness({ kafkaError: new Error('timeout') });
+
+    const { error } = await settle(execute(KAFKA_SETTINGS));
+
+    assert.equal(error.message, 'Kafka did not become ready again within 600s: timeout');
   });
 });
 

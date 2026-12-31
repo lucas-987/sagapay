@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.orchestrator.e2e;
 
+import dev.treyer.sagapay.orchestrator.FraudResultTestPayloads;
 import dev.treyer.sagapay.orchestrator.security.LedgerContainer;
 import dev.treyer.sagapay.orchestrator.security.TestTokens;
 import org.springframework.core.ParameterizedTypeReference;
@@ -126,17 +127,17 @@ final class E2ESupport {
                 "transfer " + transferId + " never reached " + expectedStatus + ", last seen: " + last);
     }
 
-    /** The fraud service's published result, built by hand: only the fields the orchestrator reads matter. */
-    static UUID publishFraudResult(KafkaTemplate<String, String> kafka, UUID transferId, String decision) {
+    /**
+     * The fraud service's published result, built by the test: only the fields the orchestrator
+     * reads matter.
+     */
+    static UUID publishFraudResult(KafkaTemplate<String, byte[]> kafka, UUID transferId, String decision) {
         UUID eventId = UUID.randomUUID();
-        String type = "CLEARED".equals(decision) ? "TransferCleared.v1" : "TransferFlagged.v1";
-        String score = "CLEARED".equals(decision) ? "0.1500" : "0.9200";
-        String event = """
-                {"id":"%s","source":"fraud-detection-service","type":"%s",\
-                "time":"2026-11-01T10:00:00Z","subject":"%s","traceparent":null,\
-                "data":{"transferId":"%s","senderId":"%s","decision":"%s","score":%s,\
-                "reasons":["AMOUNT_ROUND"],"modelVersion":"v1","ts":"2026-11-01T10:00:00Z"}}""".formatted(eventId, type, transferId, transferId, UUID.randomUUID(), decision, score);
-        kafka.send("payments.fraud.results", transferId.toString(), event).join();
+        kafka.send(
+                        "CLEARED".equals(decision)
+                                ? FraudResultTestPayloads.cleared(eventId, transferId)
+                                : FraudResultTestPayloads.flagged(eventId, transferId))
+                .join();
         return eventId;
     }
 
@@ -144,7 +145,7 @@ final class E2ESupport {
      * screened first. */
     static UUID publishFraudResultOnceScreening(
             RestClient orchestratorRest,
-            KafkaTemplate<String, String> kafka,
+            KafkaTemplate<String, byte[]> kafka,
             UUID transferId,
             UUID senderId,
             String decision) {

@@ -31,7 +31,6 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
 class LocalAccountSeeder implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(LocalAccountSeeder.class);
-    private static final String SEED_MANIFEST_PATH_LOG_FIELD = "seed.manifest.path";
 
     private final RegisterAccountUseCase registerAccountUseCase;
     private final Path manifestPath;
@@ -46,7 +45,7 @@ class LocalAccountSeeder implements CommandLineRunner {
         List<SeedIdentity> identities = SeedManifestReader.read(manifestPath);
         log.info(
                 "seeding accounts",
-                kv(SEED_MANIFEST_PATH_LOG_FIELD, manifestPath.toString()),
+                kv(LogFields.SEED_MANIFEST_PATH, manifestPath.toString()),
                 kv(LogFields.SEEDED_ACCOUNT_COUNT, identities.size()));
         for (SeedIdentity identity : identities) {
             Account account = new Account(

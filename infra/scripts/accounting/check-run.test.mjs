@@ -21,11 +21,11 @@ describe('createRunningProject', () => {
       { status: 0, stdout: 'output' },
     ]);
 
-    const output = createRunningProject({ project: 'sagapay-load-x', run }).exec('postgres', ['psql', '-c', 'select 1']);
+    const output = createRunningProject({ project: 'sagapay-load-x', run }).exec('postgres-ledger', ['psql', '-c', 'select 1']);
 
     assert.equal(output, 'output');
     assert.deepEqual(calls, [
-      ['docker', 'ps', '--quiet', '--filter', 'label=com.docker.compose.project=sagapay-load-x', '--filter', 'label=com.docker.compose.service=postgres'],
+      ['docker', 'ps', '--quiet', '--filter', 'label=com.docker.compose.project=sagapay-load-x', '--filter', 'label=com.docker.compose.service=postgres-ledger'],
       ['docker', 'exec', 'abc123', 'psql', '-c', 'select 1'],
     ]);
   });
@@ -34,8 +34,8 @@ describe('createRunningProject', () => {
     const { run } = scripted([{ status: 0, stdout: '' }]);
 
     assert.throws(
-      () => createRunningProject({ project: 'sagapay-load-x', run }).exec('postgres', ['true']),
-      new Error('expected one running container of postgres in project sagapay-load-x, found 0'),
+      () => createRunningProject({ project: 'sagapay-load-x', run }).exec('postgres-ledger', ['true']),
+      new Error('expected one running container of postgres-ledger in project sagapay-load-x, found 0'),
     );
   });
 
@@ -43,8 +43,8 @@ describe('createRunningProject', () => {
     const { run } = scripted([{ status: 0, stdout: 'a\nb\n' }]);
 
     assert.throws(
-      () => createRunningProject({ project: 'p', run }).exec('postgres', ['true']),
-      new Error('expected one running container of postgres in project p, found 2'),
+      () => createRunningProject({ project: 'p', run }).exec('postgres-ledger', ['true']),
+      new Error('expected one running container of postgres-ledger in project p, found 2'),
     );
   });
 
@@ -55,8 +55,8 @@ describe('createRunningProject', () => {
     ]);
 
     assert.throws(
-      () => createRunningProject({ project: 'p', run }).exec('postgres', ['psql']),
-      new Error('docker exec in postgres failed with status 2: boom'),
+      () => createRunningProject({ project: 'p', run }).exec('postgres-ledger', ['psql']),
+      new Error('docker exec in postgres-ledger failed with status 2: boom'),
     );
   });
 });
@@ -66,7 +66,7 @@ describe('createRunningProject when docker cannot list the containers', () => {
     const { run } = scripted([{ status: 125, stdout: '', stderr: 'Cannot connect to the Docker daemon' }]);
 
     assert.throws(
-      () => createRunningProject({ project: 'p', run }).exec('postgres', ['true']),
+      () => createRunningProject({ project: 'p', run }).exec('postgres-ledger', ['true']),
       new Error('docker ps failed with status 125: Cannot connect to the Docker daemon'),
     );
   });
@@ -80,7 +80,7 @@ describe('checkRun', () => {
   );
   const ledgerFacts = { balances: {}, runPostings: {}, runEffects: {}, activeReservations: [] };
   const orchestratorFacts = { duplicates: [], completedTransferIds: [], completedByRecipient: {}, intermediate: [], releasesDue: [] };
-  const compose = (ledger) => ({ exec: (service) => JSON.stringify(service === 'postgres' ? ledger : orchestratorFacts) });
+  const compose = (ledger) => ({ exec: (service) => JSON.stringify(service === 'postgres-ledger' ? ledger : orchestratorFacts) });
 
   it('prints each check and exits 0 when all pass', () => {
     const lines = [];
@@ -150,7 +150,7 @@ describe('runCli', () => {
       if (args[0] === 'ps') {
         return { status: 0, stdout: `${args[args.length - 1].split('=')[2]}-container\n` };
       }
-      return { status: 0, stdout: JSON.stringify(args[1] === 'postgres-container' ? emptyLedger : emptyOrchestrator) };
+      return { status: 0, stdout: JSON.stringify(args[1] === 'postgres-ledger-container' ? emptyLedger : emptyOrchestrator) };
     };
     return { run, calls };
   };

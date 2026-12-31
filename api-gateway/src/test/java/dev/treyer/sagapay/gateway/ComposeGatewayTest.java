@@ -53,7 +53,11 @@ class ComposeGatewayTest {
         assertThat(services().keySet()).noneMatch(name -> name.contains("gateway") && !name.equals("api-gateway"));
         assertThat(gateway().get("depends_on"))
                 .asInstanceOf(InstanceOfAssertFactories.MAP)
-                .containsOnlyKeys("keycloak", "transfer-orchestrator", "ledger-accounts-service");
+                .containsOnlyKeys(
+                        "keycloak",
+                        "transfer-orchestrator",
+                        "ledger-accounts-service",
+                        "orchestrator-debezium-connector-init");
     }
 
     @Test
@@ -76,12 +80,19 @@ class ComposeGatewayTest {
     }
 
     @Test
-    void theGatewayStartsOnceKeycloakAndTheServicesItRoutesToAreHealthy() throws IOException {
+    void theGatewayStartsOnceTheServicesItRoutesToAreHealthyAndTheOutboxSlotExists() throws IOException {
         Map<String, Object> healthy = Map.of("condition", "service_healthy");
 
         assertThat(gateway().get("depends_on"))
                 .isEqualTo(Map.of(
-                        "keycloak", healthy, "transfer-orchestrator", healthy, "ledger-accounts-service", healthy));
+                        "keycloak",
+                        healthy,
+                        "transfer-orchestrator",
+                        healthy,
+                        "ledger-accounts-service",
+                        healthy,
+                        "orchestrator-debezium-connector-init",
+                        Map.of("condition", "service_completed_successfully")));
     }
 
     @Test

@@ -8,6 +8,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
+import java.net.URI;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TransferSagaPropertiesTest {
@@ -21,7 +23,8 @@ class TransferSagaPropertiesTest {
         TransferSagaProperties.class,
         OutboxProperties.class,
         LedgerProperties.class,
-        KafkaRetryProperties.class
+        KafkaRetryProperties.class,
+        SchemaRegistryProperties.class
     })
     static class Binding {}
 
@@ -31,7 +34,10 @@ class TransferSagaPropertiesTest {
             assertThat(context).hasNotFailed();
             assertThat(context.getBean(TransferSagaProperties.class).toSettings())
                     .isEqualTo(new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100));
-            assertThat(context.getBean(OutboxProperties.class)).isEqualTo(new OutboxProperties(500, 100));
+            assertThat(context.getBean(OutboxProperties.class)).isEqualTo(new OutboxProperties(65536));
+            assertThat(context.getBean(SchemaRegistryProperties.class))
+                    .isEqualTo(
+                            new SchemaRegistryProperties(URI.create("http://localhost:8084/apis/registry/v3"), 5000));
             assertThat(context.getBean(KafkaRetryProperties.class)).isEqualTo(new KafkaRetryProperties(3, 1000));
             assertThat(context.getBean(LedgerProperties.class).grpc().deadlineMs())
                     .isEqualTo(500);
@@ -49,8 +55,8 @@ class TransferSagaPropertiesTest {
                 "saga.screening.timeout-ms=0",
                 "saga.confirmation.window-ms=0",
                 "saga.confirmation.reservation-margin-ms=-1",
-                "outbox.poll-interval-ms=0",
-                "outbox.batch-size=0",
+                "outbox.max-payload-bytes=0",
+                "schema-registry.timeout-ms=0",
                 "ledger.grpc.deadline-ms=0",
                 "kafka.retry.attempts=-1",
                 "kafka.retry.interval-ms=-1"

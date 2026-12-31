@@ -6,33 +6,35 @@ const EVENTS = 'contracts/events.asyncapi.yaml';
 
 const PARTICIPLES = 'Initiated, Reserved, Posted, Blocked, Failed, Cleared, Flagged';
 
+const avro = (record) => ({
+  payload: {
+    schemaFormat: 'application/vnd.apache.avro;version=1.9.0',
+    schema: { $ref: record },
+  },
+});
+
 const asyncApi = (messages, extra = {}) => ({
   asyncapi: '3.0.0',
   info: { title: 'probe', version: '1' },
-  components: {
-    messages,
-    schemas: Object.fromEntries(
-      Object.keys(messages).map((event) => [`${event}Data`, { type: 'object' }]),
-    ),
-  },
+  components: { messages },
   ...extra,
 });
 
-const dataOf = (schema) => ({ properties: { data: { $ref: `#/components/schemas/${schema}` } } });
+const event = (name, record = name) => ({ [name]: avro(`../avro/${record}.avsc`) });
 
-const event = (name, data = `${name}Data`) => ({
-  [name]: { payload: { allOf: [dataOf(data)] } },
-});
+// The probe is linted alone, without the record its reference points at.
+const lintWithoutRecords = async (document) =>
+  (await lintDocument(EVENTS, document)).filter(([rule]) => rule !== 'invalid-ref');
 
 const channel = (message) => ({ address: 'probe', messages: { TransferBlocked: message } });
 
 describe('the names of an event', { concurrency: 4 }, () => {
-  it('accepts a term of any service and a participle, with the data of the event', async () => {
+  it('accepts a term of any service and a participle, with the record of the event', async () => {
     const document = asyncApi(
       {
         ...event('TransferBlocked'),
         ...event('FundsReserved'),
-        FraudCleared: { payload: dataOf('FraudClearedData') },
+        ...event('FraudCleared'),
       },
       {
         channels: {
@@ -41,38 +43,49 @@ describe('the names of an event', { concurrency: 4 }, () => {
       },
     );
 
-    assert.deepEqual(await lintDocument(EVENTS, document), []);
+    assert.deepEqual(await lintWithoutRecords(document), []);
   });
 
   for (const name of ['MoneyReserved', 'TransferScreeningBlocked']) {
     it(`refuses ${name}, which is not one term and a participle`, async () => {
-      assert.deepEqual(await lintDocument(EVENTS, asyncApi(event(name))), [
+      assert.deepEqual(await lintWithoutRecords(asyncApi(event(name))), [
         ['event-name-term', `the event "${name}" must be a business term and a participle`],
       ]);
     });
   }
 
   it('refuses a participle the rules do not list', async () => {
-    assert.deepEqual(await lintDocument(EVENTS, asyncApi(event('TransferSent'))), [
+    assert.deepEqual(await lintWithoutRecords(asyncApi(event('TransferSent'))), [
       ['event-name-participle', `the event "TransferSent" must end with one of ${PARTICIPLES}`],
     ]);
   });
 
-  it('refuses the data of another event', async () => {
-    const document = asyncApi({
-      ...event('TransferBlocked', 'TransferPostedData'),
-      ...event('TransferPosted'),
-    });
+  const payloadViolation = [
+    'event-payload-record',
+    'the payload of "TransferBlocked" must be the Avro schema ../avro/TransferBlocked.avsc',
+  ];
 
-    assert.deepEqual(await lintDocument(EVENTS, document), [
-      [
-        'event-payload-data',
-        'the data of "TransferBlocked" must be #/components/schemas/TransferBlockedData',
-      ],
-    ]);
+  it('refuses the record of another event', async () => {
+    const document = asyncApi(event('TransferBlocked', 'TransferPosted'));
+
+    assert.deepEqual(await lintWithoutRecords(document), [payloadViolation]);
   });
 
-  const inline = channel({ payload: dataOf('TransferBlockedData') });
+  for (const [payload, message] of [
+    ['a JSON schema', { payload: { properties: { data: { type: 'object' } } } }],
+    ['no schema', {}],
+    ['its record with no schema format', { payload: { schema: { $ref: '../avro/TransferBlocked.avsc' } } }],
+    [
+      'its record declared as a JSON schema',
+      { payload: { schemaFormat: 'application/schema+json;version=draft-07', schema: { $ref: '../avro/TransferBlocked.avsc' } } },
+    ],
+  ]) {
+    it(`refuses an event whose payload is ${payload}`, async () => {
+      assert.deepEqual(await lintWithoutRecords(asyncApi({ TransferBlocked: message })), [payloadViolation]);
+    });
+  }
+
+  const inline = channel(avro('../avro/TransferBlocked.avsc'));
   const { components } = asyncApi(event('TransferBlocked'));
   for (const [place, extra] of [
     ['a channel', { channels: { transfers: inline } }],
@@ -81,7 +94,7 @@ describe('the names of an event', { concurrency: 4 }, () => {
     it(`refuses a message written in ${place}`, async () => {
       const document = asyncApi(event('TransferBlocked'), extra);
 
-      assert.deepEqual(await lintDocument(EVENTS, document), [
+      assert.deepEqual(await lintWithoutRecords(document), [
         [
           'event-message-component',
           'the channel message must be a $ref to #/components/messages/TransferBlocked',

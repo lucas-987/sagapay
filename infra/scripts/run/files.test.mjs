@@ -59,10 +59,10 @@ describe('prepareRunFiles', () => {
     const identities = parseManifest(readFileSync(join(runDirectory, 'manifest.json'), 'utf8'), 'manifest.json');
     const passwords = parsePasswordEnvironment(readFileSync(join(runDirectory, 'keycloak.env'), 'utf8'), identities);
 
-    // The eight passwords of the stack are drawn first, then one for each identity in manifest order.
+    // The thirteen passwords of the stack are drawn first, then one for each identity in manifest order.
     assert.deepEqual(
       passwords,
-      Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`load-${String(index + 1).padStart(6, '0')}`, `password-${index + 9}`])),
+      Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`load-${String(index + 1).padStart(6, '0')}`, `password-${index + 14}`])),
     );
     for (const file of ['manifest.json', 'realm/sagapay-realm.json']) {
       assert.ok(Object.values(passwords).every((password) => !readFileSync(join(runDirectory, file), 'utf8').includes(password)));
@@ -75,33 +75,38 @@ describe('prepareRunFiles', () => {
     assert.equal(
       readFileSync(join(runDirectory, 'compose.env'), 'utf8'),
       [
-        'SAGAPAY_DB_PASSWORD=password-1',
-        'LEDGER_APP_PASSWORD=password-2',
-        'ORCHESTRATOR_APP_PASSWORD=password-3',
-        'FRAUD_APP_PASSWORD=password-4',
-        'SCRAPER_PASSWORD=password-5',
-        'KEYCLOAK_ADMIN_PASSWORD=password-6',
+        'LEDGER_DB_PASSWORD=password-1',
+        'ORCHESTRATOR_DB_PASSWORD=password-2',
+        'FRAUD_DB_PASSWORD=password-3',
+        'APICURIO_DB_PASSWORD=password-4',
+        'LEDGER_APP_PASSWORD=password-5',
+        'ORCHESTRATOR_APP_PASSWORD=password-6',
+        'FRAUD_APP_PASSWORD=password-7',
+        'FRAUD_CONNECTOR_PASSWORD=password-8',
+        'ORCHESTRATOR_CONNECTOR_PASSWORD=password-9',
+        'SCRAPER_PASSWORD=password-10',
+        'KEYCLOAK_ADMIN_PASSWORD=password-11',
         'ORCHESTRATOR_CLIENT_ID=transfer-orchestrator',
-        'ORCHESTRATOR_CLIENT_SECRET=password-7',
-        'SAGAPAY_FRAUD_VERIFICATION_CODE=password-8',
+        'ORCHESTRATOR_CLIENT_SECRET=password-12',
+        'SAGAPAY_FRAUD_VERIFICATION_CODE=password-13',
         '',
       ].join('\n'),
     );
   });
 
-  it('gives the Grafana admin account a password of its own when the stack runs the observability profile', () => {
+  it('gives the Grafana admin account and the outbox monitoring roles passwords of their own when the stack runs the observability profile', () => {
     const { runDirectory } = prepare({ observability: true });
 
-    assert.equal(
-      readFileSync(join(runDirectory, 'compose.env'), 'utf8').split('\n').at(-2),
-      'GRAFANA_ADMIN_PASSWORD=password-9',
+    assert.deepEqual(
+      readFileSync(join(runDirectory, 'compose.env'), 'utf8').split('\n').slice(-4),
+      ['GRAFANA_ADMIN_PASSWORD=password-14', 'ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD=password-15', 'FRAUD_OUTBOX_MONITOR_PASSWORD=password-16', ''],
     );
   });
 
-  it('gives no Grafana password to a stack without the observability profile', () => {
+  it('gives no password of the observability profile to a stack without it', () => {
     const { runDirectory } = prepare();
 
-    assert.doesNotMatch(readFileSync(join(runDirectory, 'compose.env'), 'utf8'), /GRAFANA/);
+    assert.doesNotMatch(readFileSync(join(runDirectory, 'compose.env'), 'utf8'), /GRAFANA|OUTBOX_MONITOR/);
   });
 
   it('lets only the owner enter the run directory and read the files that hold secrets', () => {

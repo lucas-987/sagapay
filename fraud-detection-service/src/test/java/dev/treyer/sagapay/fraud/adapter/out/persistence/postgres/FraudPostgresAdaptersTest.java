@@ -1,8 +1,10 @@
 package dev.treyer.sagapay.fraud.adapter.out.persistence.postgres;
 
 import dev.treyer.sagapay.common.domain.Money;
+import dev.treyer.sagapay.common.event.AvroEventEncoder;
 import dev.treyer.sagapay.fraud.TestcontainersConfiguration;
 import dev.treyer.sagapay.fraud.application.port.out.OutgoingFraudResultEvent.TransferFlagged;
+import dev.treyer.sagapay.fraud.config.OutboxProperties;
 import dev.treyer.sagapay.fraud.domain.FraudCase;
 import dev.treyer.sagapay.fraud.domain.FraudRule;
 import dev.treyer.sagapay.fraud.domain.SenderActivity;
@@ -25,6 +27,8 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -95,32 +99,56 @@ class FraudPostgresAdaptersTest {
                 .isEqualTo(jsonMapper.readTree("{\"transfersInWindow\":3,\"recentRecipientCount\":1}"));
     }
 
+    private static final byte[] ENCODED = {0, 0, 0, 0, 7, 42};
+
+    private FraudResultPostgresAdapter resultAdapter(Tracer tracer, int maxPayloadBytes) {
+        AvroEventEncoder encoder = mock(AvroEventEncoder.class);
+        when(encoder.encode(any())).thenReturn(ENCODED.clone());
+        return new FraudResultPostgresAdapter(jdbc(), encoder, tracer, new OutboxProperties(maxPayloadBytes));
+    }
+
+    private static TransferFlagged flaggedResult() {
+        return new TransferFlagged(
+                TRANSFER,
+                SENDER,
+                new BigDecimal("0.70"),
+                List.of(FraudRule.NEW_RECIPIENT, FraudRule.AMOUNT_ROUND),
+                "rules-v1",
+                Instant.parse("2026-03-01T10:15:30Z"));
+    }
+
     @Test
-    void aFraudResultIsStoredUnpublishedUnderItsEventWithItsPayload() {
-        new FraudResultPostgresAdapter(jdbc(), jsonMapper, mock(Tracer.class))
-                .enqueue(new TransferFlagged(
-                        TRANSFER,
-                        SENDER,
-                        new BigDecimal("0.70"),
-                        List.of(FraudRule.NEW_RECIPIENT, FraudRule.AMOUNT_ROUND),
-                        "rules-v1",
-                        Instant.parse("2026-03-01T10:15:30Z")));
+    void aFraudResultIsStoredAsItsEncodedRecordUnderItsType() {
+        resultAdapter(mock(Tracer.class), 65536).enqueue(flaggedResult());
 
         Map<String, Object> row = jdbcTemplate.queryForMap(
-                "select id, aggregate_type, aggregate_id, event_type, payload::text as payload,"
-                        + " traceparent, published_at from outbox");
+                "select id, aggregate_type, aggregate_id, event_type, payload, traceparent from outbox");
         // The id is drawn at random: only its presence is checked.
         assertThat(row.get("id")).isNotNull();
         assertThat(row.get("aggregate_type")).isEqualTo("Transfer");
         assertThat(row.get("aggregate_id")).isEqualTo(TRANSFER);
-        assertThat(row.get("event_type")).isEqualTo("TransferFlagged");
-        assertThat(jsonMapper.readTree((String) row.get("payload")))
-                .isEqualTo(jsonMapper.readTree("{\"transferId\":\"" + TRANSFER + "\",\"senderId\":\"" + SENDER
-                        + "\",\"decision\":\"FLAGGED\",\"score\":0.70,"
-                        + "\"reasons\":[\"NEW_RECIPIENT\",\"AMOUNT_ROUND\"],\"modelVersion\":\"rules-v1\","
-                        + "\"ts\":\"2026-03-01T10:15:30Z\"}"));
+        assertThat(row.get("event_type")).isEqualTo("TransferFlagged.v1");
+        assertThat((byte[]) row.get("payload")).isEqualTo(ENCODED);
         assertThat(row.get("traceparent")).isNull();
-        assertThat(row.get("published_at")).isNull();
+    }
+
+    @Test
+    void aFraudResultOfExactlyTheSizeLimitIsStored() {
+        resultAdapter(mock(Tracer.class), ENCODED.length).enqueue(flaggedResult());
+
+        assertThat(jdbcTemplate.queryForObject("select count(*) from outbox", Integer.class))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void aFraudResultOneByteOverTheSizeLimitIsRefusedAndNotStored() {
+        FraudResultPostgresAdapter adapter = resultAdapter(mock(Tracer.class), ENCODED.length - 1);
+
+        assertThatThrownBy(() -> adapter.enqueue(flaggedResult()))
+                .isExactlyInstanceOf(FraudResultPayloadTooLargeException.class)
+                .hasMessage("TransferFlagged.v1 is 6 bytes long, over the limit of 5");
+        assertThat(jdbcTemplate.queryForObject("select count(*) from outbox", Integer.class))
+                .isZero();
     }
 
     @Test
@@ -134,14 +162,7 @@ class FraudPostgresAdaptersTest {
         when(context.spanId()).thenReturn("00f067aa0ba902b7");
         when(context.sampled()).thenReturn(true);
 
-        new FraudResultPostgresAdapter(jdbc(), jsonMapper, tracer)
-                .enqueue(new TransferFlagged(
-                        TRANSFER,
-                        SENDER,
-                        new BigDecimal("0.70"),
-                        List.of(FraudRule.NEW_RECIPIENT),
-                        "rules-v1",
-                        Instant.parse("2026-03-01T10:15:30Z")));
+        resultAdapter(tracer, 65536).enqueue(flaggedResult());
 
         assertThat(jdbcTemplate.queryForObject("select traceparent from outbox", String.class))
                 .isEqualTo("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
@@ -152,14 +173,7 @@ class FraudPostgresAdaptersTest {
         Tracer tracer = mock(Tracer.class);
         when(tracer.currentSpan()).thenReturn(Span.NOOP);
 
-        new FraudResultPostgresAdapter(jdbc(), jsonMapper, tracer)
-                .enqueue(new TransferFlagged(
-                        TRANSFER,
-                        SENDER,
-                        new BigDecimal("0.70"),
-                        List.of(FraudRule.NEW_RECIPIENT),
-                        "rules-v1",
-                        Instant.parse("2026-03-01T10:15:30Z")));
+        resultAdapter(tracer, 65536).enqueue(flaggedResult());
 
         assertThat(jdbcTemplate.queryForObject("select traceparent from outbox", String.class))
                 .isNull();

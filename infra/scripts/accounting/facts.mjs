@@ -13,7 +13,7 @@ export const buildFactsCommand = ({ database, query, runStart }) => [
 ];
 
 const DATABASES = {
-  ledger: { service: 'postgres', database: 'ledger_svc', queryFile: 'ledger-facts.sql' },
+  ledger: { service: 'postgres-ledger', database: 'ledger_svc', queryFile: 'ledger-facts.sql' },
   orchestrator: { service: 'postgres-orchestrator', database: 'orchestrator_svc', queryFile: 'orchestrator-facts.sql' },
 };
 

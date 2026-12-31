@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { LIST_LIMIT } from './limits.mjs';
 import { LEDGER_DATABASE, ORCHESTRATOR_DATABASE } from './names.mjs';
-
-const LIST_LIMIT = 20;
 
 const readQuery = (name) => readFileSync(new URL(`../../load/chaos/${name}`, import.meta.url), 'utf8');
 
@@ -47,3 +46,5 @@ export const findAffectedTransfers = ({ compose, runStart, readyAt }) =>
       variables: [`run_start=${runStart}`, `ready_at=${readyAt}`, `list_limit=${LIST_LIMIT}`],
     }),
   );
+
+export const readOutboxEvents = ({ compose, target }) => JSON.parse(queryDatabase({ compose, target, file: 'outbox-events.sql', variables: [] }));

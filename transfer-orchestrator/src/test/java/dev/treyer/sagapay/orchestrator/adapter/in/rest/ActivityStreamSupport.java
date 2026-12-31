@@ -1,6 +1,14 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
+import dev.treyer.sagapay.orchestrator.EventPayloads;
 import dev.treyer.sagapay.orchestrator.security.TestTokens;
+import dev.treyer.sagapay.transfer.v1.FailureReason;
+import dev.treyer.sagapay.transfer.v1.FundsReserved;
+import dev.treyer.sagapay.transfer.v1.TransferBlocked;
+import dev.treyer.sagapay.transfer.v1.TransferFailed;
+import dev.treyer.sagapay.transfer.v1.TransferInitiated;
+import dev.treyer.sagapay.transfer.v1.TransferPosted;
+import org.apache.avro.specific.SpecificRecord;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -13,7 +21,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -46,59 +56,53 @@ public final class ActivityStreamSupport {
                 .orElseThrow();
     }
 
-    /** An event of {@code payments.transfers} as the outbox relay job publishes it, keyed by the sender. */
+    /** An event of {@code payments.transfers} as the outbox connector publishes it, keyed by the sender. */
     public static void publish(
-            KafkaTemplate<String, String> kafka,
+            KafkaTemplate<String, byte[]> kafka,
             UUID eventId,
             String type,
             UUID transferId,
             UUID senderId,
             UUID recipientId,
             String reason) {
-        publishWithField(
-                kafka,
-                eventId,
-                type,
-                transferId,
-                senderId,
-                recipientId,
-                reason == null ? "" : ",\"reason\":\"" + reason + "\"");
+        SpecificRecord event = switch (type) {
+            case "TransferPosted.v1" -> new TransferPosted(transferId, senderId, recipientId, "80.0000", "EUR");
+            case "TransferFailed.v1" ->
+                new TransferFailed(transferId, senderId, recipientId, "80.0000", "EUR", FailureReason.valueOf(reason));
+            case "FundsReserved.v1" -> new FundsReserved(transferId, senderId, recipientId, "80.0000", "EUR");
+            case "TransferInitiated.v1" -> new TransferInitiated(transferId, senderId, recipientId, "80.0000", "EUR");
+            default -> throw new IllegalArgumentException("no event of type " + type + " is published here");
+        };
+        send(kafka, eventId, type, transferId, senderId, EventPayloads.encode(event));
     }
 
-    /** A {@code TransferBlocked} as the outbox gives it since it carries the confirmation deadline. */
     public static void publishBlocked(
-            KafkaTemplate<String, String> kafka,
+            KafkaTemplate<String, byte[]> kafka,
             UUID eventId,
             UUID transferId,
             UUID senderId,
             UUID recipientId,
             String confirmationDeadline) {
-        publishWithField(
-                kafka,
-                eventId,
-                "TransferBlocked.v1",
-                transferId,
-                senderId,
-                recipientId,
-                ",\"confirmationDeadline\":\"" + confirmationDeadline + "\"");
+        TransferBlocked event = new TransferBlocked(
+                transferId, senderId, recipientId, "80.0000", "EUR", Instant.parse(confirmationDeadline));
+        send(kafka, eventId, "TransferBlocked.v1", transferId, senderId, EventPayloads.encode(event));
     }
 
-    private static void publishWithField(
-            KafkaTemplate<String, String> kafka,
+    private static void send(
+            KafkaTemplate<String, byte[]> kafka,
             UUID eventId,
             String type,
             UUID transferId,
             UUID senderId,
-            UUID recipientId,
-            String extraField) {
-        String eventType = type.substring(0, type.indexOf('.'));
-        String value =
-                """
-                {"id":"%s","source":"transfer-orchestrator","type":"%s","time":"2026-11-01T10:00:00Z",\
-                "subject":"%s","traceparent":null,"data":{"transferId":"%s","senderId":"%s",\
-                "recipientId":"%s","amount":"80.0000","currency":"EUR","eventType":"%s"%s}}""".formatted(eventId, type, transferId, transferId, senderId, recipientId, eventType, extraField);
-        kafka.send(new ProducerRecord<>("payments.transfers", senderId.toString(), value))
-                .join();
+            byte[] value) {
+        ProducerRecord<String, byte[]> record = new ProducerRecord<>("payments.transfers", senderId.toString(), value);
+        record.headers().add("ce_specversion", "1.0".getBytes(StandardCharsets.UTF_8));
+        record.headers().add("ce_id", eventId.toString().getBytes(StandardCharsets.UTF_8));
+        record.headers().add("ce_source", "transfer-orchestrator".getBytes(StandardCharsets.UTF_8));
+        record.headers().add("ce_type", type.getBytes(StandardCharsets.UTF_8));
+        record.headers().add("ce_subject", transferId.toString().getBytes(StandardCharsets.UTF_8));
+        record.headers().add("ce_time", "2026-11-01T10:00:00Z".getBytes(StandardCharsets.UTF_8));
+        kafka.send(record).join();
     }
 
     /** What the stream pushes: the data of the event with the fields of the contract only. */

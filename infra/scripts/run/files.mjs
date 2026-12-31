@@ -17,10 +17,15 @@ const ORCHESTRATOR_CLIENT_ID = 'transfer-orchestrator';
 const TOKEN_PATH = '/realms/sagapay/protocol/openid-connect/token';
 
 const SECRET_VARIABLES = [
-  'SAGAPAY_DB_PASSWORD',
+  'LEDGER_DB_PASSWORD',
+  'ORCHESTRATOR_DB_PASSWORD',
+  'FRAUD_DB_PASSWORD',
+  'APICURIO_DB_PASSWORD',
   'LEDGER_APP_PASSWORD',
   'ORCHESTRATOR_APP_PASSWORD',
   'FRAUD_APP_PASSWORD',
+  'FRAUD_CONNECTOR_PASSWORD',
+  'ORCHESTRATOR_CONNECTOR_PASSWORD',
   'SCRAPER_PASSWORD',
   'KEYCLOAK_ADMIN_PASSWORD',
 ];
@@ -63,7 +68,9 @@ export const prepareRunFiles = ({ profileName, seed, runDirectory, repositoryRoo
     `ORCHESTRATOR_CLIENT_ID=${ORCHESTRATOR_CLIENT_ID}`,
     `ORCHESTRATOR_CLIENT_SECRET=${createPassword()}`,
     `SAGAPAY_FRAUD_VERIFICATION_CODE=${createPassword()}`,
-    ...(observability ? [`GRAFANA_ADMIN_PASSWORD=${createPassword()}`] : []),
+    ...(observability
+      ? [`GRAFANA_ADMIN_PASSWORD=${createPassword()}`, `ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD=${createPassword()}`, `FRAUD_OUTBOX_MONITOR_PASSWORD=${createPassword()}`]
+      : []),
   ];
   const settings = {
     profile: profileName,

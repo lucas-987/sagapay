@@ -11,6 +11,7 @@ import io.micrometer.tracing.Tracer;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.sdk.trace.data.SpanData;
+import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,7 +48,6 @@ import static org.assertj.core.api.Assertions.tuple;
 class LedgerRejectedCallSpanTest {
 
     private static final String REJECTED = "circuit_breaker.rejected";
-    private static final String SERVICE = "sagapay.ledger.v1.LedgerService";
 
     @TestConfiguration(proxyBeanMethods = false)
     static class Recording {
@@ -105,29 +106,30 @@ class LedgerRejectedCallSpanTest {
                         "sagapay.ledger.v1.LedgerService/ReserveFunds",
                         "sagapay.ledger.v1.LedgerService/PostTransfer",
                         "sagapay.ledger.v1.LedgerService/ReleaseReservation");
-        assertThat(inTrace).allSatisfy(span -> {
-            assertThat(span.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
-            assertThat(span.getAttributes().get(AttributeKey.booleanKey(REJECTED)))
-                    .isTrue();
-        });
         assertThat(inTrace)
-                .extracting(
-                        SpanData::getName,
-                        span -> span.getAttributes().get(AttributeKey.stringKey("rpc.service")),
-                        span -> span.getAttributes().get(AttributeKey.stringKey("rpc.method")),
-                        span -> span.getAttributes().get(AttributeKey.stringKey("rpc.type")))
+                .allSatisfy(span -> assertThat(span.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR));
+        assertThat(inTrace)
+                .extracting(SpanData::getName, span -> span.getAttributes().asMap())
                 .containsExactlyInAnyOrder(
-                        tuple("sagapay.ledger.v1.LedgerService/ReserveFunds", SERVICE, "ReserveFunds", "UNARY"),
-                        tuple("sagapay.ledger.v1.LedgerService/PostTransfer", SERVICE, "PostTransfer", "UNARY"),
-                        tuple(
-                                "sagapay.ledger.v1.LedgerService/ReleaseReservation",
-                                SERVICE,
-                                "ReleaseReservation",
-                                "UNARY"));
+                        rejectedCall("sagapay.ledger.v1.LedgerService/ReserveFunds"),
+                        rejectedCall("sagapay.ledger.v1.LedgerService/PostTransfer"),
+                        rejectedCall("sagapay.ledger.v1.LedgerService/ReleaseReservation"));
+    }
+
+    private static Tuple rejectedCall(String method) {
+        return tuple(
+                method,
+                Map.of(
+                        AttributeKey.stringKey("rpc.method"),
+                        method,
+                        AttributeKey.stringKey("rpc.type"),
+                        "UNARY",
+                        AttributeKey.booleanKey(REJECTED),
+                        true));
     }
 
     @Test
-    @DisplayName("With the breaker closed, a call that fails keeps its usual span, not marked as rejected")
+    @DisplayName("With the breaker closed, a call that fails keeps the library's span, not marked as rejected")
     void aFailingCallWithAClosedBreakerHasItsUsualSpanNotMarkedAsRejected() {
         Span request = tracer.nextSpan().name("request").start();
 
@@ -144,9 +146,15 @@ class LedgerRejectedCallSpanTest {
                 .toList();
         assertThat(inTrace).singleElement().satisfies(span -> {
             assertThat(span.getName()).isEqualTo("sagapay.ledger.v1.LedgerService/ReleaseReservation");
-            assertThat(span.getStatus().getStatusCode()).isEqualTo(StatusCode.ERROR);
+            // The span's own status is left out: the library marks it an error only when the gRPC
+            // status carries a cause, which depends on how the unreachable port is reported.
             assertThat(span.getAttributes().get(AttributeKey.stringKey("grpc.status_code")))
                     .isEqualTo("UNAVAILABLE");
+            // The library's own names, which the trace query of the README also has to match.
+            assertThat(span.getAttributes().get(AttributeKey.stringKey("rpc.service")))
+                    .isEqualTo("sagapay.ledger.v1.LedgerService");
+            assertThat(span.getAttributes().get(AttributeKey.stringKey("rpc.method")))
+                    .isEqualTo("ReleaseReservation");
             assertThat(span.getAttributes().get(AttributeKey.booleanKey(REJECTED)))
                     .isNull();
         });

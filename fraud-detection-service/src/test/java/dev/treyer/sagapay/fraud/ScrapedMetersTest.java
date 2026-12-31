@@ -23,16 +23,4 @@ class ScrapedMetersTest {
                 .extracting(meter -> meter.getId().getTag("application"))
                 .containsOnly("fraud-detection-service");
     }
-
-    @Test
-    void theScrapeNamesTheMetersOfTheServiceAsViewsAndAlertsReadThem() {
-        assertThat(registry.scrape()
-                        .lines()
-                        .filter(line -> line.startsWith("outbox_"))
-                        // The value of a sample depends on the run.
-                        .map(line -> line.substring(0, line.lastIndexOf(' '))))
-                .containsExactlyInAnyOrder(
-                        "outbox_oldest_unpublished_age_seconds{application=\"fraud-detection-service\",outbox=\"fraud-results\"}",
-                        "outbox_quarantined_keys{application=\"fraud-detection-service\",outbox=\"fraud-results\"}");
-    }
 }

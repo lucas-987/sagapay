@@ -34,7 +34,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "up{job!=\"kafka-exporter\"}",
+          "expr": "up{job!~\"kafka-exporter|kafka-connect|postgres-.*\"}",
           "legendFormat": "{{job}}"
         }
       ],

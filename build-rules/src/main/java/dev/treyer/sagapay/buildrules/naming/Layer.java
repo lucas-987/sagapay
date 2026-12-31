@@ -50,10 +50,6 @@ record Layer(List<String> segments) {
         return segments.get(2);
     }
 
-    boolean isOutbox() {
-        return segments.equals(List.of("adapter", "out", "outbox"));
-    }
-
     /** The service an outbound adapter calls, when it does so as the client of its gRPC contract. */
     Optional<String> calledService() {
         return isOutboundAdapter() && technology().equals("grpc") ? Optional.of(segments.get(2)) : Optional.empty();

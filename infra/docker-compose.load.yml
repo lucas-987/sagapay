@@ -5,7 +5,7 @@
 # observability profile also publishes Prometheus and Grafana, on ports the script picks through
 # PROMETHEUS_HOST_PORT and GRAFANA_HOST_PORT.
 services:
-  postgres:
+  postgres-ledger:
     ports: !reset []
   ledger-accounts-service:
     ports: !reset []
@@ -22,6 +22,8 @@ services:
   postgres-fraud:
     ports: !reset []
   redis:
+    ports: !reset []
+  apicurio:
     ports: !reset []
   # The workload controls the fraud rules here and nowhere else: no rule scores, and a score never
   # reaches the threshold, so no transfer waits for a confirmation and the run is not a backlog of

@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.orchestrator;
 
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -96,6 +97,122 @@ class ComposeLocalStackTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void theSchemasAreRegisteredOnceTheTopicsExistAndBeforeAKafkaClientStarts() throws IOException {
+        Map<String, Map<String, Object>> services = servicesOf("docker-compose.yml");
+
+        assertThat((Map<String, Object>) services.get("apicurio-schema-init").get("depends_on"))
+                .isEqualTo(Map.of(
+                        "apicurio", Map.of("condition", "service_healthy"),
+                        "kafka-init", Map.of("condition", "service_completed_successfully")));
+        assertThat(List.of("transfer-orchestrator", "fraud-detection-service"))
+                .allSatisfy(client -> assertThat(
+                                (Map<String, Object>) services.get(client).get("depends_on"))
+                        .containsEntry("apicurio-schema-init", Map.of("condition", "service_completed_successfully")));
+    }
+
+    @Test
+    void theRegistrationStepRegistersThePublishedSchemaFiles() throws IOException {
+        Map<String, Object> step = servicesOf("docker-compose.yml").get("apicurio-schema-init");
+
+        assertThat(step.get("command"))
+                .isEqualTo(List.of("node", "/scripts/registry/register-schemas.mjs", "/schemas"));
+        assertThat(step.get("volumes"))
+                .isEqualTo(List.of(
+                        "./scripts/registry:/scripts/registry:ro", "../contracts/src/main/resources/avro:/schemas:ro"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void theRegistryKeepsItsSchemasInItsOwnDatabaseWithTheCredentialOfThatDatabase() throws IOException {
+        Map<String, Map<String, Object>> services = servicesOf("docker-compose.yml");
+        Map<String, Object> database =
+                (Map<String, Object>) services.get("postgres-apicurio").get("environment");
+
+        assertThat((Map<String, Object>) services.get("apicurio").get("environment"))
+                .containsEntry(
+                        "APICURIO_DATASOURCE_URL",
+                        "jdbc:postgresql://postgres-apicurio:5432/" + database.get("POSTGRES_DB"))
+                .containsEntry("APICURIO_DATASOURCE_USERNAME", database.get("POSTGRES_USER"))
+                .containsEntry("APICURIO_DATASOURCE_PASSWORD", database.get("POSTGRES_PASSWORD"));
+    }
+
+    @Test
+    void theConnectorOfTheFraudOutboxIsCreatedOnceItsTableExistsAndBeforeATransferIsAccepted() throws IOException {
+        Map<String, Map<String, Object>> services = servicesOf("docker-compose.yml");
+
+        assertThat(services.get("kafka-connect").get("depends_on"))
+                .isEqualTo(Map.of("kafka-init", Map.of("condition", "service_completed_successfully")));
+        assertThat(services.get("fraud-outbox-init").get("depends_on"))
+                .isEqualTo(Map.of("fraud-detection-service", Map.of("condition", "service_healthy")));
+        assertThat(services.get("fraud-debezium-connector-init").get("depends_on"))
+                .isEqualTo(Map.of(
+                        "kafka-connect", Map.of("condition", "service_healthy"),
+                        "fraud-outbox-init", Map.of("condition", "service_completed_successfully")));
+        assertThat(services.get("transfer-orchestrator").get("depends_on"))
+                .asInstanceOf(InstanceOfAssertFactories.MAP)
+                .containsEntry("fraud-debezium-connector-init", Map.of("condition", "service_completed_successfully"));
+    }
+
+    // The broker creates no topic on first use: a heartbeat without its topic stalls the connector.
+    @Test
+    void theHeartbeatTopicOfTheFraudConnectorIsCreatedWithTheOtherTopics() throws IOException {
+        assertThat(servicesOf("docker-compose.yml").get("kafka-init").get("command"))
+                .asString()
+                .contains("__debezium-heartbeat.fraud");
+    }
+
+    @Test
+    void theFraudDatabaseLogsForReplicationAndBoundsTheLogASlotRetains() throws IOException {
+        assertThat(servicesOf("docker-compose.yml").get("postgres-fraud").get("command"))
+                .isEqualTo(List.of("postgres", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=1GB"));
+    }
+
+    // The orchestrator creates its own outbox: the slot can only follow its start, and the public
+    // entry waits for it.
+    @Test
+    void theConnectorOfTheOrchestratorOutboxIsCreatedOnceItsTableExistsAndBeforeTheGatewayServes() throws IOException {
+        Map<String, Map<String, Object>> services = servicesOf("docker-compose.yml");
+
+        assertThat(services.get("orchestrator-outbox-init"))
+                .extracting(service -> service.get("depends_on"))
+                .isEqualTo(Map.of("transfer-orchestrator", Map.of("condition", "service_healthy")));
+        assertThat(services.get("orchestrator-debezium-connector-init"))
+                .extracting(service -> service.get("depends_on"))
+                .isEqualTo(Map.of(
+                        "kafka-connect", Map.of("condition", "service_healthy"),
+                        "orchestrator-outbox-init", Map.of("condition", "service_completed_successfully")));
+        assertThat(services.get("api-gateway").get("depends_on"))
+                .asInstanceOf(InstanceOfAssertFactories.MAP)
+                .containsEntry(
+                        "orchestrator-debezium-connector-init", Map.of("condition", "service_completed_successfully"));
+    }
+
+    @Test
+    void theHeartbeatTopicOfTheOrchestratorConnectorIsCreatedWithTheOtherTopics() throws IOException {
+        assertThat(servicesOf("docker-compose.yml").get("kafka-init").get("command"))
+                .asString()
+                .contains("__debezium-heartbeat.orchestrator");
+    }
+
+    @Test
+    void theOrchestratorDatabaseLogsForReplicationAndBoundsTheLogASlotRetains() throws IOException {
+        assertThat(servicesOf("docker-compose.yml").get("postgres-orchestrator").get("command"))
+                .isEqualTo(List.of("postgres", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=1GB"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void theServicesThatEncodeOrDecodeEventsReadTheRegistryOfTheStack() throws IOException {
+        Map<String, Map<String, Object>> services = servicesOf("docker-compose.yml");
+
+        assertThat(List.of("transfer-orchestrator", "fraud-detection-service"))
+                .allSatisfy(service -> assertThat(
+                                (Map<String, Object>) services.get(service).get("environment"))
+                        .containsEntry("SCHEMA_REGISTRY_URL", "http://apicurio:8080/apis/registry/v3"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void everyServiceBuiltHereIsHealthyOnceItsHealthEndpointAnswersOnItsManagementPort() throws IOException {
         Map<String, Map<String, Object>> built = builtServices();
 
@@ -145,7 +262,8 @@ class ComposeLocalStackTest {
     private static Map<String, Map<String, Object>> builtServices() throws IOException {
         Map<String, Map<String, Object>> built = new TreeMap<>();
         servicesOf("docker-compose.yml").forEach((name, service) -> {
-            if (service.containsKey("build")) {
+            // The images of the services of this repository are built from its root.
+            if (service.get("build") instanceof Map<?, ?> build && "..".equals(build.get("context"))) {
                 built.put(name, service);
             }
         });

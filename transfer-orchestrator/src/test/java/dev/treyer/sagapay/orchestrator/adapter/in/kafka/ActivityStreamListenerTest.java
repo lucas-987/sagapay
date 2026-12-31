@@ -4,8 +4,16 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import dev.treyer.sagapay.common.event.AvroEventDecoder;
+import dev.treyer.sagapay.common.event.SchemaRegistryUnavailableException;
+import dev.treyer.sagapay.orchestrator.EventPayloads;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferEvent;
 import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
+import dev.treyer.sagapay.transfer.v1.FailureReason;
+import dev.treyer.sagapay.transfer.v1.FundsReserved;
+import dev.treyer.sagapay.transfer.v1.TransferBlocked;
+import dev.treyer.sagapay.transfer.v1.TransferFailed;
+import dev.treyer.sagapay.transfer.v1.TransferPosted;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,9 +24,10 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
-import tools.jackson.databind.json.JsonMapper;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -27,6 +36,8 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class ActivityStreamListenerTest {
 
@@ -36,8 +47,7 @@ class ActivityStreamListenerTest {
     private static final UUID RECIPIENT = UUID.fromString("44444444-4444-4444-8444-444444444444");
 
     private final List<TransferEvent> relayed = new ArrayList<>();
-    private final ActivityStreamListener listener =
-            new ActivityStreamListener(relayed::add, JsonMapper.builder().build());
+    private final ActivityStreamListener listener = new ActivityStreamListener(relayed::add, EventPayloads.decoder());
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
     private final Logger listenerLogger = (Logger) LoggerFactory.getLogger(ActivityStreamListener.class);
 
@@ -52,183 +62,105 @@ class ActivityStreamListenerTest {
         listenerLogger.detachAppender(logs);
     }
 
-    private static ConsumerRecord<String, String> record(String value) {
-        return new ConsumerRecord<>("payments.transfers", 0, 7L, SENDER.toString(), value);
-    }
-
-    /** The envelope the outbox relay job publishes; a null argument leaves its field out. */
-    private static String event(String id, String type, String data) {
-        List<String> fields = new ArrayList<>();
+    /** A record under the headers the listener reads; a null argument leaves its header out. */
+    private static ConsumerRecord<String, byte[]> record(String id, String type, byte[] value) {
+        ConsumerRecord<String, byte[]> record =
+                new ConsumerRecord<>("payments.transfers", 0, 7L, SENDER.toString(), value);
         if (id != null) {
-            fields.add("\"id\":\"" + id + "\"");
+            record.headers().add("ce_id", id.getBytes(StandardCharsets.UTF_8));
         }
-        fields.add("\"source\":\"transfer-orchestrator\"");
         if (type != null) {
-            fields.add("\"type\":\"" + type + "\"");
+            record.headers().add("ce_type", type.getBytes(StandardCharsets.UTF_8));
         }
-        fields.add("\"time\":\"2026-11-01T10:00:00Z\",\"subject\":\"" + TRANSFER_ID + "\",\"traceparent\":null");
-        if (data != null) {
-            fields.add("\"data\":" + data);
-        }
-        return "{" + String.join(",", fields) + "}";
+        return record;
     }
 
-    private static String data(String transferId, String senderId, String recipientId) {
-        return data(transferId, senderId, recipientId, "\"80.0000\"", "\"EUR\"");
+    private static byte[] posted(String amount, String currency) {
+        return EventPayloads.encode(new TransferPosted(TRANSFER_ID, SENDER, RECIPIENT, amount, currency));
     }
 
-    /** A null amount or currency leaves the field out. */
-    private static String data(String transferId, String senderId, String recipientId, String amount, String currency) {
-        List<String> fields = new ArrayList<>();
-        if (transferId != null) {
-            fields.add("\"transferId\":\"" + transferId + "\"");
-        }
-        if (senderId != null) {
-            fields.add("\"senderId\":\"" + senderId + "\"");
-        }
-        if (recipientId != null) {
-            fields.add("\"recipientId\":\"" + recipientId + "\"");
-        }
-        if (amount != null) {
-            fields.add("\"amount\":" + amount);
-        }
-        if (currency != null) {
-            fields.add("\"currency\":" + currency);
-        }
-        return "{" + String.join(",", fields) + "}";
+    private static byte[] blocked(Instant deadline) {
+        return EventPayloads.encode(new TransferBlocked(TRANSFER_ID, SENDER, RECIPIENT, "80.0000", "EUR", deadline));
+    }
+
+    private static byte[] failed(FailureReason reason) {
+        return EventPayloads.encode(new TransferFailed(TRANSFER_ID, SENDER, RECIPIENT, "80.0000", "EUR", reason));
     }
 
     static Stream<Arguments> unusableRecords() {
         String id = EVENT_ID.toString();
-        String ok = data(TRANSFER_ID.toString(), SENDER.toString(), RECIPIENT.toString());
-        String t = TRANSFER_ID.toString();
-        String s = SENDER.toString();
-        String r = RECIPIENT.toString();
+        String type = "TransferPosted.v1";
+        byte[] ok = posted("80.0000", "EUR");
         String lacking = "record lacks a field the stream needs";
+        String unreadable = "record is not readable";
+        String unusable = "record has a value the stream cannot read";
+        byte[] unknownSchema = ok.clone();
+        unknownSchema[1] = 0x7f;
         return Stream.of(
-                Arguments.argumentSet("no value", null, "record has no value"),
-                Arguments.argumentSet("not json", "not json {", "record is not readable"),
-                Arguments.argumentSet("a json null", "null", "record is not an event"),
+                Arguments.argumentSet("no value", id, type, null, "record has no value"),
                 Arguments.argumentSet(
-                        "an event id that is not a uuid",
-                        event("abc", "TransferPosted.v1", ok),
-                        "record is not readable"),
-                Arguments.argumentSet("no event id", event(null, "TransferPosted.v1", ok), lacking),
-                Arguments.argumentSet("no type", event(id, null, ok), lacking),
-                Arguments.argumentSet("no data", event(id, "TransferPosted.v1", null), lacking),
-                Arguments.argumentSet("no transfer id", event(id, "TransferPosted.v1", data(null, s, r)), lacking),
-                Arguments.argumentSet("no sender", event(id, "TransferPosted.v1", data(t, null, r)), lacking),
-                Arguments.argumentSet("no recipient", event(id, "TransferPosted.v1", data(t, s, null)), lacking),
+                        "bytes that are not Avro", id, type, "not avro {".getBytes(StandardCharsets.UTF_8), unreadable),
+                Arguments.argumentSet("an unknown schema identifier", id, type, unknownSchema, unreadable),
+                Arguments.argumentSet("a truncated record", id, type, Arrays.copyOf(ok, ok.length - 3), unreadable),
+                Arguments.argumentSet("no event id", null, type, ok, lacking),
+                Arguments.argumentSet("no type", id, null, ok, lacking),
                 Arguments.argumentSet(
-                        "no amount", event(id, "TransferPosted.v1", data(t, s, r, null, "\"EUR\"")), lacking),
-                Arguments.argumentSet(
-                        "no currency", event(id, "TransferPosted.v1", data(t, s, r, "\"80.0000\"", null)), lacking),
+                        "a type that names another event",
+                        id,
+                        "TransferFailed.v1",
+                        ok,
+                        "record does not hold the event its type names"),
                 Arguments.argumentSet(
                         "no confirmation deadline on a blocked event",
-                        event(id, "TransferBlocked.v1", blockedData("")),
+                        id,
+                        "TransferBlocked.v1",
+                        blocked((Instant) null),
                         lacking),
-                Arguments.argumentSet("no reason on a failed event", event(id, "TransferFailed.v1", ok), lacking),
-                Arguments.argumentSet(
-                        "an amount that is not a number",
-                        event(id, "TransferPosted.v1", data(t, s, r, "\"eighty\"", "\"EUR\"")),
-                        "record has a value the stream cannot read"),
-                Arguments.argumentSet(
-                        "an unknown failure reason",
-                        event(id, "TransferFailed.v1", failedData("TELEPORTED")),
-                        "record has a value the stream cannot read"));
+                Arguments.argumentSet("no reason on a failed event", id, "TransferFailed.v1", failed(null), lacking),
+                Arguments.argumentSet("an event id that is not a uuid", "abc", type, ok, unusable),
+                Arguments.argumentSet("an amount that is not a number", id, type, posted("eighty", "EUR"), unusable),
+                Arguments.argumentSet("an amount with an exponent", id, type, posted("1e3", "EUR"), unusable),
+                Arguments.argumentSet("a negative amount", id, type, posted("-5", "EUR"), unusable),
+                Arguments.argumentSet("an amount finer than its currency", id, type, posted("80.001", "EUR"), unusable),
+                Arguments.argumentSet("an unknown currency", id, type, posted("80", "ZZZ"), unusable));
     }
 
-    private static String failedData(String reason) {
-        return "{\"transferId\":\"%s\",\"senderId\":\"%s\",\"recipientId\":\"%s\",\"amount\":\"80.0000\",\"currency\":\"EUR\",\"eventType\":\"TransferFailed\",\"reason\":\"%s\"}"
-                .formatted(TRANSFER_ID, SENDER, RECIPIENT, reason);
-    }
-
-    private static String blockedData(String deadlineField) {
-        return "{\"transferId\":\"%s\",\"senderId\":\"%s\",\"recipientId\":\"%s\",\"amount\":\"80.0000\",\"currency\":\"EUR\",\"eventType\":\"TransferBlocked\"%s}"
-                .formatted(TRANSFER_ID, SENDER, RECIPIENT, deadlineField);
-    }
-
-    private static TransferEvent blocked(Instant deadline) {
+    private static TransferEvent transferEvent(
+            TransferEvent.Outcome outcome, TransferFailureReason reason, Instant deadline) {
         return new TransferEvent(
-                EVENT_ID,
-                TransferEvent.Outcome.BLOCKED,
-                TRANSFER_ID,
-                SENDER,
-                RECIPIENT,
-                new BigDecimal("80.0000"),
-                "EUR",
-                null,
-                deadline);
+                EVENT_ID, outcome, TRANSFER_ID, SENDER, RECIPIENT, new BigDecimal("80.0000"), "EUR", reason, deadline);
     }
 
-    @Test
-    @DisplayName("A blocked transfer event is handed on with its confirmation deadline")
-    void aBlockedEventIsHandedOnWithItsDeadline() {
-        listener.onTransferEvent(record(event(
-                EVENT_ID.toString(),
-                "TransferBlocked.v1",
-                blockedData(",\"confirmationDeadline\":\"2026-11-01T10:02:00.123456Z\""))));
-
-        assertThat(relayed).containsExactly(blocked(Instant.parse("2026-11-01T10:02:00.123456Z")));
-        assertThat(logs.list).isEmpty();
-    }
-
-    @Test
-    @DisplayName("A blocked transfer event whose confirmation deadline is not an instant is skipped with a warning")
-    void aBlockedEventWithAnUnreadableDeadlineIsSkipped() {
-        listener.onTransferEvent(record(event(
-                EVENT_ID.toString(), "TransferBlocked.v1", blockedData(",\"confirmationDeadline\":\"tomorrow\""))));
-
-        assertThat(relayed).isEmpty();
-        assertThat(logs.list).hasSize(1);
-        assertThat(logs.list.get(0).getLevel()).isEqualTo(Level.WARN);
-        assertThat(logs.list.get(0).getMessage()).isEqualTo("activity stream skipped a record");
-    }
-
-    @Test
-    @DisplayName("A failed transfer event is handed on with its outcome, its parties, its amount and its reason")
-    void aReadableEventIsHandedOn() {
-        listener.onTransferEvent(
-                record(event(EVENT_ID.toString(), "TransferFailed.v1", failedData("INSUFFICIENT_FUNDS"))));
-
-        assertThat(relayed)
-                .containsExactly(new TransferEvent(
-                        EVENT_ID,
-                        TransferEvent.Outcome.FAILED,
-                        TRANSFER_ID,
-                        SENDER,
-                        RECIPIENT,
-                        new BigDecimal("80.0000"),
-                        "EUR",
-                        TransferFailureReason.INSUFFICIENT_FUNDS,
-                        null));
-        assertThat(relayed.get(0).amount().toPlainString()).isEqualTo("80.0000");
-        assertThat(logs.list).isEmpty();
-    }
-
-    @ParameterizedTest(name = "{0} is handed on as {2}")
-    @MethodSource("streamedTypes")
-    @DisplayName("Each type the stream reads is handed on as the status the transfer reached")
-    void eachStreamedTypeIsHandedOnAsItsOutcome(String type, String data, TransferEvent.Outcome outcome) {
-        listener.onTransferEvent(record(event(EVENT_ID.toString(), type, data)));
-
-        assertThat(relayed)
-                .singleElement()
-                .satisfies(event -> assertThat(event.outcome()).isEqualTo(outcome));
-        assertThat(logs.list).isEmpty();
-    }
-
-    static Stream<Arguments> streamedTypes() {
+    static Stream<Arguments> streamedEvents() {
+        Instant deadline = Instant.parse("2026-11-01T10:02:00.123456Z");
         return Stream.of(
                 Arguments.of(
                         "TransferPosted.v1",
-                        data(TRANSFER_ID.toString(), SENDER.toString(), RECIPIENT.toString()),
-                        TransferEvent.Outcome.POSTED),
+                        posted("80.0000", "EUR"),
+                        transferEvent(TransferEvent.Outcome.POSTED, null, null)),
                 Arguments.of(
                         "TransferBlocked.v1",
-                        blockedData(",\"confirmationDeadline\":\"2026-11-01T10:02:00Z\""),
-                        TransferEvent.Outcome.BLOCKED),
-                Arguments.of("TransferFailed.v1", failedData("INSUFFICIENT_FUNDS"), TransferEvent.Outcome.FAILED));
+                        blocked(deadline),
+                        transferEvent(TransferEvent.Outcome.BLOCKED, null, deadline)),
+                Arguments.of(
+                        "TransferFailed.v1",
+                        failed(FailureReason.INSUFFICIENT_FUNDS),
+                        transferEvent(TransferEvent.Outcome.FAILED, TransferFailureReason.INSUFFICIENT_FUNDS, null)),
+                // What a reason added after the schema of this service is read as.
+                Arguments.of(
+                        "TransferFailed.v1",
+                        failed(FailureReason.UNKNOWN),
+                        transferEvent(TransferEvent.Outcome.FAILED, null, null)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("streamedEvents")
+    @DisplayName("Each type the stream reads is handed on with the id of its header and the fields of its record")
+    void eachStreamedTypeIsHandedOn(String type, byte[] value, TransferEvent expected) {
+        listener.onTransferEvent(record(EVENT_ID.toString(), type, value));
+
+        assertThat(relayed).containsExactly(expected);
+        assertThat(logs.list).isEmpty();
     }
 
     @ParameterizedTest(name = "{0} is ignored")
@@ -244,8 +176,9 @@ class ActivityStreamListenerTest {
     @DisplayName(
             "An event the stream does not read, of an unknown type or of another version, is ignored without a warning")
     void anEventTheStreamDoesNotReadIsIgnoredSilently(String type) {
-        listener.onTransferEvent(record(event(
-                EVENT_ID.toString(), type, data(TRANSFER_ID.toString(), SENDER.toString(), RECIPIENT.toString()))));
+        byte[] value = EventPayloads.encode(new FundsReserved(TRANSFER_ID, SENDER, RECIPIENT, "80.0000", "EUR"));
+
+        listener.onTransferEvent(record(EVENT_ID.toString(), type, value));
 
         assertThat(relayed).isEmpty();
         assertThat(logs.list).isEmpty();
@@ -253,9 +186,9 @@ class ActivityStreamListenerTest {
 
     @ParameterizedTest
     @MethodSource("unusableRecords")
-    @DisplayName("A record that is unreadable or lacks a field is skipped with a warning")
-    void anUnusableRecordIsSkippedWithAWarning(String value, String reason) {
-        listener.onTransferEvent(record(value));
+    @DisplayName("A record that cannot be read, lacks a field or holds an unusable value is skipped with a warning")
+    void anUnusableRecordIsSkippedWithAWarning(String id, String type, byte[] value, String reason) {
+        listener.onTransferEvent(record(id, type, value));
 
         assertThat(relayed).isEmpty();
         assertThat(logs.list).hasSize(1);
@@ -270,5 +203,30 @@ class ActivityStreamListenerTest {
                         "messaging.destination.partition.id=0",
                         "messaging.kafka.offset=7",
                         "reason=" + reason);
+    }
+
+    @Test
+    @DisplayName("A record whose schema cannot be fetched is skipped with a warning")
+    void aRecordOfASchemaTheRegistryDoesNotGiveIsSkippedWithAWarning() {
+        AvroEventDecoder unreachable = mock(AvroEventDecoder.class);
+        byte[] value = posted("80.0000", "EUR");
+        when(unreachable.decode(value))
+                .thenThrow(new SchemaRegistryUnavailableException(
+                        "the schema registry does not answer", new IOException("connection refused")));
+
+        new ActivityStreamListener(relayed::add, unreachable)
+                .onTransferEvent(record(EVENT_ID.toString(), "TransferPosted.v1", value));
+
+        assertThat(relayed).isEmpty();
+        assertThat(logs.list).hasSize(1);
+        assertThat(logs.list.get(0).getLevel()).isEqualTo(Level.WARN);
+        assertThat(Arrays.stream(logs.list.get(0).getArgumentArray())
+                        .filter(argument -> !(argument instanceof Throwable))
+                        .map(Object::toString))
+                .containsExactly(
+                        "messaging.destination.name=payments.transfers",
+                        "messaging.destination.partition.id=0",
+                        "messaging.kafka.offset=7",
+                        "reason=record is not readable");
     }
 }

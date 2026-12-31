@@ -12,7 +12,7 @@ export const SNAPSHOT_COMMAND = [
 ];
 
 export const takeSnapshot = ({ compose, file, now }) => {
-  const snapshot = { takenAt: now().toISOString(), ...JSON.parse(compose.exec('postgres', SNAPSHOT_COMMAND)) };
+  const snapshot = { takenAt: now().toISOString(), ...JSON.parse(compose.exec('postgres-ledger', SNAPSHOT_COMMAND)) };
   writeFileSync(file, `${JSON.stringify(snapshot, null, 2)}\n`);
   return snapshot;
 };

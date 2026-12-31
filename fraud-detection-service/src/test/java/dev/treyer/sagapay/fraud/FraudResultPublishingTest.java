@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.fraud;
 
-import org.apache.kafka.clients.consumer.ConsumerRecord;
+import dev.treyer.sagapay.fraud.v1.ScreeningRule;
+import dev.treyer.sagapay.fraud.v1.TransferFlagged;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -9,15 +10,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
+import org.testcontainers.kafka.KafkaContainer;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -32,10 +31,7 @@ class FraudResultPublishingTest {
     private static final Duration PATIENCE = Duration.ofSeconds(60);
 
     @Autowired
-    private KafkaTemplate<String, String> kafka;
-
-    @Autowired
-    private ConsumerFactory<?, ?> consumerFactory;
+    private KafkaContainer kafkaContainer;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -43,32 +39,39 @@ class FraudResultPublishingTest {
     @Autowired
     private StringRedisTemplate redis;
 
-    private final JsonMapper jsonMapper = JsonMapper.builder().build();
     private final UUID sender = UUID.randomUUID();
     private final UUID recipient = UUID.randomUUID();
 
     private void sendReserved(String eventId, UUID transfer, String amount) {
-        String event = """
-                {"id":"%s","source":"transfer-orchestrator","type":"FundsReserved.v1","time":"2026-03-01T10:15:30Z",\
-                "subject":"%s","traceparent":null,"data":{"eventType":"FundsReserved","transferId":"%s",\
-                "senderId":"%s","recipientId":"%s","amount":"%s","currency":"EUR"}}""".formatted(eventId, transfer, transfer, sender, recipient, amount);
-        kafka.send("payments.transfers", sender.toString(), event).join();
+        DefaultKafkaProducerFactory<String, byte[]> producerFactory =
+                TransferEventTestPayloads.producerFactory(kafkaContainer);
+        try {
+            new KafkaTemplate<>(producerFactory)
+                    .send(TransferEventTestPayloads.record(
+                            sender.toString(),
+                            eventId,
+                            "FundsReserved.v1",
+                            TransferEventTestPayloads.encode("FundsReserved", transfer, sender, recipient, amount)))
+                    .join();
+        } finally {
+            producerFactory.destroy();
+        }
     }
 
-    private void awaitPublished(UUID transfer) {
+    private List<Map<String, Object>> resultsOf(UUID transfer) {
+        return jdbc.queryForList("select event_type, payload from outbox where aggregate_id = ?", transfer);
+    }
+
+    private void awaitResult(UUID transfer) {
         await().atMost(PATIENCE)
-                .untilAsserted(() -> assertThat(jdbc.queryForList(
-                                "select published_at is not null from outbox where aggregate_id = ?",
-                                Boolean.class,
-                                transfer))
-                        .containsExactly(true));
+                .untilAsserted(() -> assertThat(resultsOf(transfer)).hasSize(1));
     }
 
     private Set<String> transferIdsCountedFor(UUID senderId) {
         return redis.opsForZSet().range("vel:" + senderId, 0, -1);
     }
 
-    /** The history is written after the decision is committed, so a published result does not prove it. */
+    /** The history is written after the decision is committed, so a stored result does not prove it. */
     private void awaitCounted(UUID transfer) {
         await().atMost(PATIENCE)
                 .untilAsserted(() -> assertThat(transferIdsCountedFor(sender)).contains(transfer.toString()));
@@ -88,19 +91,19 @@ class FraudResultPublishingTest {
         UUID transfer = UUID.randomUUID();
 
         sendReserved(UUID.randomUUID().toString(), transfer, "500.00");
-        awaitPublished(transfer);
+        awaitResult(transfer);
 
-        List<ConsumerRecord<String, String>> records =
-                FraudResultsTopic.recordsKeyedBy(consumerFactory, transfer.toString());
-        assertThat(records).hasSize(1);
-        assertThat(records.getFirst().key()).isEqualTo(transfer.toString());
-        JsonNode event = jsonMapper.readTree(records.getFirst().value());
-        assertThat(event.get("type").asString()).isEqualTo("TransferFlagged.v1");
-        ObjectNode result = (ObjectNode) event.get("data");
-        assertThat(Instant.parse(result.remove("ts").asString())).isNotNull();
-        assertThat(result).isEqualTo(jsonMapper.readTree("""
-                        {"transferId":"%s","senderId":"%s","decision":"FLAGGED","score":0.7000,\
-                        "reasons":["NEW_RECIPIENT","AMOUNT_ROUND"],"modelVersion":"rules-v1"}""".formatted(transfer, sender)));
+        Map<String, Object> row = resultsOf(transfer).getFirst();
+        assertThat(row.get("event_type")).isEqualTo("TransferFlagged.v1");
+        TransferFlagged result = (TransferFlagged) FraudResultTestPayloads.decode((byte[]) row.get("payload"));
+        assertThat(result)
+                .isEqualTo(new TransferFlagged(
+                        transfer,
+                        sender,
+                        0.7,
+                        List.of(ScreeningRule.NEW_RECIPIENT, ScreeningRule.AMOUNT_ROUND),
+                        "rules-v1",
+                        result.getTs()));
     }
 
     @Test
@@ -114,13 +117,11 @@ class FraudResultPublishingTest {
         sendReserved(eventId, transfer, "500.00");
         sendReserved(eventId, transfer, "500.00");
         sendReserved(UUID.randomUUID().toString(), next, "20.00");
-        awaitPublished(next);
-        awaitPublished(transfer);
+        awaitResult(next);
         awaitCounted(next);
 
         assertAll(
-                () -> assertThat(FraudResultsTopic.recordsKeyedBy(consumerFactory, transfer.toString()))
-                        .hasSize(1),
+                () -> assertThat(resultsOf(transfer)).hasSize(1),
                 () -> assertThat(count("fraud_cases", "transfer_id", transfer)).isEqualTo(1),
                 () -> assertThat(transferIdsCountedFor(sender))
                         .containsExactlyInAnyOrder(transfer.toString(), next.toString()));

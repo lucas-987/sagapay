@@ -50,8 +50,7 @@ interfaces from it, in `interfaceOnly` mode (no controller is generated):
 - `transfer-orchestrator/src/main/resources/openapi/activity-stream.openapi.yaml`, whose models
   alone are generated
 
-The `contracts` module also holds `events.asyncapi.yaml`, the AsyncAPI document of the Kafka
-events.
+The `contracts` module also holds `events.asyncapi.yaml`, the AsyncAPI document of the Kafka events, and their Avro schemas, one record per event, in `src/main/resources/avro/`. The build generates a class for each record. An application that decodes a record declares its class trusted to Avro (`ClassSecurityValidator`, or the `org.apache.avro.SERIALIZABLE_PACKAGES` system property), which builds no other.
 
 ### Formatting the contracts
 
@@ -88,22 +87,11 @@ of their own, in `spectral/`, run by `verify` before the contracts are linted. T
 ./mvnw -pl contracts,ledger-accounts-service,transfer-orchestrator generate-sources
 ```
 
-Generated sources are under each module's `target/generated-sources/` (not versioned,
-regenerated on every build): `protobuf/` in `contracts`, `openapi-ledger/` in
-`ledger-accounts-service`, `openapi-transfer/` in `transfer-orchestrator`.
+Generated sources are under each module's `target/generated-sources/` (not versioned, regenerated on every build): `protobuf/` and `avro/` in `contracts`, `openapi-ledger/` in `ledger-accounts-service`, `openapi-transfer/` in `transfer-orchestrator`.
 
 ## Running the stack locally
 
-The Docker Compose stack runs the API gateway, the ledger, the transfer orchestrator and the
-fraud service with their databases, Kafka, Redis and Keycloak. The gateway on port 8080 is the
-entry a client uses: it checks the token and routes each call to the orchestrator or the
-ledger. The ledger and the orchestrator start
-with the `local` profile: the ledger seeds sample accounts (`marco` holds 150000.00 EUR).
-The orchestrator and the ledger refuse a call without a valid token, and the orchestrator's own
-calls to the ledger carry a token of its own, which the ledger's gRPC API admits. The ledger's
-REST API serves each token's owner their own wallet.
-The stack sends the client secret and the bearer tokens over plain HTTP and gRPC, with the realm's
-`sslRequired` at `none`: that is for a local stack only, anywhere else both need TLS.
+The Docker Compose stack runs the API gateway, the ledger, the transfer orchestrator and the fraud service with their databases, Kafka, Redis, Keycloak and the schema registry. The gateway on port 8080 is the entry a client uses: it checks the token and routes each call to the orchestrator or the ledger. The ledger and the orchestrator start with the `local` profile: the ledger seeds sample accounts (`marco` holds 150000.00 EUR). The orchestrator and the ledger refuse a call without a valid token, and the orchestrator's own calls to the ledger carry a token of its own, which the ledger's gRPC API admits. The ledger's REST API serves each token's owner their own wallet. The stack sends the client secret and the bearer tokens over plain HTTP and gRPC, with the realm's `sslRequired` at `none`: that is for a local stack only, anywhere else both need TLS.
 
 ```bash
 cp .env.example .env     # then fill in every empty password
@@ -111,9 +99,7 @@ cp infra/keycloak.env.example infra/keycloak.env    # and the sample users' pass
 docker compose --env-file .env -f infra/docker-compose.yml up --build
 ```
 
-The published ports (8080 to 8083, 8180, the databases, Redis and Kafka) are bound on
-`127.0.0.1` only: the stack sends its tokens over plain HTTP, so no other machine reaches it.
-They must be free on the host, so stop any other stack first.
+The published ports (8080 to 8084, 8180, the databases, Redis and Kafka) are bound on `127.0.0.1` only: the stack sends its tokens over plain HTTP, so no other machine reaches it. They must be free on the host, so stop any other stack first.
 
 Actuator has a port of its own on every service, never published to the host: gateway 9080, ledger 9081, orchestrator 9082, fraud service 9083. Only the stack's network reaches them, and the application ports serve no Actuator endpoint. `GET /actuator/health` answers `{"status":"UP"}` there with no credential, and the Compose health checks read it. `GET /actuator/prometheus` answers only to the scraper's credential (HTTP Basic, user `SCRAPER_USERNAME`, password `SCRAPER_PASSWORD`): `401` with no credential or with a user token. Health and Prometheus are the only endpoints exposed.
 
@@ -122,6 +108,8 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 
 | Variable | Meaning | Default |
 |---|---|---|
+| `LEDGER_DB_PASSWORD`, `ORCHESTRATOR_DB_PASSWORD`, `FRAUD_DB_PASSWORD` | password of the schema owner (`SAGAPAY_DB_USERNAME`, `sagapay` by default) of each service database, which runs its migrations; an existing database keeps the password it was created with | none, fill in |
+| `APICURIO_DB_PASSWORD` | password of the account of the registry's database (`APICURIO_DB_USERNAME`, `apicurio` by default) | none, fill in |
 | `SCRAPER_PASSWORD` | password of the metrics scraper on the management ports; every service refuses to start without it | none, required |
 | `SCRAPER_USERNAME` | user name of the metrics scraper | `scraper` |
 | `KEYCLOAK_ADMIN_PASSWORD` | password of the Keycloak admin console (user `admin`, port 8180) | none, required |
@@ -129,6 +117,8 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 | `ORCHESTRATOR_CLIENT_SECRET` | its secret: Keycloak imports it into the realm and the orchestrator presents it; neither starts without it | none, required |
 | `SAGAPAY_FRAUD_VERIFICATION_CODE` | code the sender submits to confirm a blocked transfer; the curl commands below read it from the shell | none, required |
 | `SAGA_CONFIRMATION_WINDOW_MS` | how long a blocked transfer waits for its confirmation, less if its reservation expires first | `120000` |
+| `FRAUD_CONNECTOR_PASSWORD` | password of the database role Debezium reads the fraud outbox with ([Outboxes](#outboxes)) | none, fill in |
+| `ORCHESTRATOR_CONNECTOR_PASSWORD` | the same for the outbox of the orchestrator | none, fill in |
 | `SAGA_SCREENING_TIMEOUT_MS` | how long the orchestrator waits for the fraud verdict | `10000` |
 | `SAGA_CONFIRMATION_RESERVATION_MARGIN_MS` | time kept between a confirmation deadline and the expiry of the reservation | `5000` |
 | `SAGA_RESUMPTION_BATCH_SIZE` | transfers a run of the resumption job takes per kind of work | `100` |
@@ -137,11 +127,145 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 | `GRAFANA_ADMIN_PASSWORD` | password of the Grafana admin account, with `--profile observability` | none, fill in |
 | `PROMETHEUS_HOST_PORT` | host port Prometheus is published on, with `--profile observability` | `9090` |
 | `GRAFANA_HOST_PORT` | host port Grafana is published on, with `--profile observability` | `3000` |
+| `ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD`, `FRAUD_OUTBOX_MONITOR_PASSWORD` | passwords of the database roles the metrics exporters read each outbox database with, with `--profile observability` | none, fill in |
 | `GATEWAY_HOST_PORT` | host port the gateway is published on; the examples below assume the default | `8080` |
 | `SAGAPAY_SEED_MANIFEST` | manifest of the accounts the ledger seeds at startup, mounted read-only into it | `infra/seed/sample-manifest.json` |
 | `KEYCLOAK_REALM_DIR` | directory of the realm file Keycloak imports | `infra/keycloak` |
 | `KEYCLOAK_ENV_FILE` | env file that gives the realm's users their passwords | `infra/keycloak.env` |
 | `MAVEN_MIRROR_URL` | optional Maven mirror used by the image builds | empty |
+
+### Schema registry
+
+Apicurio keeps the Avro schemas of the events in a database of its own and serves Confluent's API on `http://localhost:8084/apis/ccompat/v7` beside its own on `http://localhost:8084/apis/registry/v3`. It takes any call without a credential, which only a local stack allows. Once the topics are created, `apicurio-schema-init` sets the `FULL` rule of each schema of `contracts/src/main/resources/avro/`, registers it under the full name of its record, and exits; the orchestrator and the fraud service start after it. Under `FULL`, a new version reads what the latest one wrote and the latest one reads what it writes, so that a producer and a consumer are released in either order: a field is added or removed only if it has a default. A second start registers nothing new. A schema the rule refuses stops the start: `docker compose logs apicurio-schema-init` gives the registry's reason.
+
+```bash
+curl -s http://localhost:8084/apis/ccompat/v7/subjects
+```
+
+The transfer orchestrator encodes an event of `payments.transfers`, and the fraud service a result of `payments.fraud.results`, in the transaction that writes it, and the outbox row holds the bytes Kafka receives. An event longer than `OUTBOX_MAX_PAYLOAD_BYTES` (65536 by default, well under what Kafka accepts) fails that transaction. The orchestrator and the fraud service write and read the events with Apicurio's Avro serializers, in Confluent's message format. They find the registry's own API at `SCHEMA_REGISTRY_URL` and give up on a call after `SCHEMA_REGISTRY_TIMEOUT_MS` (5000 by default). Each loads the schemas it needs when it starts: a running service goes on without the registry, and a service does not start without it.
+
+To read the event a row holds, give its payload in hexadecimal to the decoder that ships in the orchestrator's image, from the root of the repository. For a fraud result, read the row from the database of the fraud service instead (`postgres-fraud`, `fraud_svc`):
+
+```bash
+compose() { docker compose --env-file .env -f infra/docker-compose.yml "$@"; }
+compose exec -T postgres-orchestrator psql -U sagapay -d orchestrator_svc \
+  -Atc "select encode(payload, 'hex') from outbox where id = '<row id>'" \
+  | compose exec -T transfer-orchestrator java -cp app.jar -Dloader.main=dev.treyer.sagapay.common.event.DecodeOutboxPayloadCommand org.springframework.boot.loader.launch.PropertiesLauncher
+```
+
+On a pull request, CI registers the schemas of the base branch in a new registry and asks it about those of the branch. It fails on a change the rule refuses, and on a record that is removed or renamed, which the registry cannot see since it compares a schema within one subject only.
+
+### Outboxes
+
+Debezium, in Kafka Connect (`kafka-connect`), publishes each row inserted into the outbox of the orchestrator to `payments.transfers`, keyed by the sender, and each row of the fraud service to `payments.fraud.results`, keyed by the transfer: it reads the database log through a replication slot and copies the bytes of the row, with its attributes in the headers. The events of one key keep the order in which they were stored. It writes nothing back, so a row says nothing about its publication: to find out whether an event was published, search Kafka for its id (`ce_id`). The delivery is at least once. A row written outside any trace is published with a `traceparent` header that has no value.
+
+Each service creates its outbox with its migrations, when it starts. Then a first one-shot service creates the database role of the connector, its publication and its replication slot, and a second one creates or updates the connector from its configuration:
+
+| Outbox | Role, publication and slot | Connector | Configuration | Starts after them |
+|---|---|---|---|---|
+| fraud service | `fraud-outbox-init` | `fraud-debezium-connector-init` | [`fraud-outbox-connector.json`](infra/debezium/fraud-outbox-connector.json) | the orchestrator, so that no transfer asks for a fraud result before the slot that keeps it exists |
+| orchestrator | `orchestrator-outbox-init` | `orchestrator-debezium-connector-init` | [`orchestrator-outbox-connector.json`](infra/debezium/orchestrator-outbox-connector.json) | the gateway, so that no transfer is accepted before the slot that keeps its events exists |
+
+The connector waits while Kafka is unavailable, and reconnects when its database restarts. After an outage of more than about a minute, publication resumes about 5 minutes after Kafka is back: Kafka Connect stopped the connector when it lost Kafka, and waits `scheduled.rebalance.max.delay.ms` (5 minutes by default) before it takes it back. No event is lost, and some can be published again, with the same `ce_id`. Meanwhile the status of the connector can still say `RUNNING`, its state metrics are absent and `OutboxConnectorNotRunning` stays raised. Nothing has to be restarted.
+
+The task of the connector stops on any other error, which its status shows:
+
+```bash
+docker compose --env-file .env -f infra/docker-compose.yml exec kafka-connect \
+  curl -s http://localhost:8083/connectors/orchestrator-outbox/status
+```
+
+The connector of the fraud service is `fraud-outbox`.
+
+The database keeps its log until the connector has read it, up to 1 GB (`max_slot_wal_keep_size`): beyond that the slot is lost, and the connector no longer reads the events it had not read. A stopped connector is therefore to be restarted before that: [Restarting a stopped connector](#restarting-a-stopped-connector).
+
+Both services delete the rows of their outbox that are older than `OUTBOX_PURGE_RETENTION` (`3d` by default; a value written without a unit is in days), so that the tables stop growing. A deletion publishes nothing and loses no event, since the connector reads insertions from the database log; the recent rows are kept to investigate a problem, or to publish them again if a slot is lost. A run starts every `OUTBOX_PURGE_INTERVAL_MS` (5000 by default) and deletes at most `OUTBOX_PURGE_BATCH_SIZE` rows (5000 by default), oldest first: the two must together stay above the rate at which events are stored. A run that deletes rows logs their number.
+
+#### Restarting a stopped connector
+
+The alert `OutboxConnectorNotRunning` names the connector, and `ReplicationSlotLogRetained` names the database whose log grows. `ReplicationSlotNotReported` names a database whose log is not watched: its exporter is down (`compose --profile observability up -d postgres-orchestrator-exporter`), cannot read the database (`compose --profile observability logs postgres-orchestrator-exporter`), or the database has no slot left (step 2 below). No event is lost while the slot exists: the events wait in the log of the database. Run the commands from the root of the repository, here for the orchestrator; for the fraud service replace `orchestrator` with `fraud` (service `postgres-fraud`, database `fraud_svc`, slot `fraud_outbox`, connector `fraud-outbox`), and `orchestrator-debezium-connector-init` with `fraud-debezium-connector-init`.
+
+```bash
+compose() { docker compose --env-file .env -f infra/docker-compose.yml "$@"; }
+database() { compose exec -T postgres-orchestrator psql -U sagapay -d orchestrator_svc -Atc "$1"; }
+rest() { compose exec -T kafka-connect curl -s "$@"; }
+connector=http://localhost:8083/connectors/orchestrator-outbox
+```
+
+**Find the cause.**
+
+1. `rest $connector/status` shows the state of the connector and of its task, and in `trace` the error that stopped the task. `compose logs kafka-connect` has the rest.
+2. `database "select slot_name, active, wal_status, invalidation_reason, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)) from pg_replication_slots"` shows the slot and the log it holds. A `wal_status` of `lost`, or no row, is a lost slot: go to "Recreating a lost slot".
+
+| What the status shows | Cause | What to do |
+|---|---|---|
+| no answer | Kafka Connect is down | `compose up -d kafka-connect` |
+| `404`, no such connector | the Kafka data was recreated | `compose run --rm --no-deps orchestrator-debezium-connector-init` |
+| `PAUSED` or `STOPPED` | an operator paused or stopped it | `rest -X PUT $connector/resume` |
+| a `FAILED` task, `password authentication failed` | the password of the database role and the one Kafka Connect reads differ | set `ORCHESTRATOR_CONNECTOR_PASSWORD` in `.env`, then `compose run --rm --no-deps orchestrator-outbox-init` and `compose up -d kafka-connect` |
+| a `FAILED` task, another error | the `trace` names it | repair it |
+
+**Restart it.** Once the cause is repaired, `rest -X POST "$connector/restart?includeTasks=true&onlyFailed=true"`. The status must show `RUNNING` for the connector and for its task, the log held by the slot must fall, and the alerts end. PostgreSQL releases the log only while the database is written to: on a database that gets no write, the log and the alert on its size stay until the next one, without growing.
+
+**Recreating a lost slot.** A new slot only keeps what is stored after it, so the connector publishes again every row the outbox still holds, with a snapshot. Consumers ignore the events they have already processed. A row older than `OUTBOX_PURGE_RETENTION` has been deleted and is not published again: when the connector was stopped longer than that, a deleted row that was never published is lost and cannot be published again: a transfer still waiting for its screening fails at its screening deadline and its reservation is released, and a transfer already settled keeps its state, so that only the consumers of its final event miss it. The commands need `jq` on the machine.
+
+1. Stop the connector and forget its position: `rest -X PUT $connector/stop`, then `rest -X DELETE $connector/offsets`.
+2. Drop the lost slot and create a new one: `database "select pg_drop_replication_slot(slot_name) from pg_replication_slots where slot_name = 'orchestrator_outbox'"`, then `compose run --rm --no-deps orchestrator-outbox-init`.
+3. Let the role of the connector read the table for the snapshot: `database "grant select on outbox to orchestrator_connector"`.
+4. Start the connector with [`outbox-republication.json`](infra/debezium/outbox-republication.json) over its configuration, which takes a snapshot of the rows in the order they were stored:
+
+   ```bash
+   jq -s '.[0] + .[1]' infra/debezium/orchestrator-outbox-connector.json infra/debezium/outbox-republication.json \
+     | compose exec -T kafka-connect curl -s -X PUT -H 'Content-Type: application/json' --data @- $connector/config
+   rest -X PUT $connector/resume
+   ```
+
+5. Wait until `rest $connector/offsets` shows an offset without a `snapshot` field: the rows are then in Kafka. It takes up to a minute after the snapshot. Do not change the configuration earlier: it restarts the task, which would interrupt the snapshot.
+6. Take the read access back and restore the configuration: `database "revoke select on outbox from orchestrator_connector"`, then `compose run --rm --no-deps orchestrator-debezium-connector-init`.
+7. Check the status, as after a restart.
+
+#### Replacing a relay in an existing environment
+
+An environment whose services still publish their outbox with a scheduled relay, as in v0.1, moves to the connectors with a short interruption. The order matters: a connector takes no snapshot, and the migrations of the new services empty the outbox, so nothing may be written before the slot exists. A migration refuses to run while its outbox still holds a row the relay has not published, or a quarantined key: start the previous version again and go back to step 2.
+
+**Check the stored amounts first, before anything is stopped and before you check out the new version.** The new version refuses to upgrade a database that holds an amount with more decimals than its currency allows, such as `1.005` EUR or `80.5` JPY, which v0.1 accepted. Run this from the checkout of the running version; each query must return no row. A row it returns has to be corrected by hand, since no migration rewrites money.
+
+```bash
+compose() { docker compose --env-file .env -f infra/docker-compose.yml "$@"; }
+query() { compose exec -T "$1" psql -U sagapay -d "$2" -Atc "$3"; }
+allowed="case
+  when currency in ('ADP','BEF','BIF','BYB','BYR','CLP','DJF','ESP','GNF','GRD','ISK','ITL','JPY','KMF','KRW','LUF','MGF','PTE','PYG','ROL','RWF','TPE','TRL','UGX','UYI','VND','VUV','XAF','XOF','XPF') then 0
+  when currency in ('BHD','IQD','JOD','KWD','LYD','OMR','TND') then 3
+  when currency in ('CLF','XAG','XAU','XBA','XBB','XBC','XBD','XDR','XFO','XFU','XPD','XPT','XSU','XTS','XUA','XXX') then 4
+  else 2 end"
+query postgres ledger_svc "select id, balance, currency from accounts where scale(trim_scale(balance)) > $allowed"
+query postgres ledger_svc "select r.id, r.amount, currency from reservations r join accounts a on a.id = r.account_id where scale(trim_scale(r.amount)) > $allowed"
+query postgres ledger_svc "select p.id, p.amount, currency from postings p join accounts a on a.id = p.account_id where scale(trim_scale(p.amount)) > $allowed"
+query postgres-orchestrator orchestrator_svc "select id, amount, currency from transfers where scale(trim_scale(amount)) > $allowed"
+query postgres-fraud fraud_svc "select case_id, amount, currency from fraud_cases where scale(trim_scale(amount)) > $allowed"
+```
+
+Then check out the new version and set in `.env`:
+
+- `LEDGER_DB_PASSWORD`, `ORCHESTRATOR_DB_PASSWORD` and `FRAUD_DB_PASSWORD`, each to the value `SAGAPAY_DB_PASSWORD` had: an existing database keeps its password;
+- `APICURIO_DB_PASSWORD`, a new value, for the database of the schema registry;
+- `ORCHESTRATOR_CONNECTOR_PASSWORD` and `FRAUD_CONNECTOR_PASSWORD`;
+- `ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD` and `FRAUD_OUTBOX_MONITOR_PASSWORD`, if you run the `observability` profile.
+
+Then run the commands from the root of the repository:
+
+```bash
+compose() { docker compose --env-file .env -f infra/docker-compose.yml "$@"; }
+orchestrator_db() { compose exec -T postgres-orchestrator psql -U sagapay -d orchestrator_svc -Atc "$1"; }
+fraud_db() { compose exec -T postgres-fraud psql -U sagapay -d fraud_svc -Atc "$1"; }
+unpublished="select (select count(*) from outbox where published_at is null), (select count(*) from outbox_quarantine)"
+```
+
+1. **Stop the writes**: `compose stop api-gateway`. The services and their relays go on.
+2. **Wait until every row is published.** `orchestrator_db "select count(*) from transfers where status not in ('POSTED', 'FAILED')"` must answer `0`: a transfer still in progress writes further events. Then `orchestrator_db "$unpublished"` and `fraud_db "$unpublished"` must both answer `0|0`, unpublished rows and quarantined keys. A quarantined key is never published: repair its row and delete its entry from `outbox_quarantine` first.
+3. **Remove the relays**: `compose stop transfer-orchestrator fraud-detection-service`, then run the two `$unpublished` queries again. If one of them no longer answers `0|0`, `compose start` the two services and go back to step 2.
+4. **Create the slots and start the connectors**: `compose up -d --build orchestrator-debezium-connector-init`. It starts the new services, without the gateway, and each pair of one-shot services of the table above; the migrations of the new services remove what the relays used. Both connectors must report `RUNNING`, for the connector and for its task, on the status address above.
+5. **Resume the writes**: `compose up -d --build --wait --remove-orphans`. `--build` rebuilds the images of the ledger and of the gateway, and `--remove-orphans` removes the container of v0.1's `postgres` service, now `postgres-ledger`, which otherwise keeps its port and its volume.
 
 ### Recreating the Kafka data
 
@@ -155,7 +279,7 @@ docker compose --env-file .env -f infra/docker-compose.yml up -d --force-recreat
 
 ### Observability
 
-`docker compose --profile observability up` adds Prometheus, the Kafka exporter, the OpenTelemetry Collector, Tempo, Loki and Grafana to the stack; a plain `docker compose up` leaves them out. Prometheus (`http://localhost:9090`) scrapes the four services on their management ports with the scraper credential, and the Kafka exporter, every 15 seconds, and evaluates the alert rules of `infra/observability/prometheus/alerts.yml`: the outbox not draining, a quarantined key, a shortened confirmation window and a circuit breaker of the gateway that stays open. A service that is down shows as `up == 0` in Prometheus. Grafana (`http://localhost:3000`) provisions its Prometheus data source and five views from `infra/observability/grafana`: services, saga, outbox, Kafka lag and ledger balance. The views are readable without signing in; the admin account is `admin` with `GRAFANA_ADMIN_PASSWORD`. The rules and their tests are checked with `promtool` (`PromtoolRulesTest`). The services export spans to the Collector, which forwards them to Tempo; every service always writes its JSON logs to a rolling file in its own named volume (`LOG_FILE_MAX_SIZE`, default 10MB, and `LOG_FILE_MAX_FILES` rotated files, default 4, both settable in `.env`), which the Collector reads, with its offsets kept in a volume, and forwards to Loki. The standard output of every container is bounded too, by Docker's `json-file` driver at 5 files of 10 MB. Loki, Tempo and the Collector publish no port; Grafana's Tempo and Loki data sources link a trace to its logs and a log line to its trace.
+`docker compose --profile observability up` adds Prometheus, the Kafka exporter, a PostgreSQL exporter for each of the two outbox databases, the OpenTelemetry Collector, Tempo, Loki and Grafana to the stack; a plain `docker compose up` leaves them out. Prometheus (`http://localhost:9090`) scrapes the four services on their management ports with the scraper credential, and Kafka Connect and the three exporters, every 15 seconds, and evaluates the alert rules of `infra/observability/prometheus/alerts.yml`: a shortened confirmation window, a circuit breaker of the gateway that stays open, a connector that is not running (`OutboxConnectorNotRunning`, which names it), a replication slot that retains more than 512 MiB of log (`ReplicationSlotLogRetained`, which names its database) and a database whose exporter is down or returns no replication slot (`ReplicationSlotNotReported`, which names it). A service that is down shows as `up == 0` in Prometheus. Grafana (`http://localhost:3000`) provisions its Prometheus data source and five views from `infra/observability/grafana`: services, saga, Kafka lag, ledger balance and outbox. The outbox view shows, for both connectors, their state and that of their task, the log their slot retains and how far behind they publish; that delay only changes when an event is published, so it can look normal while a connector is stopped. The views are readable without signing in; the admin account is `admin` with `GRAFANA_ADMIN_PASSWORD`. The rules and their tests are checked with `promtool` (`PromtoolRulesTest`). The services export spans to the Collector, which forwards them to Tempo; every service always writes its JSON logs to a rolling file in its own named volume (`LOG_FILE_MAX_SIZE`, default 10MB, and `LOG_FILE_MAX_FILES` rotated files, default 4, both settable in `.env`), which the Collector reads, with its offsets kept in a volume, and forwards to Loki. The standard output of every container is bounded too, by Docker's `json-file` driver at 5 files of 10 MB. Loki, Tempo and the Collector publish no port; Grafana's Tempo and Loki data sources link a trace to its logs and a log line to its trace.
 
 ### Accounts and users: the manifest
 
@@ -183,7 +307,7 @@ The `functional` profile (20 identities, 200 transfers) is the small run that pr
 
 ## Chaos run
 
-`node infra/scripts/chaos/run.mjs [--profile functional|reference] [--seed 1] [--run-dir <directory>] [--keep] [--startup-timeout-seconds 600] [--recovery-timeout-seconds 300] [--observe-timeout-seconds 120] [--outage-after-completed 10] [--outage-seconds 40] [--workload-timeout-seconds 900]` runs the workload of the [load run](#load-run) and a ledger outage on a stack of its own, then proves that the transfers recovered, that the accounting reconciles and that the outage can be followed in Grafana. It needs what the load run needs, and pulls the images of the observability profile, and exits with status 0 only when every step succeeded and every accounting check holds. Every other outcome exits with status 1 and prints its cause on the error output.
+`node infra/scripts/chaos/run.mjs [--outage ledger|kafka] [--profile functional|reference] [--seed 1] [--run-dir <directory>] [--keep] [--startup-timeout-seconds 600] [--recovery-timeout-seconds 300] [--observe-timeout-seconds 120] [--outage-after-completed 10] [--outage-seconds 40] [--workload-timeout-seconds 900]` runs the workload of the [load run](#load-run) and an outage, of the ledger by default, on a stack of its own, then proves that the transfers recovered, that the accounting reconciles and that the outage can be followed in Grafana. It needs what the load run needs, and pulls the images of the observability profile, and exits with status 0 only when every step succeeded and every accounting check holds. Every other outcome exits with status 1 and prints its cause on the error output.
 
 1. It prepares the run directory and starts the stack like the load run, with the `observability` profile (Prometheus, Tempo, Loki, Grafana and the Collector), as in production: Prometheus and Grafana are published on free ports of the loopback address like the gateway. It waits at most `--startup-timeout-seconds` for every service to be healthy (the build counts: Compose is stopped a half minute after that bound). A stack that is not ready in time fails the run, naming the services that are not. Every other call to Compose or to a database is bounded too (three minutes), and a call that does not end fails the run, naming the command.
 2. It prints the active settings, snapshots the opening state and starts the workload without waiting for it.
@@ -196,16 +320,19 @@ The `functional` profile (20 identities, 200 transfers) is the small run that pr
 
 The outage kills the ledger container (`docker compose kill`) and starts it again (`docker compose up --no-deps --wait`); the other services keep running.
 
+With `--outage kafka` the run kills the Kafka container instead, the same way, and the minimum of `--outage-seconds` does not apply. Steps 1 to 4 and 8 are the same. Once the transfers have settled, the run compares the ids of the events in the outbox of the orchestrator and in that of the fraud service with the `ce_id` headers of `payments.transfers` and `payments.fraud.results`, reading the topics again for at most `--recovery-timeout-seconds` while an event is missing. It fails naming each event that is in no record, also when the transfers did not settle; a second record of an event is accepted and counted. It also fails when an outbox holds no event or has deleted a row since the stack was created, since the comparison would then not see every event: a stack of a run is new and keeps its rows for `OUTBOX_PURGE_RETENTION` (`3d`), far longer than the run lasts. An outage during which no event was stored fails the run, and the accounting checks of step 6 follow. The Grafana checks of step 7 are those of the ledger outage and are not run.
+
 The run directory is the evidence of the run, kept after a failure too, with the files of the steps that ran:
 
 | File | Content |
 |---|---|
 | `settings.json` | the settings of the workload |
 | `chaos-settings.json` | the profile, the seed, the time bounds and the outage settings |
+| `events.json` | with `--outage kafka`: for each outbox, the number of events stored, of records in its topic and of events sent more than once, and the missing events |
 | `machine.json` | the system, the processor, the memory, the Node.js version and the k6 image |
 | `snapshot.json` | the opening snapshot |
 | `summary.json` | the summary of k6 |
-| `outage.json` | when the ledger was killed, started again and ready, and the affected transfers (their count, and the first twenty) |
+| `outage.json` | when the ledger or Kafka was told to stop, was down, was started again and was ready, and what the outage affected: the affected transfers (their count, and the first twenty), or for Kafka the number of events stored while it was down |
 | `performance.json` | the accepted and completed transfers per second, the postings per second, the latency of the requests, and the time the transfers took to settle; the lag of the fraud consumer is not measured by the command (`null`) |
 | `checks.json` | each accounting check, whether it passed and its violations |
 | `diagnosis.json` | the transfer the diagnosis followed (its id, the id of its submission trace and of its recovery trace, and the stage the outage caught it at: `reservation` or `posting`), and each diagnosis check with its name, whether it passed and its violations |
@@ -216,7 +343,7 @@ The run directory is the evidence of the run, kept after a failure too, with the
 After a [chaos run](#chaos-run) kept with `--keep`, the stack is still up and Grafana shows the outage. This is the path an operator follows from the signal to what happened to an affected transfer; `diagnosis.json` of the run names the transfer the command followed and its two traces. Grafana's port is a free one: `docker port sagapay-load-<run directory name in lower case>-grafana-1 3000` prints it, and Grafana is readable without signing in. Set the time range of every view around the outage (`outage.json` of the run holds its times).
 
 1. See the outage. In the "Ledger balance" view, the panel "Ledger scrape target up" drops to 0 when the ledger is stopped and returns to 1 once it is back, and the panel "Total balance of the accounts" has a gap over the same period. The same series are `up{job="ledger-accounts-service"}` and `balance_accounts` in Explore with the Prometheus data source. In the "Saga" view, the panel "Transfers waiting to settle by state" grows while the ledger is down and drains to zero after it is back, and the panel "Transfers settled per second by outcome" rises after the restart.
-2. Find the trace of an affected transfer's submission. In Explore with the Tempo data source, search with TraceQL `{ resource.service.name = "api-gateway" } && { kind = client && status = error && span.rpc.service = "sagapay.ledger.v1.LedgerService" }`. Open a trace of the list: it shows the spans of the gateway and of the orchestrator, and the call to the ledger that failed, a span named `sagapay.ledger.v1.LedgerService/<method>` in error. It shows in one of two ways: the call went out and the ledger was unavailable, and `grpc.status_code` is `UNAVAILABLE`; or the circuit breaker of the orchestrator refused the call, and the span has `circuit_breaker.rejected` set to `true` and no `grpc.status_code`.
+2. Find the trace of an affected transfer's submission. In Explore with the Tempo data source, search with TraceQL `{ resource.service.name = "api-gateway" } && { kind = client && status = error && (span.rpc.service = "sagapay.ledger.v1.LedgerService" || span.rpc.method =~ "sagapay[.]ledger[.]v1[.]LedgerService/.*") }`. The query has two conditions on the call because the two kinds of spans name the ledger differently: the gRPC instrumentation writes the service in `rpc.service`, and the span of a refused call writes it in `rpc.method`, before the method. Open a trace of the list: it shows the spans of the gateway and of the orchestrator, and the call to the ledger that failed, a span named `sagapay.ledger.v1.LedgerService/<method>` in error. It shows in one of two ways: the call went out and the ledger was unavailable, and `grpc.status_code` is `UNAVAILABLE`; or the circuit breaker of the orchestrator refused the call, and the span has `circuit_breaker.rejected` set to `true` and no `grpc.status_code`.
 3. Read its logs. From the trace, the link to its logs opens Loki with `{service_name=~".+"} | trace_id="<trace id>"`. The orchestrator's lines for that trace carry the transfer id in the field `transfer_id`; the last one says the ledger was unavailable and the transfer is left to the resumption job.
 4. Follow the transfer after the outage. Copy the `transfer_id`. The resumption job retries each transfer in a trace of its own: in Explore with the Tempo data source, search with TraceQL `{ name = "transfer-resumption" && span.transfer.id = "<transfer id>" }`. The traces of the retries made while the ledger was down are in error; the first one with a ledger call that succeeded is the recovery. A transfer the outage caught at its reservation is reserved again there (a `ReserveFunds` call) and goes on through fraud screening; one caught at its posting only shows a `PostTransfer` call. Then search Loki with `{service_name=~".+"} | transfer_id="<transfer id>"` over a range that ends after the ledger was back. The lines of the orchestrator and the ledger for this transfer are listed, and those of the fraud service too for a transfer caught at its reservation: the lines of its recovery (for a transfer caught at its posting, the orchestrator's and the ledger's `transfer posted`) are in another trace than the submission's. The transfer id is what links the two.
 

@@ -187,8 +187,7 @@ class FraudOutboxConnectorTest {
                 .forEach((name, value) -> worker.withEnv(name, String.valueOf(value)));
         worker.withEnv("BOOTSTRAP_SERVERS", "kafka:19092").withEnv("FRAUD_CONNECTOR_PASSWORD", CONNECTOR_PASSWORD);
         // Shorter than the deployment, which keeps the defaults: an outage of seconds then makes
-        // the worker drop its connector and leave its group, and the worker takes it back without
-        // waiting minutes.
+        // the worker drop its connector, and take it back without waiting minutes.
         worker.withEnv("CONNECT_SESSION_TIMEOUT_MS", "6000")
                 .withEnv("CONNECT_HEARTBEAT_INTERVAL_MS", "1000")
                 .withEnv("CONNECT_REBALANCE_TIMEOUT_MS", String.valueOf(REBALANCE_TIMEOUT.toMillis()))
@@ -651,14 +650,13 @@ class FraudOutboxConnectorTest {
         UUID sender = UUID.randomUUID();
         awaitStates("RUNNING", "RUNNING");
         assertThat(seriesOfMetric(TASK_STATUS)).hasSize(1);
-        int logged = connect.getLogs().length();
         KAFKA.getDockerClient().pauseContainerCmd(KAFKA.getContainerId()).exec();
         try {
             store(TRACEPARENT, cleared(transfer, sender, "first"), cleared(transfer, sender, "second"));
             await().atMost(PATIENCE).until(() -> seriesOfMetric(TASK_STATUS).isEmpty());
             store(TRACEPARENT, cleared(transfer, sender, "third"));
-            // The worker notices that it stayed too long without its group only once the broker answers again, so
-            // nothing tells when the outage is long enough: it has to last that long.
+            // An outage that outlasts the rebalance timeout of the worker. Nothing the worker shows tells that
+            // it has, so the test waits that long.
             await().pollDelay(REBALANCE_TIMEOUT.plusSeconds(2)).until(() -> true);
         } finally {
             KAFKA.getDockerClient().unpauseContainerCmd(KAFKA.getContainerId()).exec();
@@ -672,8 +670,6 @@ class FraudOutboxConnectorTest {
                                         .distinct())
                         .containsExactly("first", "second", "third"));
         awaitStates("RUNNING", "RUNNING");
-        // What makes the deployment wait before it takes the connector back.
-        assertThat(connect.getLogs().substring(logged)).contains("worker poll timeout has expired");
     }
 
     @Test

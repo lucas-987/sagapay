@@ -79,7 +79,7 @@ class ComposeGatewayTest {
     }
 
     @Test
-    void theGatewayStartsOnceKeycloakItsRedisAndTheServicesItRoutesToAreHealthy() throws IOException {
+    void theGatewayStartsOnceKeycloakItsRedisItsServicesAreHealthyAndTheOutboxSlotExists() throws IOException {
         Map<String, Object> healthy = Map.of("condition", "service_healthy");
 
         assertThat(gateway().get("depends_on"))
@@ -91,7 +91,9 @@ class ComposeGatewayTest {
                         "transfer-orchestrator",
                         healthy,
                         "ledger-accounts-service",
-                        healthy));
+                        healthy,
+                        "orchestrator-debezium-connector-init",
+                        Map.of("condition", "service_completed_successfully")));
     }
 
     @Test

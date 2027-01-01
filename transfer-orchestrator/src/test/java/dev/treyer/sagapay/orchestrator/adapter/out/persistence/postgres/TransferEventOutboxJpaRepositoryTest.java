@@ -9,7 +9,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -21,8 +20,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DataJpaTest
 @Import(TestcontainersConfiguration.class)
 class TransferEventOutboxJpaRepositoryTest {
-
-    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Instant AT = Instant.parse("2026-12-01T10:00:00Z");
 
     @Autowired
@@ -32,7 +29,7 @@ class TransferEventOutboxJpaRepositoryTest {
     private TestEntityManager entityManager;
 
     @Test
-    void aRowRoundTripsItsJsonbPayloadAndStaysUnpublished() {
+    void aRowRoundTripsItsPayload() {
         Transfer transfer = new Transfer(
                 UUID.randomUUID(),
                 UUID.randomUUID(),
@@ -45,20 +42,16 @@ class TransferEventOutboxJpaRepositoryTest {
                 null,
                 AT);
         TransferEventOutboxRow saved = outbox.saveAndFlush(TransferEventOutboxRow.fromOutgoingTransferEvent(
-                new OutgoingTransferEvent.TransferInitiated(transfer, AT), JSON, Optional.empty()));
+                new OutgoingTransferEvent.TransferInitiated(transfer, AT),
+                "TransferInitiated.v1",
+                new byte[] {0, 1, 2},
+                Optional.empty()));
         entityManager.clear();
 
         TransferEventOutboxRow found = outbox.findById(saved.getId()).orElseThrow();
 
-        assertThat(JSON.readTree(found.getPayload()).get("transferId").asString())
-                .isEqualTo(transfer.getId().toString());
+        assertThat(found.getPayload()).containsExactly(0, 1, 2);
         assertThat(found.getAggregateId()).isEqualTo(transfer.getId());
-        assertThat(entityManager
-                        .getEntityManager()
-                        .createNativeQuery("select published_at from outbox where id = ?1")
-                        .setParameter(1, saved.getId())
-                        .getSingleResult())
-                .isNull();
     }
 
     private String storedTraceparent(Optional<Traceparent> traceparent) {
@@ -74,7 +67,10 @@ class TransferEventOutboxJpaRepositoryTest {
                 null,
                 AT);
         TransferEventOutboxRow saved = outbox.saveAndFlush(TransferEventOutboxRow.fromOutgoingTransferEvent(
-                new OutgoingTransferEvent.TransferInitiated(transfer, AT), JSON, traceparent));
+                new OutgoingTransferEvent.TransferInitiated(transfer, AT),
+                "TransferInitiated.v1",
+                new byte[] {0, 1, 2},
+                traceparent));
         entityManager.clear();
         return (String) entityManager
                 .getEntityManager()

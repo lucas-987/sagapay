@@ -64,7 +64,7 @@ class TransferOrchestratorE2ETest {
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
-    private KafkaTemplate<String, String> kafka;
+    private KafkaTemplate<String, byte[]> kafka;
 
     private RestClient orchestratorClient;
     private RestClient ledgerClient;

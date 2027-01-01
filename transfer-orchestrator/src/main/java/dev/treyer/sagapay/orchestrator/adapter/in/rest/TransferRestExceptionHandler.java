@@ -1,9 +1,11 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
+import dev.treyer.sagapay.orchestrator.application.LogFields;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferPageSizeOutOfBoundsException;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationCodeInvalidException;
 import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
+import dev.treyer.sagapay.orchestrator.domain.TransferAmountNotPositiveException;
 import dev.treyer.sagapay.orchestrator.domain.TransferIdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.TransferNotBlockedException;
 import io.opentelemetry.semconv.HttpAttributes;
@@ -34,12 +36,11 @@ public class TransferRestExceptionHandler extends ResponseEntityExceptionHandler
     private static final Logger log = LoggerFactory.getLogger(TransferRestExceptionHandler.class);
 
     private static final String UNEXPECTED_ERROR_DETAIL = "unexpected error";
-    private static final String UNIDENTIFIED_CALLER_REASON_LOG_FIELD = "reason";
 
     /** The same answer as the security chain gives a call without a valid token: no body. */
     @ExceptionHandler(UnidentifiedCallerException.class)
     public ResponseEntity<Void> problemFromUnidentifiedCallerException(UnidentifiedCallerException e) {
-        log.warn("request refused, caller not identified", kv(UNIDENTIFIED_CALLER_REASON_LOG_FIELD, e.getMessage()));
+        log.warn("request refused, caller not identified", kv(LogFields.REASON, e.getMessage()));
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
                 .build();
@@ -70,6 +71,11 @@ public class TransferRestExceptionHandler extends ResponseEntityExceptionHandler
     public ProblemDetail problemFromTransferIdempotencyKeyReusedException(TransferIdempotencyKeyReusedException e) {
         return ApiProblemDetail.newInstance(
                 HttpStatus.UNPROCESSABLE_ENTITY, AppErrorCode.IDEMPOTENCY_KEY_REUSED, e.getMessage());
+    }
+
+    @ExceptionHandler(TransferAmountNotPositiveException.class)
+    public ProblemDetail problemFromTransferAmountNotPositiveException(TransferAmountNotPositiveException e) {
+        return ApiProblemDetail.newInstance(HttpStatus.BAD_REQUEST, AppErrorCode.MALFORMED_REQUEST, e.getMessage());
     }
 
     @ExceptionHandler(MalformedRequestException.class)

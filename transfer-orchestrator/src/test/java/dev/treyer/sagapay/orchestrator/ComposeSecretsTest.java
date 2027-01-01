@@ -30,7 +30,9 @@ class ComposeSecretsTest {
 
     // Every variable of .env that holds a secret, each given a value no other text holds.
     private static final List<String> SECRET_VARIABLES = List.of(
-            "SAGAPAY_DB_PASSWORD",
+            "LEDGER_DB_PASSWORD",
+            "ORCHESTRATOR_DB_PASSWORD",
+            "FRAUD_DB_PASSWORD",
             "LEDGER_APP_PASSWORD",
             "ORCHESTRATOR_APP_PASSWORD",
             "FRAUD_APP_PASSWORD",
@@ -85,22 +87,21 @@ class ComposeSecretsTest {
     }
 
     static Stream<Arguments> mountedSecrets() {
-        Map<String, String> owner = Map.of("source", "sagapay_db_password", "target", "SAGAPAY_DB_PASSWORD");
         Map<String, String> scraper = Map.of("source", "scraper_password", "target", "scraper.password");
         return Stream.of(
-                Arguments.of("postgres", List.of("sagapay_db_password")),
-                Arguments.of("postgres-orchestrator", List.of("sagapay_db_password")),
-                Arguments.of("postgres-fraud", List.of("sagapay_db_password")),
+                Arguments.of("postgres-ledger", List.of("ledger_db_password")),
+                Arguments.of("postgres-orchestrator", List.of("orchestrator_db_password")),
+                Arguments.of("postgres-fraud", List.of("fraud_db_password")),
                 Arguments.of(
                         "ledger-accounts-service",
                         List.of(
-                                owner,
+                                Map.of("source", "ledger_db_password", "target", "LEDGER_DB_PASSWORD"),
                                 Map.of("source", "ledger_app_password", "target", "LEDGER_APP_PASSWORD"),
                                 scraper)),
                 Arguments.of(
                         "transfer-orchestrator",
                         List.of(
-                                owner,
+                                Map.of("source", "orchestrator_db_password", "target", "ORCHESTRATOR_DB_PASSWORD"),
                                 Map.of("source", "orchestrator_app_password", "target", "ORCHESTRATOR_APP_PASSWORD"),
                                 Map.of(
                                         "source",
@@ -111,7 +112,7 @@ class ComposeSecretsTest {
                 Arguments.of(
                         "fraud-detection-service",
                         List.of(
-                                owner,
+                                Map.of("source", "fraud_db_password", "target", "FRAUD_DB_PASSWORD"),
                                 Map.of("source", "fraud_app_password", "target", "FRAUD_APP_PASSWORD"),
                                 scraper)),
                 Arguments.of("api-gateway", List.of(scraper)),
@@ -137,16 +138,22 @@ class ComposeSecretsTest {
     @Test
     void everySecretIsMadeFromItsVariableOrFile() throws IOException {
         assertThat(compose().get("secrets"))
-                .isEqualTo(Map.of(
-                        "keycloak_admin_password", Map.of("environment", "KEYCLOAK_ADMIN_PASSWORD"),
-                        "keycloak_user_passwords", Map.of("file", "${KEYCLOAK_ENV_FILE:-./keycloak.env}"),
-                        "sagapay_db_password", Map.of("environment", "SAGAPAY_DB_PASSWORD"),
-                        "ledger_app_password", Map.of("environment", "LEDGER_APP_PASSWORD"),
-                        "orchestrator_app_password", Map.of("environment", "ORCHESTRATOR_APP_PASSWORD"),
-                        "fraud_app_password", Map.of("environment", "FRAUD_APP_PASSWORD"),
-                        "fraud_verification_code", Map.of("environment", "SAGAPAY_FRAUD_VERIFICATION_CODE"),
-                        "scraper_password", Map.of("environment", "SCRAPER_PASSWORD"),
-                        "grafana_admin_password", Map.of("environment", "GRAFANA_ADMIN_PASSWORD")));
+                .isEqualTo(Map.ofEntries(
+                        secretOfVariable("keycloak_admin_password", "KEYCLOAK_ADMIN_PASSWORD"),
+                        Map.entry("keycloak_user_passwords", Map.of("file", "${KEYCLOAK_ENV_FILE:-./keycloak.env}")),
+                        secretOfVariable("ledger_db_password", "LEDGER_DB_PASSWORD"),
+                        secretOfVariable("orchestrator_db_password", "ORCHESTRATOR_DB_PASSWORD"),
+                        secretOfVariable("fraud_db_password", "FRAUD_DB_PASSWORD"),
+                        secretOfVariable("ledger_app_password", "LEDGER_APP_PASSWORD"),
+                        secretOfVariable("orchestrator_app_password", "ORCHESTRATOR_APP_PASSWORD"),
+                        secretOfVariable("fraud_app_password", "FRAUD_APP_PASSWORD"),
+                        secretOfVariable("fraud_verification_code", "SAGAPAY_FRAUD_VERIFICATION_CODE"),
+                        secretOfVariable("scraper_password", "SCRAPER_PASSWORD"),
+                        secretOfVariable("grafana_admin_password", "GRAFANA_ADMIN_PASSWORD")));
+    }
+
+    private static Map.Entry<String, Map<String, String>> secretOfVariable(String secret, String variable) {
+        return Map.entry(secret, Map.of("environment", variable));
     }
 
     private static Map<String, Object> compose() throws IOException {

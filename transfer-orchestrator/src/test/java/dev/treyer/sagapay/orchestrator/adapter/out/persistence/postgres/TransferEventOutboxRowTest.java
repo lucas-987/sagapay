@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -33,51 +32,23 @@ class TransferEventOutboxRowTest {
             "EUR",
             null,
             AT);
-    private static final String COMMON_FIELDS = "\"transferId\":\"0a1b2c3d-0000-4000-8000-000000000001\","
-            + "\"senderId\":\"0a1b2c3d-0000-4000-8000-000000000003\","
-            + "\"recipientId\":\"0a1b2c3d-0000-4000-8000-000000000005\","
-            + "\"amount\":\"25.0000\",\"currency\":\"EUR\"";
-
-    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final byte[] PAYLOAD = {0, 1, 2};
 
     static Stream<Arguments> events() {
         return Stream.of(
-                Arguments.argumentSet(
-                        "TransferInitiated",
-                        new OutgoingTransferEvent.TransferInitiated(TRANSFER, AT),
-                        "TransferInitiated",
-                        "{" + COMMON_FIELDS + ",\"eventType\":\"TransferInitiated\"}"),
-                Arguments.argumentSet(
-                        "FundsReserved",
-                        new OutgoingTransferEvent.FundsReserved(TRANSFER, AT),
-                        "FundsReserved",
-                        "{" + COMMON_FIELDS + ",\"eventType\":\"FundsReserved\"}"),
-                Arguments.argumentSet(
-                        "TransferPosted",
-                        new OutgoingTransferEvent.TransferPosted(TRANSFER, AT),
-                        "TransferPosted",
-                        "{" + COMMON_FIELDS + ",\"eventType\":\"TransferPosted\"}"),
-                Arguments.argumentSet(
-                        "TransferBlocked",
-                        new OutgoingTransferEvent.TransferBlocked(
-                                TRANSFER, AT, Instant.parse("2026-12-01T10:02:00.123400Z")),
-                        "TransferBlocked",
-                        "{" + COMMON_FIELDS
-                                + ",\"eventType\":\"TransferBlocked\",\"confirmationDeadline\":\"2026-12-01T10:02:00.123400Z\"}"),
+                Arguments.argumentSet("TransferInitiated", new OutgoingTransferEvent.TransferInitiated(TRANSFER, AT)),
                 Arguments.argumentSet(
                         "TransferFailed",
                         new OutgoingTransferEvent.TransferFailed(
-                                TRANSFER, AT, TransferFailureReason.VERIFICATION_EXPIRED),
-                        "TransferFailed",
-                        "{" + COMMON_FIELDS
-                                + ",\"eventType\":\"TransferFailed\",\"reason\":\"VERIFICATION_EXPIRED\"}"));
+                                TRANSFER, AT, TransferFailureReason.VERIFICATION_EXPIRED)));
     }
 
     @ParameterizedTest
     @MethodSource("events")
-    @DisplayName("An event is written as one outbox row of the transfer, keyed by its sender, with its payload")
-    void anEventIsWrittenAsOneRow(OutgoingTransferEvent event, String eventType, String payload) {
-        TransferEventOutboxRow row = TransferEventOutboxRow.fromOutgoingTransferEvent(event, JSON, Optional.empty());
+    @DisplayName("An event is written as one outbox row of the transfer, keyed by its sender, with its type and bytes")
+    void anEventIsWrittenAsOneRow(OutgoingTransferEvent event) {
+        TransferEventOutboxRow row =
+                TransferEventOutboxRow.fromOutgoingTransferEvent(event, "Some.v1", PAYLOAD, Optional.empty());
 
         assertThat(row.getId()).isNotNull();
         assertThat(row)
@@ -92,8 +63,8 @@ class TransferEventOutboxRowTest {
                         "Transfer",
                         UUID.fromString("0a1b2c3d-0000-4000-8000-000000000001"),
                         "0a1b2c3d-0000-4000-8000-000000000003",
-                        eventType,
-                        payload,
+                        "Some.v1",
+                        PAYLOAD,
                         AT);
     }
 
@@ -102,8 +73,10 @@ class TransferEventOutboxRowTest {
     void eachRowGetsAnIdOfItsOwn() {
         OutgoingTransferEvent event = new OutgoingTransferEvent.TransferInitiated(TRANSFER, AT);
 
-        TransferEventOutboxRow first = TransferEventOutboxRow.fromOutgoingTransferEvent(event, JSON, Optional.empty());
-        TransferEventOutboxRow second = TransferEventOutboxRow.fromOutgoingTransferEvent(event, JSON, Optional.empty());
+        TransferEventOutboxRow first =
+                TransferEventOutboxRow.fromOutgoingTransferEvent(event, "Some.v1", PAYLOAD, Optional.empty());
+        TransferEventOutboxRow second =
+                TransferEventOutboxRow.fromOutgoingTransferEvent(event, "Some.v1", PAYLOAD, Optional.empty());
 
         assertThat(first.getId()).isNotNull().isNotEqualTo(second.getId());
     }
@@ -114,7 +87,7 @@ class TransferEventOutboxRowTest {
         Traceparent current = Traceparent.newInstance("4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7", true);
 
         TransferEventOutboxRow row = TransferEventOutboxRow.fromOutgoingTransferEvent(
-                new OutgoingTransferEvent.FundsReserved(TRANSFER, AT), JSON, Optional.of(current));
+                new OutgoingTransferEvent.FundsReserved(TRANSFER, AT), "Some.v1", PAYLOAD, Optional.of(current));
 
         assertThat(row.getTraceparent()).isEqualTo("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
     }
@@ -123,7 +96,7 @@ class TransferEventOutboxRowTest {
     @DisplayName("An event written outside any trace stores no traceparent")
     void anEventWrittenOutsideAnyTraceStoresNoTraceparent() {
         TransferEventOutboxRow row = TransferEventOutboxRow.fromOutgoingTransferEvent(
-                new OutgoingTransferEvent.FundsReserved(TRANSFER, AT), JSON, Optional.empty());
+                new OutgoingTransferEvent.FundsReserved(TRANSFER, AT), "Some.v1", PAYLOAD, Optional.empty());
 
         assertThat(row.getTraceparent()).isNull();
     }

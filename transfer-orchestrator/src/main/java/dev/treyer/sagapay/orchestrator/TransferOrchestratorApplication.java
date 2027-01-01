@@ -8,7 +8,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @SpringBootApplication
 @EnableScheduling
 @RequiresSecrets({
-    "SAGAPAY_DB_PASSWORD",
+    "ORCHESTRATOR_DB_PASSWORD",
     "ORCHESTRATOR_APP_PASSWORD",
     "SAGAPAY_FRAUD_VERIFICATION_CODE",
     "scraper.password"

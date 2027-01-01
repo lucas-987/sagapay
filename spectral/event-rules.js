@@ -15,15 +15,14 @@ export const eventRules = (vocabulary) => {
 
   const listEventPayloadViolations = (message, _options, context) => {
     const event = context.path.at(-1);
-    const data = `#/components/schemas/${event}Data`;
-    const parts = message.payload?.allOf ?? [message.payload];
-    if (!parts.some((part) => part?.properties?.data?.$ref === data)) {
-      return [{ message: `the data of "${event}" must be ${data}` }];
-    }
-    return [];
+    // The envelope is in the headers, so the payload is the event's own record.
+    const record = `../avro/${event}.avsc`;
+    const isItsRecord =
+      message.payload?.schemaFormat?.startsWith('application/vnd.apache.avro') && message.payload.schema?.$ref === record;
+    return isItsRecord ? [] : [{ message: `the payload of "${event}" must be the Avro schema ${record}` }];
   };
 
-  // The name and the data of an event are checked on the component.
+  // The name and the payload of an event are checked on the component.
   const listChannelMessageViolations = (message, _options, context) => {
     const component = `#/components/messages/${context.path.at(-1)}`;
     if (message.$ref !== component) {
@@ -59,7 +58,7 @@ export const eventRules = (vocabulary) => {
       given: ['$.channels[*].messages[*]', '$.components.channels[*].messages[*]'],
       then: { function: listChannelMessageViolations },
     },
-    'event-payload-data': {
+    'event-payload-record': {
       message: '{{error}}',
       severity: 'error',
       formats: [aas3_0],

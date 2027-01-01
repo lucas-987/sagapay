@@ -6,10 +6,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 import org.jspecify.annotations.Nullable;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
 import java.util.Objects;
@@ -17,9 +14,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * A row of {@code outbox}, built only from the event it records: the payload column holds that
- * event's payload record and nothing else. The traceparent column holds the trace current when the
- * event was written, which the relay continues when it publishes, and is null when there was none.
+ * A row of {@code outbox}, built only from the event it records: the payload column holds the bytes
+ * published to Kafka, and the type column the type published with them. The traceparent column
+ * holds the trace current when the event was written, published with it, and is null when there was
+ * none.
  */
 @Entity
 @Table(name = "outbox")
@@ -43,9 +41,8 @@ class TransferEventOutboxRow {
     @Column(name = "event_type", nullable = false, updatable = false)
     private String eventType;
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "payload", nullable = false, updatable = false, columnDefinition = "jsonb")
-    private String payload;
+    @Column(name = "payload", nullable = false, updatable = false)
+    private byte[] payload;
 
     @Column(name = "traceparent", updatable = false, length = 55)
     private @Nullable String traceparent;
@@ -61,7 +58,7 @@ class TransferEventOutboxRow {
             UUID aggregateId,
             String partitionKey,
             String eventType,
-            String payload,
+            byte[] payload,
             @Nullable String traceparent,
             Instant createdAt) {
         this.id = Objects.requireNonNull(id, "id");
@@ -76,15 +73,14 @@ class TransferEventOutboxRow {
 
     /** The id is the CloudEvent {@code id} of the publication, so a row republished after a crash keeps it. */
     static TransferEventOutboxRow fromOutgoingTransferEvent(
-            OutgoingTransferEvent event, JsonMapper jsonMapper, Optional<Traceparent> traceparent) {
-        TransferEventPayload payload = TransferEventPayload.fromOutgoingTransferEvent(event);
+            OutgoingTransferEvent event, String eventType, byte[] payload, Optional<Traceparent> traceparent) {
         return new TransferEventOutboxRow(
                 UUID.randomUUID(),
                 TRANSFER_AGGREGATE,
                 event.transfer().getId(),
-                payload.senderId().toString(),
-                payload.eventType(),
-                jsonMapper.writeValueAsString(payload),
+                event.transfer().getSenderId().toString(),
+                eventType,
+                payload,
                 traceparent.map(Traceparent::header).orElse(null),
                 event.occurredAt());
     }
@@ -109,7 +105,7 @@ class TransferEventOutboxRow {
         return eventType;
     }
 
-    String getPayload() {
+    byte[] getPayload() {
         return payload;
     }
 

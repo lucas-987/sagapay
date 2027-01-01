@@ -122,6 +122,12 @@ components:
       type: string
       format: uuid
       description: Id of the Kafka event (CloudEvent) the stream event comes from.
+    Amount:
+      type: string
+      description: Decimal string, never negative.
+      maxLength: 64
+      pattern: '^\d+(\.\d+)?$'
+      example: '25.00'
     TransferPostedData:
       type: object
       required: [transferId, senderId, recipientId, amount, currency]
@@ -129,7 +135,7 @@ components:
         transferId: { type: string, format: uuid }
         senderId: { type: string, format: uuid }
         recipientId: { type: string, format: uuid }
-        amount: { type: string, description: Decimal string, example: '25.00' }
+        amount: { $ref: '#/components/schemas/Amount' }
         currency: { type: string, example: EUR }
     TransferBlockedData:
       type: object
@@ -138,7 +144,7 @@ components:
         transferId: { type: string, format: uuid }
         senderId: { type: string, format: uuid }
         recipientId: { type: string, format: uuid }
-        amount: { type: string, description: Decimal string, example: '25.00' }
+        amount: { $ref: '#/components/schemas/Amount' }
         currency: { type: string, example: EUR }
         confirmationDeadline:
           type: string
@@ -153,7 +159,7 @@ components:
         transferId: { type: string, format: uuid }
         senderId: { type: string, format: uuid }
         recipientId: { type: string, format: uuid }
-        amount: { type: string, description: Decimal string, example: '25.00' }
+        amount: { $ref: '#/components/schemas/Amount' }
         currency: { type: string, example: EUR }
         cause:
           type: string

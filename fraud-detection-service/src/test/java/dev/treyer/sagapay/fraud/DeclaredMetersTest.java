@@ -1,6 +1,5 @@
 package dev.treyer.sagapay.fraud;
 
-import dev.treyer.sagapay.buildrules.metrics.ExpectedMeter;
 import dev.treyer.sagapay.buildrules.metrics.MeterRules;
 import dev.treyer.sagapay.buildrules.naming.Vocabulary;
 import org.junit.jupiter.api.Test;
@@ -19,10 +18,8 @@ class DeclaredMetersTest {
         assertThat(MeterRules.listBreaches(
                         "dev.treyer.sagapay.fraud",
                         Vocabulary.read(Path.of("../common"), Path.of("")),
-                        Map.of(
-                                "outbox.oldest.unpublished.age", ExpectedMeter.measuredIn("seconds", "outbox"),
-                                "outbox.quarantined.keys", ExpectedMeter.withoutUnit("outbox")),
-                        List.of("adapter.out.outbox.FraudResultOutboxMetrics"),
+                        Map.of(),
+                        List.of(),
                         Mockito::mock))
                 .isEmpty();
     }

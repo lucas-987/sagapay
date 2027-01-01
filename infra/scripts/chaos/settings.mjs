@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { KAFKA_OUTAGE, LEDGER_OUTAGE } from './names.mjs';
 
 // The `up` series of the ledger shows 0 only if a scrape falls inside the outage: two intervals of
 // Prometheus's scraping, with a margin for a scrape that is late.
@@ -66,6 +67,8 @@ const DEFAULTS = {
   workloadTimeoutSeconds: 900,
 };
 
+const OUTAGE_NAMES = [LEDGER_OUTAGE, KAFKA_OUTAGE];
+
 const WHOLE_NUMBER = /^\d+$/;
 
 const parseWholeNumber = (option, text, minimum) => {
@@ -77,10 +80,18 @@ const parseWholeNumber = (option, text, minimum) => {
   return Number.parseInt(text, 10);
 };
 
-const parseOutageSeconds = (text, scrapeIntervalSeconds) => {
+const parseOutageTarget = (text) => {
+  if (!OUTAGE_NAMES.includes(text)) {
+    throw new RangeError(`--outage must be ${OUTAGE_NAMES.join(' or ')}, got ${JSON.stringify(text)}`);
+  }
+  return text;
+};
+
+// The minimum only holds for the ledger, whose outage has to show in Prometheus.
+const parseOutageSeconds = (text, outage, scrapeIntervalSeconds) => {
   const seconds = parseWholeNumber('outage-seconds', text, 1);
   const minimum = computeMinimumOutageSeconds(scrapeIntervalSeconds);
-  if (seconds < minimum) {
+  if (outage === LEDGER_OUTAGE && seconds < minimum) {
     throw new RangeError(
       `--outage-seconds must be at least ${minimum}, got ${seconds}: Prometheus scrapes the ledger every ${scrapeIntervalSeconds} seconds, and a shorter outage may leave the ledger no failed scrape, so no gap in its up series`,
     );
@@ -97,6 +108,7 @@ export const parseChaosSettings = (argv, scrapeIntervalSeconds) => {
       seed: { type: 'string', default: '1' },
       'run-dir': { type: 'string' },
       keep: { type: 'boolean', default: false },
+      outage: { type: 'string', default: LEDGER_OUTAGE },
       'startup-timeout-seconds': { type: 'string', default: String(DEFAULTS.startupTimeoutSeconds) },
       'recovery-timeout-seconds': { type: 'string', default: String(DEFAULTS.recoveryTimeoutSeconds) },
       'observe-timeout-seconds': { type: 'string', default: String(DEFAULTS.observeTimeoutSeconds) },
@@ -105,16 +117,18 @@ export const parseChaosSettings = (argv, scrapeIntervalSeconds) => {
       'workload-timeout-seconds': { type: 'string', default: String(DEFAULTS.workloadTimeoutSeconds) },
     },
   });
+  const outage = parseOutageTarget(values.outage);
   return {
     profile: values.profile,
     seed: parseWholeNumber('seed', values.seed, 0),
     runDirectory: values['run-dir'],
     keep: values.keep,
+    outage,
     startupTimeoutSeconds: parseWholeNumber('startup-timeout-seconds', values['startup-timeout-seconds'], 1),
     recoveryTimeoutSeconds: parseWholeNumber('recovery-timeout-seconds', values['recovery-timeout-seconds'], 1),
     observeTimeoutSeconds: parseWholeNumber('observe-timeout-seconds', values['observe-timeout-seconds'], 1),
     outageAfterCompleted: parseWholeNumber('outage-after-completed', values['outage-after-completed'], 1),
-    outageSeconds: parseOutageSeconds(values['outage-seconds'], scrapeIntervalSeconds),
+    outageSeconds: parseOutageSeconds(values['outage-seconds'], outage, scrapeIntervalSeconds),
     workloadTimeoutSeconds: parseWholeNumber('workload-timeout-seconds', values['workload-timeout-seconds'], 1),
   };
 };

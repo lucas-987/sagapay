@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.orchestrator.adapter.in.rest;
 
+import dev.treyer.sagapay.orchestrator.SchemaRegistryContainer;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.TransferOrchestratorApplication;
 import dev.treyer.sagapay.orchestrator.adapter.in.rest.ActivityStreamSupport.Event;
@@ -37,7 +38,7 @@ class ActivityStreamTwoInstancesTest {
     private int port;
 
     @Autowired
-    private KafkaTemplate<String, String> kafka;
+    private KafkaTemplate<String, byte[]> kafka;
 
     @Autowired
     private KafkaListenerEndpointRegistry registry;
@@ -60,6 +61,7 @@ class ActivityStreamTwoInstancesTest {
                         "--spring.flyway.user=" + postgres.getUsername(),
                         "--spring.flyway.password=" + postgres.getPassword(),
                         "--spring.flyway.placeholders.orchestratorAppPassword=unused",
+                        "--schema-registry.url=" + SchemaRegistryContainer.url(),
                         "--saga.resumption.interval-ms=3600000",
                         "--saga.expiry.interval-ms=3600000");
     }

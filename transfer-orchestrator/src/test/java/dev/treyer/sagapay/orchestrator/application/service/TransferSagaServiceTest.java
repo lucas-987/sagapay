@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.common.domain.Money;
+import dev.treyer.sagapay.orchestrator.EventPayloads;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.postgres.TransferJpaRepository;
 import dev.treyer.sagapay.orchestrator.application.port.in.TransferNotFoundException;
@@ -12,12 +13,14 @@ import dev.treyer.sagapay.orchestrator.domain.ConfirmationExpiredException;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.Transfer;
+import dev.treyer.sagapay.orchestrator.domain.TransferAmountNotPositiveException;
 import dev.treyer.sagapay.orchestrator.domain.TransferFailureReason;
 import dev.treyer.sagapay.orchestrator.domain.TransferIdempotencyKeyReusedException;
 import dev.treyer.sagapay.orchestrator.domain.TransferNotBlockedException;
 import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
+import dev.treyer.sagapay.transfer.v1.TransferFailed;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,7 +39,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -63,9 +65,6 @@ class TransferSagaServiceTest {
 
     @Autowired
     private FakeLedgerFundsPort fakeLedgerFundsPort;
-
-    @Autowired
-    private JsonMapper jsonMapper;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -109,20 +108,40 @@ class TransferSagaServiceTest {
                 eventId, transferId, ScreeningDecision.CLEARED, new BigDecimal("0.1500"), List.of("AMOUNT_ROUND"));
     }
 
-    /** Parsed, not matched as text: Postgres reformats jsonb. */
     private String failedEventReasonFor(UUID transferId) {
-        String payload = jdbcTemplate
+        byte[] payload = jdbcTemplate
                 .queryForList(
-                        "select payload::text from outbox where aggregate_id = ? and event_type = 'TransferFailed'",
-                        String.class,
+                        "select payload from outbox where aggregate_id = ? and event_type = 'TransferFailed.v1'",
+                        byte[].class,
                         transferId)
                 .getFirst();
-        return jsonMapper.readTree(payload).get("reason").asString();
+        return ((TransferFailed) EventPayloads.decode(payload)).getReason().name();
     }
 
     private List<String> eventTypesFor(UUID transferId) {
         return jdbcTemplate.queryForList(
                 "select event_type from outbox where aggregate_id = ? order by created_at", String.class, transferId);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.0000", "-1.0000"})
+    @DisplayName("A transfer whose amount is not above zero is refused before anything is stored")
+    void refusesATransferWhoseAmountIsNotAboveZero(String written) {
+        Money notPositive = Money.newInstance(new BigDecimal(written), "EUR");
+
+        assertThatThrownBy(() -> transferSagaService.initiateTransfer(
+                        senderId,
+                        senderAccountId,
+                        recipientId,
+                        recipientAccountId,
+                        notPositive,
+                        UUID.randomUUID(),
+                        null))
+                .isExactlyInstanceOf(TransferAmountNotPositiveException.class)
+                .hasMessage("the amount of a transfer must be above zero: " + written);
+        assertThat(jdbcTemplate.queryForObject(
+                        "select count(*) from transfers where sender_id = ?", Integer.class, senderId))
+                .isZero();
     }
 
     @Test
@@ -131,7 +150,7 @@ class TransferSagaServiceTest {
 
         assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getStatus())
                 .isEqualTo(TransferStatus.INITIATED);
-        assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated");
+        assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated.v1");
     }
 
     @Test
@@ -162,7 +181,7 @@ class TransferSagaServiceTest {
         assertThat(reloaded.getStatus()).isEqualTo(TransferStatus.SCREENING);
         assertThat(reloaded.getReservationId()).isEqualTo(reservationId);
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY");
-        assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated", "FundsReserved");
+        assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated.v1", "FundsReserved.v1");
         assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
     }
 
@@ -197,7 +216,7 @@ class TransferSagaServiceTest {
         assertThat(after.getScreeningReasons()).containsExactly("AMOUNT_ROUND", "NEW_RECIPIENT");
         assertThat(fakeLedgerFundsPort.postTransferCallCount()).isEqualTo(1);
         assertThat(eventTypesFor(transfer.getId()))
-                .containsExactly("TransferInitiated", "FundsReserved", "TransferPosted");
+                .containsExactly("TransferInitiated.v1", "FundsReserved.v1", "TransferPosted.v1");
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN OK", "POST OK");
         assertThat(transferSagaStepStore.listStepsOfTransfer(transfer.getId()))
                 .filteredOn(TransferSagaStep.Screen.Cleared.class::isInstance)
@@ -218,7 +237,7 @@ class TransferSagaServiceTest {
         transferSagaService.applyScreeningResult(result);
 
         assertThat(fakeLedgerFundsPort.postTransferCallCount()).isEqualTo(1);
-        assertThat(eventTypesFor(transfer.getId())).containsOnlyOnce("TransferPosted");
+        assertThat(eventTypesFor(transfer.getId())).containsOnlyOnce("TransferPosted.v1");
     }
 
     @Test
@@ -277,7 +296,7 @@ class TransferSagaServiceTest {
         assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
         assertThat(fakeLedgerFundsPort.releaseCalls()).isEmpty();
         assertThat(eventTypesFor(transfer.getId()))
-                .containsExactly("TransferInitiated", "FundsReserved", "TransferBlocked");
+                .containsExactly("TransferInitiated.v1", "FundsReserved.v1", "TransferBlocked.v1");
     }
 
     @Test
@@ -371,7 +390,7 @@ class TransferSagaServiceTest {
 
         assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getStatus())
                 .isEqualTo(TransferStatus.CLEARED);
-        assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated", "FundsReserved");
+        assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated.v1", "FundsReserved.v1");
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN OK");
     }
 
@@ -385,7 +404,7 @@ class TransferSagaServiceTest {
 
         assertThat(applied).isFalse();
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY");
-        assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated", "FundsReserved");
+        assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated.v1", "FundsReserved.v1");
     }
 
     @Test
@@ -399,7 +418,7 @@ class TransferSagaServiceTest {
         assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getStatus())
                 .isEqualTo(TransferStatus.SCREENING);
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY");
-        assertThat(eventTypesFor(transfer.getId())).doesNotContain("TransferPosted");
+        assertThat(eventTypesFor(transfer.getId())).doesNotContain("TransferPosted.v1");
     }
 
     @Test
@@ -432,7 +451,7 @@ class TransferSagaServiceTest {
         assertThat(first.created()).isTrue();
         assertThat(second.created()).isFalse();
         assertThat(second.transfer().getId()).isEqualTo(first.transfer().getId());
-        assertThat(eventTypesFor(first.transfer().getId())).containsExactly("TransferInitiated");
+        assertThat(eventTypesFor(first.transfer().getId())).containsExactly("TransferInitiated.v1");
     }
 
     @Test
@@ -451,7 +470,7 @@ class TransferSagaServiceTest {
                 .isInstanceOf(TransferIdempotencyKeyReusedException.class)
                 .hasMessage("idempotency key " + idempotencyKey + " was already used for a different transfer");
 
-        assertThat(eventTypesFor(first.getId())).containsExactly("TransferInitiated");
+        assertThat(eventTypesFor(first.getId())).containsExactly("TransferInitiated.v1");
         assertThat(transferRepository.findById(first.getId()).orElseThrow().getAmount())
                 .isEqualByComparingTo("80.00");
     }
@@ -478,7 +497,7 @@ class TransferSagaServiceTest {
         Transfer after = transferRepository.findById(transfer.getId()).orElseThrow();
         assertThat(after.getStatus()).isEqualTo(TransferStatus.FAILED);
         assertThat(after.getFailureReason()).isEqualTo(TransferFailureReason.RESERVE_REJECTED);
-        assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated", "TransferFailed");
+        assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated.v1", "TransferFailed.v1");
         assertThat(failedEventReasonFor(transfer.getId())).isEqualTo("RESERVE_REJECTED");
         assertThat(transferSagaStepStore.listStepsOfTransfer(transfer.getId()))
                 .singleElement()
@@ -512,7 +531,7 @@ class TransferSagaServiceTest {
         assertThat(after.getStatus()).isEqualTo(TransferStatus.FAILED);
         assertThat(after.getFailureReason()).isEqualTo(TransferFailureReason.POST_REJECTED);
         assertThat(eventTypesFor(transfer.getId()))
-                .containsExactly("TransferInitiated", "FundsReserved", "TransferFailed");
+                .containsExactly("TransferInitiated.v1", "FundsReserved.v1", "TransferFailed.v1");
         assertThat(failedEventReasonFor(transfer.getId())).isEqualTo("POST_REJECTED");
         assertThat(fakeLedgerFundsPort.releaseCalls()).containsExactly(reservationId);
         assertThat(stepsFor(transfer.getId()))
@@ -543,7 +562,7 @@ class TransferSagaServiceTest {
         transferSagaService.postClearedTransfer(transfer.getId());
         assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getStatus())
                 .isEqualTo(TransferStatus.FAILED);
-        assertThat(eventTypesFor(transfer.getId())).containsOnlyOnce("TransferFailed");
+        assertThat(eventTypesFor(transfer.getId())).containsOnlyOnce("TransferFailed.v1");
         assertThat(stepsFor(transfer.getId())).last().isEqualTo("RELEASE RETRY");
     }
 
@@ -579,7 +598,7 @@ class TransferSagaServiceTest {
                 transfer.getId(), transfer, new TransferSagaStep.Rejection("NOT_FOUND", "gone"));
 
         assertThat(applied).isFalse();
-        assertThat(eventTypesFor(transfer.getId())).doesNotContain("TransferFailed");
+        assertThat(eventTypesFor(transfer.getId())).doesNotContain("TransferFailed.v1");
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN OK", "POST OK");
     }
 
@@ -592,7 +611,7 @@ class TransferSagaServiceTest {
                 transfer.getId(), transfer, new TransferSagaStep.Rejection("NOT_FOUND", "gone"));
 
         assertThat(applied).isFalse();
-        assertThat(eventTypesFor(transfer.getId())).doesNotContain("TransferFailed");
+        assertThat(eventTypesFor(transfer.getId())).doesNotContain("TransferFailed.v1");
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN OK", "POST OK");
     }
 
@@ -607,7 +626,7 @@ class TransferSagaServiceTest {
 
         transferSagaService.advanceTransfer(transfer.getId());
 
-        assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated");
+        assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated.v1");
         assertThat(stepsFor(transfer.getId())).isEmpty();
         assertThat(output.getAll()).doesNotContain("transfer failed, reservation refused by the ledger");
     }
@@ -635,7 +654,7 @@ class TransferSagaServiceTest {
 
         assertThat(writer.tryApplyInsufficientFunds(transfer.getId(), transfer)).isFalse();
 
-        assertThat(eventTypesFor(transfer.getId())).doesNotContain("TransferFailed");
+        assertThat(eventTypesFor(transfer.getId())).doesNotContain("TransferFailed.v1");
         assertThat(stepsFor(transfer.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "SCREEN OK", "POST OK");
     }
 
@@ -648,7 +667,7 @@ class TransferSagaServiceTest {
         transferSagaService.advanceTransfer(transfer.getId());
         assertThat(transferRepository.findById(transfer.getId()).orElseThrow().getStatus())
                 .isEqualTo(TransferStatus.INITIATED);
-        assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated");
+        assertThat(eventTypesFor(transfer.getId())).containsExactly("TransferInitiated.v1");
     }
 
     /** Reserved, then the deadline of its screening wait moved {@code offsetSeconds} from now. */
@@ -693,7 +712,7 @@ class TransferSagaServiceTest {
         assertThat(after.getStatus()).isEqualTo(TransferStatus.FAILED);
         assertThat(after.getFailureReason()).isEqualTo(TransferFailureReason.SCREENING_TIMEOUT);
         assertThat(eventTypesFor(transfer.getId()))
-                .containsExactly("TransferInitiated", "FundsReserved", "TransferFailed");
+                .containsExactly("TransferInitiated.v1", "FundsReserved.v1", "TransferFailed.v1");
         assertThat(failedEventReasonFor(transfer.getId())).isEqualTo("SCREENING_TIMEOUT");
         assertThat(fakeLedgerFundsPort.releaseCalls()).containsExactly(reservationId);
         assertThat(stepsFor(transfer.getId()))
@@ -715,7 +734,7 @@ class TransferSagaServiceTest {
         assertThat(after.getStatus()).isEqualTo(TransferStatus.FAILED);
         assertThat(after.getFailureReason()).isEqualTo(TransferFailureReason.VERIFICATION_EXPIRED);
         assertThat(eventTypesFor(transfer.getId()))
-                .containsExactly("TransferInitiated", "FundsReserved", "TransferBlocked", "TransferFailed");
+                .containsExactly("TransferInitiated.v1", "FundsReserved.v1", "TransferBlocked.v1", "TransferFailed.v1");
         assertThat(failedEventReasonFor(transfer.getId())).isEqualTo("VERIFICATION_EXPIRED");
         assertThat(fakeLedgerFundsPort.releaseCalls()).containsExactly(reservationId);
         assertThat(stepsFor(transfer.getId()))
@@ -736,8 +755,8 @@ class TransferSagaServiceTest {
         assertThat(reload(blocked).getStatus()).isEqualTo(TransferStatus.BLOCKED);
         assertThat(stepsFor(screening.getId())).containsExactly("RESERVE OK", "SCREEN RETRY");
         assertThat(stepsFor(blocked.getId())).containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY");
-        assertThat(eventTypesFor(screening.getId())).doesNotContain("TransferFailed");
-        assertThat(eventTypesFor(blocked.getId())).doesNotContain("TransferFailed");
+        assertThat(eventTypesFor(screening.getId())).doesNotContain("TransferFailed.v1");
+        assertThat(eventTypesFor(blocked.getId())).doesNotContain("TransferFailed.v1");
         assertThat(fakeLedgerFundsPort.releaseCalls()).isEmpty();
     }
 
@@ -791,7 +810,7 @@ class TransferSagaServiceTest {
         assertThat(fakeLedgerFundsPort.postTransferCallCount()).isZero();
         assertThat(stepsFor(transfer.getId()))
                 .containsExactly("RESERVE OK", "SCREEN RETRY", "RELEASE RETRY", "RELEASE COMPENSATED");
-        assertThat(eventTypesFor(transfer.getId())).containsOnlyOnce("TransferFailed");
+        assertThat(eventTypesFor(transfer.getId())).containsOnlyOnce("TransferFailed.v1");
     }
 
     @Test
@@ -838,7 +857,7 @@ class TransferSagaServiceTest {
 
         assertThat(applied).isFalse();
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.POSTED);
-        assertThat(eventTypesFor(transfer.getId())).doesNotContain("TransferFailed");
+        assertThat(eventTypesFor(transfer.getId())).doesNotContain("TransferFailed.v1");
         assertThat(stepsFor(transfer.getId())).doesNotContain("RELEASE RETRY");
     }
 
@@ -917,7 +936,7 @@ class TransferSagaServiceTest {
         assertThat(stepsFor(transfer.getId()))
                 .containsExactly("RESERVE OK", "SCREEN RETRY", "CONFIRM RETRY", "CONFIRM OK", "POST OK");
         assertThat(eventTypesFor(transfer.getId()))
-                .containsExactly("TransferInitiated", "FundsReserved", "TransferBlocked", "TransferPosted");
+                .containsExactly("TransferInitiated.v1", "FundsReserved.v1", "TransferBlocked.v1", "TransferPosted.v1");
     }
 
     @Test

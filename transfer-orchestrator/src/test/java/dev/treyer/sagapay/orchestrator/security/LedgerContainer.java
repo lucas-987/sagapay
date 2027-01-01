@@ -74,7 +74,7 @@ public final class LedgerContainer {
                         Map.entry("LEDGER_APP_PASSWORD", "ledger-app-test"),
                         Map.entry("SPRING_FLYWAY_URL", "jdbc:postgresql://ledger-postgres:5432/ledger_svc"),
                         Map.entry("SPRING_FLYWAY_USER", "sagapay"),
-                        Map.entry("SAGAPAY_DB_PASSWORD", "sagapay-test"),
+                        Map.entry("LEDGER_DB_PASSWORD", "sagapay-test"),
                         Map.entry("SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPUSERNAME", "ledger_app"),
                         Map.entry("SCRAPER_PASSWORD", "ledger-scraper-test"),
                         Map.entry("OAUTH2_ISSUER_URI", TestTokens.ISSUER),

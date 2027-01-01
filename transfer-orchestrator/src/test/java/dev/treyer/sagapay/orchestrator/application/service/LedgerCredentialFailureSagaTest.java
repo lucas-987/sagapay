@@ -152,7 +152,7 @@ class LedgerCredentialFailureSagaTest {
         transferSagaService.advanceTransfer(transfer.getId());
 
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.INITIATED);
-        assertThat(eventTypes(transfer)).containsExactly("TransferInitiated");
+        assertThat(eventTypes(transfer)).containsExactly("TransferInitiated.v1");
         assertThat(ledger.reservations()).isEmpty();
 
         credential.works();
@@ -160,7 +160,7 @@ class LedgerCredentialFailureSagaTest {
         resumptionJob.resumeStuckTransfers();
 
         assertThat(reload(transfer).getStatus()).isEqualTo(TransferStatus.SCREENING);
-        assertThat(eventTypes(transfer)).containsExactly("TransferInitiated", "FundsReserved");
+        assertThat(eventTypes(transfer)).containsExactly("TransferInitiated.v1", "FundsReserved.v1");
         assertThat(ledger.reservations()).hasSize(1);
         assertThat(ledger.authorizationsOfAcceptedCalls()).containsOnly(SERVICE_TOKEN);
     }

@@ -775,7 +775,10 @@ class LedgerServiceTest {
                         UUID.randomUUID().toString(), account.getId(), RECIPIENT, Money.newInstance("0.00", "EUR")))
                 .isInstanceOf(AmountNotPositiveException.class);
         assertThatThrownBy(() -> reserveFundsUseCase.reserveFunds(
-                        UUID.randomUUID().toString(), account.getId(), RECIPIENT, Money.newInstance("-10.00", "EUR")))
+                        UUID.randomUUID().toString(),
+                        account.getId(),
+                        RECIPIENT,
+                        Money.newInstance(new BigDecimal("-10.00"), "EUR")))
                 .isInstanceOf(AmountNotPositiveException.class);
     }
 

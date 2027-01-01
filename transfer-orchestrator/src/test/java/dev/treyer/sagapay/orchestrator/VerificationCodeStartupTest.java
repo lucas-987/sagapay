@@ -23,7 +23,7 @@ class VerificationCodeStartupTest {
     private static final String SHIPPED_ONLY = "--spring.config.location=optional:classpath:/application.properties";
     // The other required settings are given, so the verification code is the only one missing.
     private static final String[] OTHER_SECRETS = {
-        "--SAGAPAY_DB_PASSWORD=owner", "--ORCHESTRATOR_APP_PASSWORD=application", "--scraper.password=scraper"
+        "--ORCHESTRATOR_DB_PASSWORD=owner", "--ORCHESTRATOR_APP_PASSWORD=application", "--scraper.password=scraper"
     };
     private static final String LEDGER_CLIENT_ID = "--ORCHESTRATOR_CLIENT_ID=orchestrator";
 

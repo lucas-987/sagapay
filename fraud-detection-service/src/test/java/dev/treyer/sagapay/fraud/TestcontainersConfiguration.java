@@ -68,4 +68,9 @@ public class TestcontainersConfiguration {
             registry.add("spring.flyway.placeholders.fraudAppPassword", () -> "secret");
         };
     }
+
+    @Bean
+    DynamicPropertyRegistrar schemaRegistryOfTheTests() {
+        return registry -> registry.add("schema-registry.url", SchemaRegistryContainer::url);
+    }
 }

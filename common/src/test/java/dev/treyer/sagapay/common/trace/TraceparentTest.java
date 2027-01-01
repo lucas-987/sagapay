@@ -32,15 +32,12 @@ class TraceparentTest {
         Optional<Traceparent> read = Traceparent.findInHeader("00-" + TRACE_ID + "-" + SPAN_ID + "-01");
 
         assertThat(read).contains(Traceparent.newInstance(TRACE_ID, SPAN_ID, true));
-        assertThat(read.orElseThrow().isSampled()).isTrue();
     }
 
     @Test
     void aTraceparentWithoutTheSampledFlagIsNotSampled() {
-        assertThat(Traceparent.findInHeader("00-" + TRACE_ID + "-" + SPAN_ID + "-00")
-                        .orElseThrow()
-                        .isSampled())
-                .isFalse();
+        assertThat(Traceparent.findInHeader("00-" + TRACE_ID + "-" + SPAN_ID + "-00"))
+                .contains(Traceparent.newInstance(TRACE_ID, SPAN_ID, false));
     }
 
     @ParameterizedTest(name = "[{0}]")

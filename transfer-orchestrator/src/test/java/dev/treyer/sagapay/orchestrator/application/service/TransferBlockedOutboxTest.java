@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.orchestrator.application.service;
 
 import dev.treyer.sagapay.common.domain.Money;
+import dev.treyer.sagapay.orchestrator.EventPayloads;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.postgres.TransferJpaRepository;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
@@ -11,6 +12,7 @@ import dev.treyer.sagapay.orchestrator.domain.ScreeningDecision;
 import dev.treyer.sagapay.orchestrator.domain.ScreeningResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferStatus;
+import dev.treyer.sagapay.transfer.v1.TransferBlocked;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,7 +23,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -40,7 +41,7 @@ import static org.mockito.Mockito.reset;
 @SpringBootTest(properties = {"saga.expiry.interval-ms=3600000", "saga.resumption.interval-ms=3600000"})
 class TransferBlockedOutboxTest {
 
-    private static final String BLOCKED_EVENT = "TransferBlocked";
+    private static final String BLOCKED_EVENT = "TransferBlocked.v1";
 
     @Autowired
     private TransferSagaService transferSagaService;
@@ -60,7 +61,6 @@ class TransferBlockedOutboxTest {
     @MockitoSpyBean
     private OutgoingTransferEventPublishingPort outgoingTransferEventPublishing;
 
-    private final JsonMapper jsonMapper = new JsonMapper();
     private final UUID sender = UUID.randomUUID();
     private final UUID recipient = UUID.randomUUID();
 
@@ -101,7 +101,7 @@ class TransferBlockedOutboxTest {
 
     private List<Map<String, Object>> outboxRows(UUID transferId, String eventType) {
         return jdbc.queryForList(
-                "select partition_key, payload::text as payload from outbox where aggregate_id = ? and event_type = ?",
+                "select partition_key, payload from outbox where aggregate_id = ? and event_type = ?",
                 transferId,
                 eventType);
     }
@@ -119,10 +119,8 @@ class TransferBlockedOutboxTest {
 
         assertThat(rows).hasSize(1);
         assertThat(rows.getFirst().get("partition_key")).isEqualTo(sender.toString());
-        assertThat(jsonMapper.readTree((String) rows.getFirst().get("payload")))
-                .isEqualTo(jsonMapper.readTree("""
-                        {"transferId":"%s","senderId":"%s","recipientId":"%s","amount":"80.0000",\
-                        "currency":"EUR","eventType":"TransferBlocked","confirmationDeadline":"%s"}""".formatted(id, sender, recipient, openScreenDeadline(id))));
+        assertThat(EventPayloads.decode(rows.getFirst().get("payload")))
+                .isEqualTo(new TransferBlocked(id, sender, recipient, "80.0000", "EUR", openScreenDeadline(id)));
     }
 
     @Test
@@ -157,7 +155,7 @@ class TransferBlockedOutboxTest {
         assertThat(writer.applyScreeningFlaggedOrSkip(flagged(id))).isEqualTo(FlagOutcome.EXPIRED);
 
         assertThat(statusOf(id)).isEqualTo(TransferStatus.FAILED);
-        assertThat(outboxRows(id, "TransferFailed")).hasSize(1);
+        assertThat(outboxRows(id, "TransferFailed.v1")).hasSize(1);
         assertThat(outboxRows(id, BLOCKED_EVENT)).isEmpty();
     }
 

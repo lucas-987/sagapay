@@ -84,15 +84,14 @@ class GrpcServiceTokenKeysUnreadableTest {
                 });
 
         // No fault of the token was established, so the line names none.
-        assertThat(LedgerGrpcRefusedCallTest.theOnlyRefusalLogged(output))
+        assertThat(GrpcCallRecords.theFieldsOfTheOnlyLine(output, "rpc refused"))
                 .isEqualTo(Map.of(
                         "level", "WARN",
                         "message", "rpc refused, no valid service token",
-                        "rpc.service", "sagapay.ledger.v1.LedgerService",
-                        "rpc.method", "ReleaseReservation",
-                        "rpc.grpc.status_code", 16,
+                        "rpc.method", "sagapay.ledger.v1.LedgerService/ReleaseReservation",
+                        "rpc.response.status_code", "UNAUTHENTICATED",
                         "traceId",
-                                LedgerGrpcRefusedCallTest.theServerTraceId(
+                                GrpcCallRecords.theServerTraceId(
                                         spans, "sagapay.ledger.v1.LedgerService/ReleaseReservation")));
         assertThat(output.getOut()).doesNotContain(token);
     }

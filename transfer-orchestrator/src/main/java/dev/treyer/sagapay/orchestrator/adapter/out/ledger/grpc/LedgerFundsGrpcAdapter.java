@@ -7,6 +7,7 @@ import dev.treyer.sagapay.ledger.v1.PostTransferRequest;
 import dev.treyer.sagapay.ledger.v1.ReleaseReservationRequest;
 import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
 import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
+import dev.treyer.sagapay.orchestrator.application.LogFields;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerFundsPort;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerRejectedException;
 import dev.treyer.sagapay.orchestrator.application.port.out.LedgerUnavailableException;
@@ -55,7 +56,6 @@ public class LedgerFundsGrpcAdapter implements LedgerFundsPort {
     private static final Logger log = LoggerFactory.getLogger(LedgerFundsGrpcAdapter.class);
     private static final Metadata.Key<String> AUTHORIZATION =
             Metadata.Key.of(HttpHeaders.AUTHORIZATION, Metadata.ASCII_STRING_MARSHALLER);
-    private static final String GRPC_STATUS_LOG_FIELD = "grpc.status";
 
     private final LedgerGrpcConnection ledgerConnection;
     private final LedgerServiceGrpc.LedgerServiceBlockingStub stub;
@@ -183,7 +183,7 @@ public class LedgerFundsGrpcAdapter implements LedgerFundsPort {
             tokenProvider.drop();
         }
         if (code == Status.Code.UNAUTHENTICATED || code == Status.Code.PERMISSION_DENIED) {
-            log.warn("ledger refused the service token", kv(GRPC_STATUS_LOG_FIELD, code.name()));
+            log.warn("ledger refused the service token", kv(LogFields.RPC_STATUS_CODE, code.name()));
         }
         return new LedgerUnavailableException(e);
     }

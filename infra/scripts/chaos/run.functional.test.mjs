@@ -17,6 +17,16 @@ const runCommand = (name, options) => {
   return { runDirectory, result, readEvidence: (file) => JSON.parse(readFileSync(join(runDirectory, file), 'utf8')) };
 };
 
+const PASSED_ACCOUNTING_CHECKS = [
+  'balance-totals',
+  'posting-totals',
+  'account-reconciliation',
+  'half-done-transfers',
+  'repeated-keys',
+  'negative-balances',
+  'recipient-credits',
+].map((name) => ({ name, passed: true, violations: [] }));
+
 describe('the chaos run on a real stack', { skip: SKIP }, () => {
   describe('a functional run', () => {
     let functional;
@@ -37,7 +47,7 @@ describe('the chaos run on a real stack', { skip: SKIP }, () => {
         ],
       );
       assert.deepEqual(readEvidence('result.json'), { passed: true, reason: null });
-      assert.equal(readEvidence('checks.json').every(({ passed }) => passed), true);
+      assert.deepEqual(readEvidence('checks.json'), PASSED_ACCOUNTING_CHECKS);
       assert.equal(readEvidence('outage.json').affected.count > 0, true);
     });
 
@@ -57,6 +67,35 @@ describe('the chaos run on a real stack', { skip: SKIP }, () => {
       assert.match(transfer.submissionTraceId, /^[0-9a-f]{32}$/);
       assert.match(transfer.recoveryTraceId, /^[0-9a-f]{32}$/);
       assert.match(transfer.stage, /^(reservation|posting)$/);
+    });
+  });
+
+  describe('a run with an outage of Kafka', () => {
+    let kafka;
+
+    before(() => {
+      kafka = runCommand('kafka-outage', ['--outage', 'kafka']);
+    });
+
+    it('passes, every transfer settled and the accounting checks holding', () => {
+      const { result, readEvidence } = kafka;
+
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(readEvidence('result.json'), { passed: true, reason: null });
+      assert.deepEqual(readEvidence('checks.json'), PASSED_ACCOUNTING_CHECKS);
+    });
+
+    it('finds in Kafka every event of both outboxes, some of them stored while Kafka was down', () => {
+      const { readEvidence } = kafka;
+
+      assert.deepEqual(
+        readEvidence('events.json').map(({ outbox, missing }) => ({ outbox, missing })),
+        [
+          { outbox: 'orchestrator outbox', missing: [] },
+          { outbox: 'fraud outbox', missing: [] },
+        ],
+      );
+      assert.equal(readEvidence('outage.json').affected.count > 0, true);
     });
   });
 

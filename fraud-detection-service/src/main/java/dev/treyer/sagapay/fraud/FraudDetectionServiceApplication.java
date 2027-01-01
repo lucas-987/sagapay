@@ -7,7 +7,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
 @EnableScheduling
-@RequiresSecrets({"SAGAPAY_DB_PASSWORD", "FRAUD_APP_PASSWORD", "scraper.password"})
+@RequiresSecrets({"FRAUD_DB_PASSWORD", "FRAUD_APP_PASSWORD", "scraper.password"})
 public class FraudDetectionServiceApplication {
 
     public static void main(String[] args) {

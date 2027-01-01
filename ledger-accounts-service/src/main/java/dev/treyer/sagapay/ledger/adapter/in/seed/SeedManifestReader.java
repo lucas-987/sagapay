@@ -6,6 +6,7 @@ import com.networknt.schema.Schema;
 import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.SpecificationVersion;
 import com.networknt.schema.path.NodePath;
+import dev.treyer.sagapay.common.domain.Money;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -66,8 +67,25 @@ final class SeedManifestReader {
             if (!handles.add(identity.handle())) {
                 throw refusal(path, position, "handle " + identity.handle() + " is used twice");
             }
+            requireValidOpeningBalance(path, position, identity);
         }
         return List.copyOf(identities);
+    }
+
+    // The schema cannot express what each currency allows, and an account opened with such a balance
+    // could not be read back.
+    private static void requireValidOpeningBalance(Path path, int position, SeedIdentity identity) {
+        try {
+            Money.newInstance(identity.openingBalance(), identity.currency());
+        } catch (IllegalArgumentException e) {
+            throw new SeedManifestException(
+                    refusalMessage(
+                            path,
+                            position,
+                            "openingBalance " + identity.openingBalance() + " is not a valid amount of "
+                                    + identity.currency() + ": " + e.getMessage()),
+                    e);
+        }
     }
 
     // The reason of a refusal is the description the schema gives the property at fault. The error's
@@ -103,7 +121,11 @@ final class SeedManifestReader {
     }
 
     private static SeedManifestException refusal(Path path, int position, String reason) {
-        return new SeedManifestException("seed manifest " + path + ", identity " + position + ": " + reason);
+        return new SeedManifestException(refusalMessage(path, position, reason));
+    }
+
+    private static String refusalMessage(Path path, int position, String reason) {
+        return "seed manifest " + path + ", identity " + position + ": " + reason;
     }
 
     private static String readSchemaText() {

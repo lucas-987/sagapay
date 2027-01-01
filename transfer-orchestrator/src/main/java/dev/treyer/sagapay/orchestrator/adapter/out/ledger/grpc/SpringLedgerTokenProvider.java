@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.orchestrator.adapter.out.ledger.grpc;
 
+import dev.treyer.sagapay.orchestrator.application.LogFields;
 import dev.treyer.sagapay.orchestrator.config.LedgerAuthProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,7 +54,6 @@ class SpringLedgerTokenProvider implements LedgerTokenProvider {
     // value: the flow only needs the principal's name.
     private static final String PRINCIPAL_KEY = "service";
     private static final String PRINCIPAL_AUTHORITY = "ROLE_SERVICE";
-    private static final String TOKEN_FAILURE_MESSAGE_LOG_FIELD = "failure";
 
     private final Supplier<RestClient> restClientFactory;
     private final RestClientClientCredentialsTokenResponseClient tokenClient;
@@ -139,7 +139,7 @@ class SpringLedgerTokenProvider implements LedgerTokenProvider {
         } catch (OAuth2AuthorizationException | IllegalArgumentException e) {
             // An answer the library cannot build a token from (a missing field) surfaces as the latter.
             LedgerTokenUnavailableException failure = new LedgerTokenUnavailableException(describe(e));
-            log.warn("service token not obtained", kv(TOKEN_FAILURE_MESSAGE_LOG_FIELD, failure.getMessage()));
+            log.warn("service token not obtained", kv(LogFields.TOKEN_FAILURE_MESSAGE, failure.getMessage()));
             throw failure;
         }
         if (client == null) {

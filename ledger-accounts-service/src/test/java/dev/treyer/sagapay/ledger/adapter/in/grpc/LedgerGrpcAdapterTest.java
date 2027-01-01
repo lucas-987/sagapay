@@ -194,8 +194,9 @@ class LedgerGrpcAdapterTest {
                 .hasMessageContaining("INVALID_ARGUMENT");
     }
 
-    @Test
-    void reserveFundsOverPrecisionAmountReturnsInvalidArgument() {
+    @ParameterizedTest(name = "a reservation of \"{0}\" EUR is an invalid argument")
+    @ValueSource(strings = {"1e3", "+5", "-5", "80.001", "10.12345", "10000000000000000"})
+    void reserveFundsInvalidAmountReturnsInvalidArgument(String amount) {
         UUID accountId = newAccount("100.0000");
 
         assertThatThrownBy(() -> client.reserveFunds(ReserveFundsRequest.newBuilder()
@@ -204,11 +205,13 @@ class LedgerGrpcAdapterTest {
                         .setToAccountId(RECIPIENT)
                         .setAmount(Money.newBuilder()
                                 .setCurrency("EUR")
-                                .setAmount("10.12345")
+                                .setAmount(amount)
                                 .build())
                         .build()))
-                .isInstanceOf(StatusRuntimeException.class)
-                .hasMessageContaining("INVALID_ARGUMENT");
+                .isInstanceOfSatisfying(StatusRuntimeException.class, e -> {
+                    assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT);
+                    assertThat(e.getStatus().getDescription()).isEqualTo("malformed amount: " + amount + " EUR");
+                });
     }
 
     @Test

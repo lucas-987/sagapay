@@ -22,7 +22,7 @@ describe('takeSnapshot', () => {
       now: () => new Date('2026-12-18T10:00:00.000Z'),
     });
 
-    assert.deepEqual(calls, [['postgres', SNAPSHOT_COMMAND]]);
+    assert.deepEqual(calls, [['postgres-ledger', SNAPSHOT_COMMAND]]);
     assert.deepEqual(snapshot, {
       takenAt: '2026-12-18T10:00:00.000Z',
       balances: { 'id-1': { currency: 'EUR', balance: '2000.0000' } },

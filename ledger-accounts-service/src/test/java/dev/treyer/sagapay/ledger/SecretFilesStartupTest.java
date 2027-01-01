@@ -41,7 +41,7 @@ class SecretFilesStartupTest {
             .withPassword("owner-file-password");
 
     private static final Map<String, String> SECRETS = Map.of(
-            "SAGAPAY_DB_PASSWORD", "owner-file-password",
+            "LEDGER_DB_PASSWORD", "owner-file-password",
             "LEDGER_APP_PASSWORD", "ledger-file-password",
             "scraper.password", "scraper-file-password");
 

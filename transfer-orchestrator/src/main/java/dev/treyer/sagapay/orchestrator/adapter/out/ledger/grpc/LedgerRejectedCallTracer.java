@@ -15,7 +15,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class LedgerRejectedCallTracer {
 
-    private static final String RPC_SERVICE_SPAN_TAG = "rpc.service";
     private static final String RPC_METHOD_SPAN_TAG = "rpc.method";
     private static final String RPC_TYPE_SPAN_TAG = "rpc.type";
     private static final String CIRCUIT_BREAKER_REJECTED_SPAN_TAG = "circuit_breaker.rejected";
@@ -30,8 +29,7 @@ public class LedgerRejectedCallTracer {
         tracer.spanBuilder()
                 .name(method.getFullMethodName())
                 .kind(Span.Kind.CLIENT)
-                .tag(RPC_SERVICE_SPAN_TAG, MethodDescriptor.extractFullServiceName(method.getFullMethodName()))
-                .tag(RPC_METHOD_SPAN_TAG, method.getBareMethodName())
+                .tag(RPC_METHOD_SPAN_TAG, method.getFullMethodName())
                 .tag(RPC_TYPE_SPAN_TAG, method.getType().name())
                 .tag(CIRCUIT_BREAKER_REJECTED_SPAN_TAG, true)
                 .error(rejection)

@@ -216,11 +216,8 @@ final class TypeNames {
                 breaches.add("is not named <Subject>" + suffix);
             }
         });
-        // The outbox relay calls no use case, so its job stands beside the table it reads.
-        if (hasMethodAnnotatedWith(type, SCHEDULED)
-                && !isNamedInChannel(name, layer, "Job", "scheduler")
-                && !(layer.isOutbox() && name.endsWith("Job"))) {
-            breaches.add("is not a <Subject><Action>Job of adapter.in.scheduler or adapter.out.outbox");
+        if (hasMethodAnnotatedWith(type, SCHEDULED) && !isNamedInChannel(name, layer, "Job", "scheduler")) {
+            breaches.add("is not a <Subject><Action>Job of adapter.in.scheduler");
         }
         if (hasMethodAnnotatedWith(type, KAFKA_LISTENER) && !isNamedInChannel(name, layer, "Listener", "kafka")) {
             breaches.add("is not a <Subject>Listener of adapter.in.kafka");

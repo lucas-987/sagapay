@@ -25,7 +25,9 @@ const migrations = (service) => {
   const directory = new URL(`${service}/src/main/resources/db/migration/`, REPOSITORY_ROOT);
   return readdirSync(directory)
     .sort((left, right) => Number(left.slice(1).split('__')[0]) - Number(right.slice(1).split('__')[0]))
-    .map((file) => readFileSync(new URL(file, directory), 'utf8').replace(/\$\{(\w+?)(Username|Password)\}/g, '$1_$2'));
+    .map((file) => readFileSync(new URL(file, directory), 'utf8').replace(/\$\{(\w+?)(Username|Password)\}/g, '$1_$2'))
+    // Flyway runs each migration in a transaction, which a table lock needs.
+    .map((migration) => `BEGIN;\n${migration}\nCOMMIT;`);
 };
 
 export const startDatabases = () => {

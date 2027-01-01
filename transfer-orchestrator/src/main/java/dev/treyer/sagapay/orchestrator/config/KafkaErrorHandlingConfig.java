@@ -25,10 +25,10 @@ class KafkaErrorHandlingConfig implements DisposableBean {
     }
 
     /**
-     * A record the deserialiser rejected reaches the recoverer as raw bytes, a readable one as a
-     * string: the dead-letter template accepts both. It is not a bean, so that Boot keeps building
-     * its own producer for the outbox; its settings come from that producer, which knows the broker
-     * address the application really connects to.
+     * A record reaches the recoverer with the key as a string and the value as the bytes it was
+     * consumed with, which the dead-letter record repeats, headers included. The template is not a
+     * bean, so that Boot keeps building its own producer factory, whose settings are reused here:
+     * they hold the broker address the application really connects to.
      */
     @Bean
     DefaultErrorHandler fraudResultsErrorHandler(ProducerFactory<?, ?> producerFactory) {

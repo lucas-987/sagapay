@@ -40,9 +40,9 @@ class ActivityStreamConfig implements DisposableBean {
      * their dead-letter topic nor their retries: a record it cannot use is skipped.
      */
     @Bean
-    ConcurrentKafkaListenerContainerFactory<String, String> activityStreamListenerContainerFactory(
-            ConsumerFactory<String, String> consumerFactory) {
-        ConcurrentKafkaListenerContainerFactory<String, String> factory =
+    ConcurrentKafkaListenerContainerFactory<String, byte[]> activityStreamListenerContainerFactory(
+            ConsumerFactory<String, byte[]> consumerFactory) {
+        ConcurrentKafkaListenerContainerFactory<String, byte[]> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(consumerFactory);
         factory.setCommonErrorHandler(new DefaultErrorHandler(new FixedBackOff(0L, 0L)));

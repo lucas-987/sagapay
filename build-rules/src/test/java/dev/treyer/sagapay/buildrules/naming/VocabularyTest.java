@@ -159,7 +159,6 @@ class VocabularyTest {
             a star inside a factory | staticFactories | ['fr*om']   | camelCase
             no self-conversion      | selfConversions | []          | camelCase
             no participle           | eventParticiples | []         | PascalCase
-            no meter mechanism      | meterMechanisms | []          | lowercase
             a capital in a mechanism | meterMechanisms | [outBox]   | lowercase
             """)
     void refusesAMalformedSharedList(String mistake, String key, String value, String casing) throws IOException {

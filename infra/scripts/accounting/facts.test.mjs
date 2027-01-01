@@ -21,7 +21,7 @@ describe('buildFactsCommand', () => {
 describe('readAccountingFacts', () => {
   it('reads the ledger facts in the ledger database container and the orchestrator facts in its own', () => {
     const calls = [];
-    const answers = { postgres: '{"balances":{}}\n', 'postgres-orchestrator': '{"duplicates":[]}\n' };
+    const answers = { 'postgres-ledger': '{"balances":{}}\n', 'postgres-orchestrator': '{"duplicates":[]}\n' };
 
     const facts = readAccountingFacts({
       compose: { exec: (service, command) => (calls.push([service, command]), answers[service]) },
@@ -30,7 +30,7 @@ describe('readAccountingFacts', () => {
 
     assert.deepEqual(facts, { ledger: { balances: {} }, orchestrator: { duplicates: [] } });
     assert.deepEqual(calls, [
-      ['postgres', buildFactsCommand({ database: 'ledger_svc', query: read('ledger-facts.sql'), runStart: '2026-12-18T10:00:00.000Z' })],
+      ['postgres-ledger', buildFactsCommand({ database: 'ledger_svc', query: read('ledger-facts.sql'), runStart: '2026-12-18T10:00:00.000Z' })],
       [
         'postgres-orchestrator',
         buildFactsCommand({ database: 'orchestrator_svc', query: read('orchestrator-facts.sql'), runStart: '2026-12-18T10:00:00.000Z' }),

@@ -4,71 +4,6 @@ rule_files:
 evaluation_interval: 15s
 
 tests:
-  - interval: 15s
-    name: the outbox is not draining after 2 minutes above 30 seconds
-    input_series:
-      - series: 'outbox_oldest_unpublished_age_seconds{application="transfer-orchestrator",outbox="transfer-events"}'
-        values: "31+0x20"
-    alert_rule_test:
-      - eval_time: 1m45s
-        alertname: OutboxNotDraining
-        exp_alerts: []
-      - eval_time: 2m
-        alertname: OutboxNotDraining
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              application: transfer-orchestrator
-              outbox: transfer-events
-            exp_annotations:
-              summary: "The outbox transfer-events of transfer-orchestrator holds an event unpublished for more than 30 seconds"
-
-  - interval: 15s
-    name: the outbox age at 30 seconds raises no alert
-    input_series:
-      - series: 'outbox_oldest_unpublished_age_seconds{application="fraud-detection-service",outbox="fraud-results"}'
-        values: "30+0x40"
-    alert_rule_test:
-      - eval_time: 10m
-        alertname: OutboxNotDraining
-        exp_alerts: []
-
-  - interval: 15s
-    name: an outbox that drains before 2 minutes raises no alert
-    input_series:
-      - series: 'outbox_oldest_unpublished_age_seconds{application="fraud-detection-service",outbox="fraud-results"}'
-        values: "31+0x6 0+0x20"
-    alert_rule_test:
-      - eval_time: 3m
-        alertname: OutboxNotDraining
-        exp_alerts: []
-
-  - interval: 15s
-    name: a quarantined key raises an alert at once
-    input_series:
-      - series: 'outbox_quarantined_keys{application="fraud-detection-service",outbox="fraud-results"}'
-        values: "1+0x4"
-    alert_rule_test:
-      - eval_time: 0s
-        alertname: OutboxKeyQuarantined
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              application: fraud-detection-service
-              outbox: fraud-results
-            exp_annotations:
-              summary: "A key of the outbox fraud-results of fraud-detection-service is quarantined and needs an operator"
-
-  - interval: 15s
-    name: no quarantined key raises no alert
-    input_series:
-      - series: 'outbox_quarantined_keys{application="fraud-detection-service",outbox="fraud-results"}'
-        values: "0+0x20"
-    alert_rule_test:
-      - eval_time: 3m
-        alertname: OutboxKeyQuarantined
-        exp_alerts: []
-
   - interval: 1m
     name: a shortened confirmation window raises an alert for 15 minutes
     input_series:
@@ -170,3 +105,313 @@ tests:
       - eval_time: 4m
         alertname: GatewayUserLimitUnavailable
         exp_alerts: []
+
+  - interval: 15s
+    name: two running connectors raise no alert
+    input_series:
+      - series: 'kafka_connect_connector_status{connector="orchestrator-outbox",status="running"}'
+        values: "1x8"
+      - series: 'kafka_connect_connector_task_status{connector="orchestrator-outbox",task="0",status="running"}'
+        values: "1x8"
+      - series: 'kafka_connect_connector_status{connector="fraud-outbox",status="running"}'
+        values: "1x8"
+      - series: 'kafka_connect_connector_task_status{connector="fraud-outbox",task="0",status="running"}'
+        values: "1x8"
+    alert_rule_test:
+      - eval_time: 0s
+        alertname: OutboxConnectorNotRunning
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: OutboxConnectorNotRunning
+        exp_alerts: []
+
+  - interval: 15s
+    name: a failed task raises an alert that names its connector, until it runs again
+    input_series:
+      - series: 'kafka_connect_connector_status{connector="orchestrator-outbox",status="running"}'
+        values: "1x8"
+      - series: 'kafka_connect_connector_task_status{connector="orchestrator-outbox",task="0",status="running"}'
+        values: "1x8"
+      - series: 'kafka_connect_connector_status{connector="fraud-outbox",status="running"}'
+        values: "1x8"
+      - series: 'kafka_connect_connector_task_status{connector="fraud-outbox",task="0",status="running"}'
+        values: "1 1 stale _ _ _ 1 1 1"
+      - series: 'kafka_connect_connector_task_status{connector="fraud-outbox",task="0",status="failed"}'
+        values: "_ _ 1 1 1 1 stale"
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: OutboxConnectorNotRunning
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: OutboxConnectorNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              connector: fraud-outbox
+            exp_annotations:
+              summary: "The connector fraud-outbox is not running: the events of its outbox are not published"
+      - eval_time: 75s
+        alertname: OutboxConnectorNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              connector: fraud-outbox
+            exp_annotations:
+              summary: "The connector fraud-outbox is not running: the events of its outbox are not published"
+      - eval_time: 90s
+        alertname: OutboxConnectorNotRunning
+        exp_alerts: []
+
+  - interval: 15s
+    name: a stopped connector, which has no task left, raises an alert until it is resumed
+    input_series:
+      - series: 'kafka_connect_connector_status{connector="fraud-outbox",status="running"}'
+        values: "1x8"
+      - series: 'kafka_connect_connector_task_status{connector="fraud-outbox",task="0",status="running"}'
+        values: "1x8"
+      - series: 'kafka_connect_connector_status{connector="orchestrator-outbox",status="running"}'
+        values: "1 1 stale _ _ _ 1 1 1"
+      - series: 'kafka_connect_connector_task_status{connector="orchestrator-outbox",task="0",status="running"}'
+        values: "1 1 stale _ _ _ 1 1 1"
+      - series: 'kafka_connect_connector_status{connector="orchestrator-outbox",status="stopped"}'
+        values: "_ _ 1 1 1 1 stale"
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: OutboxConnectorNotRunning
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: OutboxConnectorNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              connector: orchestrator-outbox
+            exp_annotations:
+              summary: "The connector orchestrator-outbox is not running: the events of its outbox are not published"
+      - eval_time: 90s
+        alertname: OutboxConnectorNotRunning
+        exp_alerts: []
+
+  - interval: 15s
+    name: a paused connector raises an alert
+    input_series:
+      - series: 'kafka_connect_connector_status{connector="fraud-outbox",status="running"}'
+        values: "1x8"
+      - series: 'kafka_connect_connector_task_status{connector="fraud-outbox",task="0",status="running"}'
+        values: "1x8"
+      - series: 'kafka_connect_connector_status{connector="orchestrator-outbox",status="paused"}'
+        values: "1x8"
+      - series: 'kafka_connect_connector_task_status{connector="orchestrator-outbox",task="0",status="paused"}'
+        values: "1x8"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: OutboxConnectorNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              connector: orchestrator-outbox
+            exp_annotations:
+              summary: "The connector orchestrator-outbox is not running: the events of its outbox are not published"
+
+  - interval: 15s
+    name: a failed connector raises an alert although its task runs
+    input_series:
+      - series: 'kafka_connect_connector_status{connector="fraud-outbox",status="running"}'
+        values: "1x8"
+      - series: 'kafka_connect_connector_task_status{connector="fraud-outbox",task="0",status="running"}'
+        values: "1x8"
+      - series: 'kafka_connect_connector_status{connector="orchestrator-outbox",status="failed"}'
+        values: "1x8"
+      - series: 'kafka_connect_connector_task_status{connector="orchestrator-outbox",task="0",status="running"}'
+        values: "1x8"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: OutboxConnectorNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              connector: orchestrator-outbox
+            exp_annotations:
+              summary: "The connector orchestrator-outbox is not running: the events of its outbox are not published"
+
+  - interval: 15s
+    name: a worker that reports nothing raises an alert for each connector
+    input_series:
+      - series: 'kafka_connect_connector_status{connector="another-connector",status="running"}'
+        values: "1x8"
+      - series: 'kafka_connect_connector_task_status{connector="another-connector",task="0",status="running"}'
+        values: "1x8"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: OutboxConnectorNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              connector: fraud-outbox
+            exp_annotations:
+              summary: "The connector fraud-outbox is not running: the events of its outbox are not published"
+          - exp_labels:
+              severity: critical
+              connector: orchestrator-outbox
+            exp_annotations:
+              summary: "The connector orchestrator-outbox is not running: the events of its outbox are not published"
+
+  - interval: 15s
+    name: a slot that retains more than the limit raises an alert that names its database, until it falls back
+    input_series:
+      - series: 'pg_replication_slots_pg_wal_lsn_diff{database="orchestrator_svc",slot_name="orchestrator_outbox"}'
+        values: "1024 536870912 536870913 1073741824 536870912"
+      - series: 'pg_replication_slots_pg_wal_lsn_diff{database="fraud_svc",slot_name="fraud_outbox"}'
+        values: "1024x4"
+    alert_rule_test:
+      - eval_time: 0s
+        alertname: ReplicationSlotLogRetained
+        exp_alerts: []
+      - eval_time: 15s
+        alertname: ReplicationSlotLogRetained
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: ReplicationSlotLogRetained
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              database: orchestrator_svc
+              slot_name: orchestrator_outbox
+            exp_annotations:
+              summary: "The replication slot orchestrator_outbox of the database orchestrator_svc retains more than 512 MiB of log"
+      - eval_time: 1m
+        alertname: ReplicationSlotLogRetained
+        exp_alerts: []
+
+  - interval: 15s
+    name: two databases whose slot is reported raise no alert
+    input_series:
+      - series: 'pg_replication_slots_pg_wal_lsn_diff{database="orchestrator_svc",slot_name="orchestrator_outbox"}'
+        values: "1024x8"
+      - series: 'pg_replication_slots_pg_wal_lsn_diff{database="fraud_svc",slot_name="fraud_outbox"}'
+        values: "1024x8"
+    alert_rule_test:
+      - eval_time: 0s
+        alertname: ReplicationSlotNotReported
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ReplicationSlotNotReported
+        exp_alerts: []
+
+  - interval: 15s
+    name: an exporter that is down raises an alert that names its database, until it is back
+    input_series:
+      - series: 'up{job="postgres-orchestrator"}'
+        values: "1 1 1 1 1 1 0 0 0 1 1"
+      - series: 'up{job="postgres-fraud"}'
+        values: "1 1 0 0 0 1 1 1 1 1 1"
+      - series: 'pg_replication_slots_pg_wal_lsn_diff{database="orchestrator_svc",slot_name="orchestrator_outbox"}'
+        values: "1 1 1 1 1 1 stale _ _ 1 1"
+      - series: 'pg_replication_slots_pg_wal_lsn_diff{database="fraud_svc",slot_name="fraud_outbox"}'
+        values: "1 1 stale _ _ 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: ReplicationSlotNotReported
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: ReplicationSlotNotReported
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              database: fraud_svc
+            exp_annotations:
+              summary: "No replication slot of the database fraud_svc is reported: the log it retains is not watched"
+      - eval_time: 1m
+        alertname: ReplicationSlotNotReported
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              database: fraud_svc
+            exp_annotations:
+              summary: "No replication slot of the database fraud_svc is reported: the log it retains is not watched"
+      - eval_time: 75s
+        alertname: ReplicationSlotNotReported
+        exp_alerts: []
+      - eval_time: 90s
+        alertname: ReplicationSlotNotReported
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              database: orchestrator_svc
+            exp_annotations:
+              summary: "No replication slot of the database orchestrator_svc is reported: the log it retains is not watched"
+      - eval_time: 2m
+        alertname: ReplicationSlotNotReported
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              database: orchestrator_svc
+            exp_annotations:
+              summary: "No replication slot of the database orchestrator_svc is reported: the log it retains is not watched"
+      - eval_time: 135s
+        alertname: ReplicationSlotNotReported
+        exp_alerts: []
+
+  - interval: 15s
+    name: an exporter that is up but reports no slot raises an alert that names its database, until it reports one
+    input_series:
+      - series: 'up{job="postgres-orchestrator"}'
+        values: "1x10"
+      - series: 'up{job="postgres-fraud"}'
+        values: "1x10"
+      - series: 'pg_replication_slots_pg_wal_lsn_diff{database="orchestrator_svc",slot_name="orchestrator_outbox"}'
+        values: "1 1 1 1 1 1 stale _ _ 1 1"
+      - series: 'pg_replication_slots_pg_wal_lsn_diff{database="fraud_svc",slot_name="fraud_outbox"}'
+        values: "_ _ _ _ 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 0s
+        alertname: ReplicationSlotNotReported
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              database: fraud_svc
+            exp_annotations:
+              summary: "No replication slot of the database fraud_svc is reported: the log it retains is not watched"
+      - eval_time: 45s
+        alertname: ReplicationSlotNotReported
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              database: fraud_svc
+            exp_annotations:
+              summary: "No replication slot of the database fraud_svc is reported: the log it retains is not watched"
+      - eval_time: 1m
+        alertname: ReplicationSlotNotReported
+        exp_alerts: []
+      - eval_time: 90s
+        alertname: ReplicationSlotNotReported
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              database: orchestrator_svc
+            exp_annotations:
+              summary: "No replication slot of the database orchestrator_svc is reported: the log it retains is not watched"
+      - eval_time: 135s
+        alertname: ReplicationSlotNotReported
+        exp_alerts: []
+
+  - interval: 15s
+    name: databases that nothing reports raise an alert each
+    input_series:
+      - series: 'up{job="postgres-orchestrator"}'
+        values: "0x8"
+      - series: 'up{job="postgres-fraud"}'
+        values: "0x8"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ReplicationSlotNotReported
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              database: fraud_svc
+            exp_annotations:
+              summary: "No replication slot of the database fraud_svc is reported: the log it retains is not watched"
+          - exp_labels:
+              severity: warning
+              database: orchestrator_svc
+            exp_annotations:
+              summary: "No replication slot of the database orchestrator_svc is reported: the log it retains is not watched"

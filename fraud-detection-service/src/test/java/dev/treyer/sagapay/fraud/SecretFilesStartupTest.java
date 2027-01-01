@@ -40,7 +40,7 @@ class SecretFilesStartupTest {
             .withPassword("owner-file-password");
 
     private static final Map<String, String> SECRETS = Map.of(
-            "SAGAPAY_DB_PASSWORD", "owner-file-password",
+            "FRAUD_DB_PASSWORD", "owner-file-password",
             "FRAUD_APP_PASSWORD", "fraud-file-password",
             "scraper.password", "scraper-file-password");
 
@@ -122,6 +122,7 @@ class SecretFilesStartupTest {
                         "--management.server.port=0",
                         "--spring.flyway.url=" + POSTGRES.getJdbcUrl(),
                         "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+                        "--schema-registry.url=" + SchemaRegistryContainer.url(),
                         // No broker: never the one a stack of the machine may run.
                         "--spring.kafka.bootstrap-servers=localhost:1");
     }

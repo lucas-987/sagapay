@@ -32,7 +32,7 @@ public record TransferSagaProperties(
     public record Confirmation(
             @Positive long windowMs, @PositiveOrZero long reservationMarginMs) {}
 
-    public TransferSagaSettings toSettings(long ledgerCallDeadlineMs) {
+    public TransferSagaSettings computeSettings(long ledgerCallDeadlineMs) {
         return new TransferSagaSettings(
                 resumption.gracePeriodMs(),
                 screening.timeoutMs(),

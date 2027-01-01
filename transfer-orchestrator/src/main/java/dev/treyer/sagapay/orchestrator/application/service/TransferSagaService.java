@@ -152,7 +152,7 @@ public class TransferSagaService
         this.clock = clock;
         this.resumptionGracePeriodMs = settings.resumptionGracePeriodMs();
         this.overdueBatchSize = settings.overdueBatchSize();
-        this.resumptionClaimSize = settings.resumptionClaimSize();
+        this.resumptionClaimSize = settings.computeResumptionClaimSize();
         this.maxParallelResumptionLedgerCalls = settings.maxParallelResumptionLedgerCalls();
         this.resumptionClaimDurationMs = settings.resumptionClaimDurationMs();
         this.verificationCode = verificationCode.getBytes(StandardCharsets.UTF_8);

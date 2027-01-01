@@ -18,7 +18,7 @@ class TransferSagaConfig {
 
     @Bean
     TransferSagaSettings transferSagaSettings(TransferSagaProperties properties, LedgerProperties ledger) {
-        return properties.toSettings(ledger.grpc().deadlineMs());
+        return properties.computeSettings(ledger.grpc().deadlineMs());
     }
 
     @Bean

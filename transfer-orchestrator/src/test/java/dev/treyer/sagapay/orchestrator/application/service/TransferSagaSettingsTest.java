@@ -17,7 +17,7 @@ class TransferSagaSettingsTest {
     @CsvSource({"30000, 500, 100", "30000, 5000, 40", "30000, 4000, 48", "10000, 5000, 8"})
     void aClaimTakesNoMoreThanCanBeResumedBeforeItExpires(
             long claimDurationMs, long ledgerCallDeadlineMs, int claimSize) {
-        assertThat(settings(claimDurationMs, ledgerCallDeadlineMs).resumptionClaimSize())
+        assertThat(settings(claimDurationMs, ledgerCallDeadlineMs).computeResumptionClaimSize())
                 .isEqualTo(claimSize);
     }
 

@@ -20,7 +20,7 @@ public record TransferSagaSettings(
     }
 
     /** The most transfers that can be resumed before their claim expires. */
-    public int resumptionClaimSize() {
+    public int computeResumptionClaimSize() {
         // One round of ledger calls is kept spare for everything else.
         long ledgerCallRounds = resumptionClaimDurationMs / ledgerCallDeadlineMs - 1;
         return (int) Math.min(resumptionBatchSize, maxParallelResumptionLedgerCalls * ledgerCallRounds);

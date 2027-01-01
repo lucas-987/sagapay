@@ -32,7 +32,7 @@ class TransferSagaPropertiesTest {
     void theDefaultsAreLoadedFromApplicationProperties() {
         runner.run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(context.getBean(TransferSagaProperties.class).toSettings(500))
+            assertThat(context.getBean(TransferSagaProperties.class).computeSettings(500))
                     .isEqualTo(new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100, 8, 30000, 500));
             assertThat(context.getBean(OutboxProperties.class)).isEqualTo(new OutboxProperties(65536));
             assertThat(context.getBean(SchemaRegistryProperties.class))

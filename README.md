@@ -294,6 +294,12 @@ Then check out the new version and set in `.env`:
 - `ORCHESTRATOR_CONNECTOR_PASSWORD` and `FRAUD_CONNECTOR_PASSWORD`;
 - `ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD` and `FRAUD_OUTBOX_MONITOR_PASSWORD`, if you run the `observability` profile.
 
+Create the [certificates](#certificates) too, which the new version mounts into its containers and does not start without. The script needs openssl:
+
+```bash
+sh infra/scripts/certs/generate-certificates.sh
+```
+
 Then run the commands from the root of the repository:
 
 ```bash

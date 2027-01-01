@@ -45,7 +45,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The gRPC port only admits a client that presents a certificate of the trusted authority. Every
- * call carries a token the API accepts, so that only the connection differs.
+ * call carries a token the API accepts, bound to the certificate the client presents when it presents
+ * one, so that only the connection differs.
  */
 @SpringBootTest(properties = "spring.grpc.server.port=0")
 @Import(TestcontainersConfiguration.class)
@@ -127,17 +128,33 @@ class GrpcMutualTlsTest {
         }
     }
 
+    private static Path orchestrator() {
+        return TestCertificates.shared().resolve("transfer-orchestrator");
+    }
+
     private static ChannelCredentials credentialsOf(Refused client) {
         return switch (client) {
             case NO_TLS -> InsecureChannelCredentials.create();
             case NO_CLIENT_CERTIFICATE -> trustingTheLedger().build();
-            case CERTIFICATE_OF_ANOTHER_AUTHORITY -> presenting(anotherAuthority.resolve("transfer-orchestrator"));
-            case EXPIRED_CERTIFICATE -> presenting(expired);
+            case CERTIFICATE_OF_ANOTHER_AUTHORITY, EXPIRED_CERTIFICATE -> presenting(certificatesOf(client));
+        };
+    }
+
+    /** Whose certificate the token is bound to: the one presented, if the client presents one. */
+    private static Path certificatesOf(Refused client) {
+        return switch (client) {
+            case NO_TLS, NO_CLIENT_CERTIFICATE -> orchestrator();
+            case CERTIFICATE_OF_ANOTHER_AUTHORITY -> anotherAuthority.resolve("transfer-orchestrator");
+            case EXPIRED_CERTIFICATE -> expired;
         };
     }
 
     private ReserveFundsResponse reserve(
-            ChannelCredentials credentials, String transferId, UUID fromAccountId, UUID toAccountId) {
+            ChannelCredentials credentials,
+            Path boundCertificates,
+            String transferId,
+            UUID fromAccountId,
+            UUID toAccountId) {
         ManagedChannel channel = Grpc.newChannelBuilder("localhost:" + port, credentials)
                 // The certificate of the stack names the ledger's Compose service only.
                 .overrideAuthority("ledger-accounts-service")
@@ -145,7 +162,10 @@ class GrpcMutualTlsTest {
         Metadata headers = new Metadata();
         headers.put(
                 Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER),
-                "Bearer " + TestTokens.serviceToken().build());
+                "Bearer "
+                        + TestTokens.token()
+                                .boundToCertificate(TestCertificates.thumbprint(boundCertificates))
+                                .build());
         try {
             return LedgerServiceGrpc.newBlockingStub(channel)
                     .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
@@ -169,10 +189,7 @@ class GrpcMutualTlsTest {
         String transferId = UUID.randomUUID().toString();
 
         ReserveFundsResponse response = reserve(
-                presenting(TestCertificates.shared().resolve("transfer-orchestrator")),
-                transferId,
-                newAccount("100.0000"),
-                newAccount("0.0000"));
+                presenting(orchestrator()), orchestrator(), transferId, newAccount("100.0000"), newAccount("0.0000"));
 
         assertThat(response.getStatus()).isEqualTo(ReserveFundsResponse.Status.STATUS_OK);
         assertThat(reservations.findByTransferId(transferId)).isPresent();
@@ -185,7 +202,7 @@ class GrpcMutualTlsTest {
         UUID from = newAccount("100.0000");
         UUID to = newAccount("0.0000");
 
-        assertThatThrownBy(() -> reserve(credentialsOf(client), transferId, from, to))
+        assertThatThrownBy(() -> reserve(credentialsOf(client), certificatesOf(client), transferId, from, to))
                 .isInstanceOfSatisfying(
                         StatusRuntimeException.class,
                         e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.UNAVAILABLE));

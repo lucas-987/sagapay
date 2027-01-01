@@ -133,7 +133,9 @@ class ComposeLocalStackTest {
                         "APICURIO_DATASOURCE_URL",
                         "jdbc:postgresql://postgres-apicurio:5432/" + database.get("POSTGRES_DB"))
                 .containsEntry("APICURIO_DATASOURCE_USERNAME", database.get("POSTGRES_USER"))
-                .containsEntry("APICURIO_DATASOURCE_PASSWORD", database.get("POSTGRES_PASSWORD"));
+                .containsEntry("APICURIO_DATASOURCE_PASSWORD_FILE", database.get("POSTGRES_PASSWORD_FILE"));
+        assertThat(services.get("apicurio").get("secrets"))
+                .isEqualTo(services.get("postgres-apicurio").get("secrets"));
     }
 
     @Test

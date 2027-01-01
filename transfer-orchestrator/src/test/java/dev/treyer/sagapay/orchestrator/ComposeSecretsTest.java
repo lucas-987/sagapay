@@ -39,7 +39,12 @@ class ComposeSecretsTest {
             "SAGAPAY_FRAUD_VERIFICATION_CODE",
             "SCRAPER_PASSWORD",
             "GRAFANA_ADMIN_PASSWORD",
-            "KEYCLOAK_ADMIN_PASSWORD");
+            "KEYCLOAK_ADMIN_PASSWORD",
+            "APICURIO_DB_PASSWORD",
+            "FRAUD_CONNECTOR_PASSWORD",
+            "ORCHESTRATOR_CONNECTOR_PASSWORD",
+            "ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD",
+            "FRAUD_OUTBOX_MONITOR_PASSWORD");
 
     private static final String MARKER = "marker-of-";
 
@@ -122,7 +127,23 @@ class ComposeSecretsTest {
                                 "keycloak_admin_password",
                                 Map.of("source", "keycloak_user_passwords", "target", "keycloak.env"))),
                 Arguments.of("prometheus", List.of("scraper_password")),
-                Arguments.of("grafana", List.of("grafana_admin_password")));
+                Arguments.of("grafana", List.of("grafana_admin_password")),
+                Arguments.of("postgres-apicurio", List.of("apicurio_db_password")),
+                Arguments.of("apicurio", List.of("apicurio_db_password")),
+                Arguments.of("kafka-connect", List.of("fraud_connector_password", "orchestrator_connector_password")),
+                Arguments.of("fraud-outbox-init", List.of("fraud_db_password", "fraud_connector_password")),
+                Arguments.of(
+                        "orchestrator-outbox-init",
+                        List.of("orchestrator_db_password", "orchestrator_connector_password")),
+                Arguments.of(
+                        "outbox-monitor-init",
+                        List.of(
+                                "orchestrator_db_password",
+                                "fraud_db_password",
+                                "orchestrator_outbox_monitor_password",
+                                "fraud_outbox_monitor_password")),
+                Arguments.of("postgres-orchestrator-exporter", List.of("orchestrator_outbox_monitor_password")),
+                Arguments.of("postgres-fraud-exporter", List.of("fraud_outbox_monitor_password")));
     }
 
     @ParameterizedTest(name = "{0} mounts its own secrets and no other")
@@ -149,7 +170,13 @@ class ComposeSecretsTest {
                         secretOfVariable("fraud_app_password", "FRAUD_APP_PASSWORD"),
                         secretOfVariable("fraud_verification_code", "SAGAPAY_FRAUD_VERIFICATION_CODE"),
                         secretOfVariable("scraper_password", "SCRAPER_PASSWORD"),
-                        secretOfVariable("grafana_admin_password", "GRAFANA_ADMIN_PASSWORD")));
+                        secretOfVariable("grafana_admin_password", "GRAFANA_ADMIN_PASSWORD"),
+                        secretOfVariable("apicurio_db_password", "APICURIO_DB_PASSWORD"),
+                        secretOfVariable("fraud_connector_password", "FRAUD_CONNECTOR_PASSWORD"),
+                        secretOfVariable("orchestrator_connector_password", "ORCHESTRATOR_CONNECTOR_PASSWORD"),
+                        secretOfVariable(
+                                "orchestrator_outbox_monitor_password", "ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD"),
+                        secretOfVariable("fraud_outbox_monitor_password", "FRAUD_OUTBOX_MONITOR_PASSWORD")));
     }
 
     private static Map.Entry<String, Map<String, String>> secretOfVariable(String secret, String variable) {

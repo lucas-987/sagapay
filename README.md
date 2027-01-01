@@ -139,6 +139,8 @@ Compose does not recreate a container when only the value of a secret changes, a
 
 Keycloak reads the password of its administrator and those of the sample users (`<HANDLE>_PASSWORD`) from its environment only. Its container mounts them as files, `KEYCLOAK_ADMIN_PASSWORD` and `infra/keycloak.env`, and its startup script (`infra/scripts/keycloak/start-keycloak.sh`) sets them in the environment of the Keycloak process. `infra/keycloak.env` is mounted with its permissions on the host and Keycloak runs as a user of its own, so the file must be readable by all (`chmod 644`). Each of its lines is `NAME=value`, and the value is taken as it is written: quotes would be part of the password.
 
+The registry and its database, Kafka Connect, the one-shot services of the outboxes and the PostgreSQL exporters read their secrets from the same folder. The configuration of a connector names the file of its password, so that Kafka stores no password.
+
 A service started from an IDE or with `./mvnw spring-boot:run` needs no file. It reads the same names from its environment, and the ledger, the orchestrator and the fraud service also read them from the repository's `.env` when their working directory is their own module. The scraper's password is the exception: set it as the `SCRAPER_PASSWORD` environment variable. To give the secrets as files instead, name their folder in `SECRETS_DIR` (default `/run/secrets`).
 
 ### Settings
@@ -242,7 +244,7 @@ connector=http://localhost:8083/connectors/orchestrator-outbox
 | no answer | Kafka Connect is down | `compose up -d kafka-connect` |
 | `404`, no such connector | the Kafka data was recreated | `compose run --rm --no-deps orchestrator-debezium-connector-init` |
 | `PAUSED` or `STOPPED` | an operator paused or stopped it | `rest -X PUT $connector/resume` |
-| a `FAILED` task, `password authentication failed` | the password of the database role and the one Kafka Connect reads differ | set `ORCHESTRATOR_CONNECTOR_PASSWORD` in `.env`, then `compose run --rm --no-deps orchestrator-outbox-init` and `compose up -d kafka-connect` |
+| a `FAILED` task, `password authentication failed` | the password of the database role and the one Kafka Connect reads differ | set `ORCHESTRATOR_CONNECTOR_PASSWORD` in `.env`, then `compose run --rm --no-deps orchestrator-outbox-init` and `compose up -d --force-recreate kafka-connect` |
 | a `FAILED` task, another error | the `trace` names it | repair it |
 
 **Restart it.** Once the cause is repaired, `rest -X POST "$connector/restart?includeTasks=true&onlyFailed=true"`. The status must show `RUNNING` for the connector and for its task, the log held by the slot must fall, and the alerts end. PostgreSQL releases the log only while the database is written to: on a database that gets no write, the log and the alert on its size stay until the next one, without growing.

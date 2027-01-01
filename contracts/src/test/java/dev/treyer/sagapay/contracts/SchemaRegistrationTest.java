@@ -60,6 +60,8 @@ class SchemaRegistrationTest {
     private final PostgreSQLContainer database = new PostgreSQLContainer(DockerImageName.parse(
                             (String) composeService("postgres-apicurio").get("image"))
                     .asCompatibleSubstituteFor("postgres"))
+            .withDatabaseName("apicurio_svc")
+            .withPassword("registry-database-password")
             .withNetwork(NETWORK)
             .withNetworkAliases("postgres-apicurio");
 
@@ -70,6 +72,7 @@ class SchemaRegistrationTest {
             .withNetwork(NETWORK)
             .withNetworkAliases("apicurio")
             .withEnv(registryEnvironment())
+            .withCopyToContainer(Transferable.of(database.getPassword()), registryPasswordFile())
             .withExposedPorts(8080, 9000)
             .waitingFor(Wait.forHttp("/health/ready").forPort(9000));
 
@@ -264,15 +267,20 @@ class SchemaRegistrationTest {
         }
     }
 
-    // The settings of the Compose file, with the test database's credential in place of the variables
-    // Compose reads from .env.
+    // The settings of the Compose file, with the test database's account in place of the variable
+    // Compose reads from .env. The registry gets its password from the mounted secret only.
     private Map<String, String> registryEnvironment() {
         Map<String, String> environment = new HashMap<>(environmentOf("apicurio"));
-        environment.put(
-                "APICURIO_DATASOURCE_URL", "jdbc:postgresql://postgres-apicurio:5432/" + database.getDatabaseName());
         environment.put("APICURIO_DATASOURCE_USERNAME", database.getUsername());
-        environment.put("APICURIO_DATASOURCE_PASSWORD", database.getPassword());
         return environment;
+    }
+
+    // Where Compose mounts the only secret of the registry.
+    @SuppressWarnings("unchecked")
+    private static String registryPasswordFile() {
+        List<String> secrets = (List<String>) composeService("apicurio").get("secrets");
+        assertThat(secrets).containsExactly("apicurio_db_password");
+        return "/run/secrets/" + secrets.getFirst();
     }
 
     @SuppressWarnings("unchecked")

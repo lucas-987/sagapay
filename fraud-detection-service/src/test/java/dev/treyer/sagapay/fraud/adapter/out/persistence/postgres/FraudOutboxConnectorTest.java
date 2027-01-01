@@ -185,7 +185,8 @@ class FraudOutboxConnectorTest {
                 .waitingFor(Wait.forHttp("/connectors").forPort(8083));
         ((Map<String, Object>) service.get("environment"))
                 .forEach((name, value) -> worker.withEnv(name, String.valueOf(value)));
-        worker.withEnv("BOOTSTRAP_SERVERS", "kafka:19092").withEnv("FRAUD_CONNECTOR_PASSWORD", CONNECTOR_PASSWORD);
+        worker.withEnv("BOOTSTRAP_SERVERS", "kafka:19092")
+                .withCopyToContainer(Transferable.of(CONNECTOR_PASSWORD), "/run/secrets/fraud_connector_password");
         // Shorter than the deployment, which keeps the defaults: an outage of seconds then makes
         // the worker drop its connector, and take it back without waiting minutes.
         worker.withEnv("CONNECT_SESSION_TIMEOUT_MS", "6000")
@@ -245,15 +246,13 @@ class FraudOutboxConnectorTest {
 
     private static org.testcontainers.containers.Container.ExecResult runDeploymentScript(String connectorPassword)
             throws Exception {
+        POSTGRES.copyFileToContainer(Transferable.of(POSTGRES.getPassword()), "/run/secrets/fraud_db_password");
+        POSTGRES.copyFileToContainer(Transferable.of(connectorPassword), "/run/secrets/fraud_connector_password");
         return POSTGRES.execInContainer(
                 "sh",
                 "-c",
-                "PGUSER=%s PGPASSWORD=%s PGDATABASE=%s FRAUD_CONNECTOR_PASSWORD='%s' sh /debezium/create-outbox.sh fraud"
-                        .formatted(
-                                POSTGRES.getUsername(),
-                                POSTGRES.getPassword(),
-                                POSTGRES.getDatabaseName(),
-                                connectorPassword));
+                "PGUSER=%s PGDATABASE=%s sh /debezium/create-outbox.sh fraud"
+                        .formatted(POSTGRES.getUsername(), POSTGRES.getDatabaseName()));
     }
 
     private static void createRolePublicationAndSlot(String connectorPassword) throws Exception {
@@ -742,6 +741,18 @@ class FraudOutboxConnectorTest {
     @Test
     void theDeploymentRefusesAnEmptyConnectorPassword() throws Exception {
         org.testcontainers.containers.Container.ExecResult result = runDeploymentScript("");
+
+        assertThat(result.getExitCode()).isEqualTo(1);
+        assertThat(result.getStderr()).isEqualTo("set FRAUD_CONNECTOR_PASSWORD in .env\n");
+        assertThat(result.getStdout()).isEmpty();
+    }
+
+    @Test
+    void theDeploymentRefusesAMissingConnectorPasswordFile() throws Exception {
+        POSTGRES.execInContainer("rm", "-f", "/run/secrets/fraud_connector_password");
+
+        org.testcontainers.containers.Container.ExecResult result =
+                POSTGRES.execInContainer("sh", "-c", "sh /debezium/create-outbox.sh fraud");
 
         assertThat(result.getExitCode()).isEqualTo(1);
         assertThat(result.getStderr()).isEqualTo("set FRAUD_CONNECTOR_PASSWORD in .env\n");

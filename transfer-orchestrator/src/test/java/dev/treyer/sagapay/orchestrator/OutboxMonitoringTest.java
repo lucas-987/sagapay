@@ -87,8 +87,9 @@ class OutboxMonitoringTest {
                 .waitingFor(Wait.forHttp("/connectors").forPort(8083));
         environmentOf(worker).forEach((name, value) -> connect.withEnv(name, String.valueOf(value)));
         connect.withEnv("BOOTSTRAP_SERVERS", "kafka:19092")
-                .withEnv("ORCHESTRATOR_CONNECTOR_PASSWORD", CONNECTOR_PASSWORD)
-                .withEnv("FRAUD_CONNECTOR_PASSWORD", CONNECTOR_PASSWORD);
+                .withCopyToContainer(
+                        Transferable.of(CONNECTOR_PASSWORD), "/run/secrets/orchestrator_connector_password")
+                .withCopyToContainer(Transferable.of(CONNECTOR_PASSWORD), "/run/secrets/fraud_connector_password");
         start(connect);
         register("orchestrator-outbox");
         register("fraud-outbox");
@@ -290,8 +291,10 @@ class OutboxMonitoringTest {
 
     @ParameterizedTest(name = "[{0}] exits with status {1}")
     @CsvSource(delimiter = ';', textBlock = """
-                    ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD= sh /monitoring/create-outbox-monitor.sh orchestrator ; 1 ; set ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD in .env
-                    FRAUD_OUTBOX_MONITOR_PASSWORD= sh /monitoring/create-outbox-monitor.sh fraud ; 1 ; set FRAUD_OUTBOX_MONITOR_PASSWORD in .env
+                    truncate -s 0 /run/secrets/orchestrator_outbox_monitor_password && sh /monitoring/create-outbox-monitor.sh orchestrator ; 1 ; set ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD in .env
+                    truncate -s 0 /run/secrets/fraud_outbox_monitor_password && sh /monitoring/create-outbox-monitor.sh fraud ; 1 ; set FRAUD_OUTBOX_MONITOR_PASSWORD in .env
+                    rm -f /run/secrets/orchestrator_outbox_monitor_password && sh /monitoring/create-outbox-monitor.sh orchestrator ; 1 ; set ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD in .env
+                    rm -f /run/secrets/fraud_outbox_monitor_password && sh /monitoring/create-outbox-monitor.sh fraud ; 1 ; set FRAUD_OUTBOX_MONITOR_PASSWORD in .env
                     sh /monitoring/create-outbox-monitor.sh ledger ; 2 ; usage: create-outbox-monitor.sh orchestrator|fraud
                     sh /monitoring/create-outbox-monitor.sh ; 2 ; usage: create-outbox-monitor.sh orchestrator|fraud
                     """)
@@ -345,10 +348,11 @@ class OutboxMonitoringTest {
                 MountableFile.forHostPath(INFRA.resolve("observability/postgres-exporter")), "/monitoring");
         // The connector needs a table to follow; nothing is ever stored in it here.
         run(database, "psql -v ON_ERROR_STOP=1 -c 'CREATE TABLE outbox (id uuid PRIMARY KEY)'");
-        run(
-                database,
-                "%s_CONNECTOR_PASSWORD=%s sh /debezium/create-outbox.sh %s"
-                        .formatted(service.toUpperCase(java.util.Locale.ROOT), CONNECTOR_PASSWORD, service));
+        database.copyFileToContainer(
+                Transferable.of(database.getPassword()), "/run/secrets/" + service + "_db_password");
+        database.copyFileToContainer(
+                Transferable.of(CONNECTOR_PASSWORD), "/run/secrets/" + service + "_connector_password");
+        run(database, "sh /debezium/create-outbox.sh " + service);
         // Twice: a second deployment must succeed.
         for (int deployment = 0; deployment < 2; deployment++) {
             Container.ExecResult result = createMonitoringRole(database, service, MONITOR_PASSWORD);
@@ -359,10 +363,8 @@ class OutboxMonitoringTest {
 
     private static Container.ExecResult createMonitoringRole(
             PostgreSQLContainer database, String service, String password) throws IOException, InterruptedException {
-        return execute(
-                database,
-                "%s_OUTBOX_MONITOR_PASSWORD=%s sh /monitoring/create-outbox-monitor.sh %s"
-                        .formatted(service.toUpperCase(java.util.Locale.ROOT), password, service));
+        database.copyFileToContainer(Transferable.of(password), "/run/secrets/" + service + "_outbox_monitor_password");
+        return execute(database, "sh /monitoring/create-outbox-monitor.sh " + service);
     }
 
     private static Container.ExecResult execute(PostgreSQLContainer database, String command)
@@ -400,7 +402,8 @@ class OutboxMonitoringTest {
                 .withExposedPorts(9187)
                 .waitingFor(Wait.forHttp("/metrics").forPort(9187));
         environmentOf(exporter).forEach((name, value) -> container.withEnv(name, String.valueOf(value)));
-        start(container.withEnv("DATA_SOURCE_PASS", MONITOR_PASSWORD));
+        start(container.withCopyToContainer(Transferable.of(MONITOR_PASSWORD), (String)
+                environmentOf(exporter).get("DATA_SOURCE_PASS_FILE")));
         EXPORTERS.put(service, container);
     }
 

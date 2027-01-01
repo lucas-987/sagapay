@@ -407,20 +407,20 @@ class ComposeObservabilityTest {
     void theMonitoringRoleIsCreatedByTheScriptOfTheStackWithTheOwnerOfTheDatabases() throws IOException {
         Map<String, Object> init = servicesOfCompose().get("outbox-monitor-init");
 
-        assertThat(environmentOf(init))
-                .isEqualTo(Map.of(
-                        "PGUSER", "${SAGAPAY_DB_USERNAME:-sagapay}",
-                        "ORCHESTRATOR_DB_PASSWORD", "${ORCHESTRATOR_DB_PASSWORD}",
-                        "FRAUD_DB_PASSWORD", "${FRAUD_DB_PASSWORD}",
-                        "ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD", "${ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD:-}",
-                        "FRAUD_OUTBOX_MONITOR_PASSWORD", "${FRAUD_OUTBOX_MONITOR_PASSWORD:-}"));
+        assertThat(environmentOf(init)).isEqualTo(Map.of("PGUSER", "${SAGAPAY_DB_USERNAME:-sagapay}"));
+        assertThat(init.get("secrets"))
+                .isEqualTo(List.of(
+                        "orchestrator_db_password",
+                        "fraud_db_password",
+                        "orchestrator_outbox_monitor_password",
+                        "fraud_outbox_monitor_password"));
         assertThat(init.get("command"))
                 .isEqualTo(List.of(
                         "sh",
                         "-c",
-                        "PGHOST=postgres-orchestrator PGDATABASE=orchestrator_svc PGPASSWORD=\"$$ORCHESTRATOR_DB_PASSWORD\""
+                        "PGHOST=postgres-orchestrator PGDATABASE=orchestrator_svc"
                                 + " sh /monitoring/create-outbox-monitor.sh orchestrator &&"
-                                + " PGHOST=postgres-fraud PGDATABASE=fraud_svc PGPASSWORD=\"$$FRAUD_DB_PASSWORD\""
+                                + " PGHOST=postgres-fraud PGDATABASE=fraud_svc"
                                 + " sh /monitoring/create-outbox-monitor.sh fraud"));
         assertThat(init.get("volumes")).isEqualTo(List.of("./observability/postgres-exporter:/monitoring:ro"));
     }
@@ -434,17 +434,18 @@ class ComposeObservabilityTest {
     @ParameterizedTest(name = "{0} reads {1} with the monitoring role once it exists, and publishes no port")
     @CsvSource({
         "postgres-orchestrator-exporter, postgres-orchestrator:5432/orchestrator_svc?sslmode=disable,"
-                + " orchestrator_outbox_monitor, ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD",
+                + " orchestrator_outbox_monitor, orchestrator_outbox_monitor_password",
         "postgres-fraud-exporter, postgres-fraud:5432/fraud_svc?sslmode=disable,"
-                + " fraud_outbox_monitor, FRAUD_OUTBOX_MONITOR_PASSWORD"
+                + " fraud_outbox_monitor, fraud_outbox_monitor_password"
     })
     void eachDatabaseHasAnExporterThatReadsItWithItsMonitoringRole(
-            String service, String database, String role, String password) throws IOException {
+            String service, String database, String role, String secret) throws IOException {
         Map<String, Object> exporter = servicesOfCompose().get(service);
 
         assertThat(exporter.get("command")).isEqualTo(List.of("--datasource.uri=" + database));
         assertThat(environmentOf(exporter))
-                .isEqualTo(Map.of("DATA_SOURCE_USER", role, "DATA_SOURCE_PASS", "${" + password + ":-}"));
+                .isEqualTo(Map.of("DATA_SOURCE_USER", role, "DATA_SOURCE_PASS_FILE", "/run/secrets/" + secret));
+        assertThat(exporter.get("secrets")).isEqualTo(List.of(secret));
         assertThat(exporter.get("depends_on"))
                 .isEqualTo(Map.of("outbox-monitor-init", Map.of("condition", "service_completed_successfully")));
         assertThat(exporter).doesNotContainKey("ports");

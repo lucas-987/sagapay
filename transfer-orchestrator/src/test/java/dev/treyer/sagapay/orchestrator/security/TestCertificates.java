@@ -92,7 +92,7 @@ public final class TestCertificates {
         return issue(authorityDirectory, directory, commonName, usage, alternativeNames, 1);
     }
 
-    /** A negative number of days makes a certificate that has already expired. */
+    /** Zero days makes a certificate that has already expired. */
     public static Path issue(
             Path authorityDirectory,
             Path directory,

@@ -203,7 +203,7 @@ class SpringLedgerTokenProviderKeycloakTest {
                 "transfer-orchestrator",
                 "clientAuth",
                 "DNS:transfer-orchestrator",
-                -1);
+                0);
 
         assertThatThrownBy(() -> fetchToken(expired))
                 .isInstanceOf(LedgerTokenUnavailableException.class)

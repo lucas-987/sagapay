@@ -84,7 +84,7 @@ class GrpcMutualTlsTest {
                 "transfer-orchestrator",
                 "clientAuth",
                 "DNS:transfer-orchestrator",
-                -1);
+                0);
     }
 
     @AfterAll

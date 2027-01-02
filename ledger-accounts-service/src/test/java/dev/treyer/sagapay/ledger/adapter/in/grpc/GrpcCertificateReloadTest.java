@@ -371,7 +371,7 @@ class GrpcCertificateReloadTest {
 
     @Test
     void anExpiredCertificateTurnsHealthRedUntilItsRenewalIsPublished() throws IOException {
-        install(issueCertificate(-1), "tls.key", "tls.crt");
+        install(issueCertificate(0), "tls.key", "tls.crt");
         Awaitility.await()
                 .atMost(WAIT)
                 .untilAsserted(() -> assertThat(certificateHealth()).isEqualTo(Status.OUT_OF_SERVICE));

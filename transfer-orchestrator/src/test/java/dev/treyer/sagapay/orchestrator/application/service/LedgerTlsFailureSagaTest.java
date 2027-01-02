@@ -135,7 +135,7 @@ class LedgerTlsFailureSagaTest {
         ledger = serverCertificate(TestCertificates.shared(), "ledger", loopback, 1);
         anotherName = serverCertificate(TestCertificates.shared(), "another-name", "DNS:another-ledger", 1);
         ofAnotherAuthority = serverCertificate(other, "another-authority", loopback, 1);
-        expired = serverCertificate(TestCertificates.shared(), "expired", loopback, -1);
+        expired = serverCertificate(TestCertificates.shared(), "expired", loopback, 0);
         anotherAuthority = other.resolve("ca");
     }
 

@@ -76,7 +76,7 @@ public final class TestCertificates {
 
     /**
      * A directory laid out as a service's ({@code tls.crt}, {@code tls.key}, {@code ca.crt}), its
-     * certificate signed by the authority of {@code authorityDirectory}. A negative number of days
+     * certificate signed by the authority of {@code authorityDirectory}. Zero days
      * makes a certificate that has already expired.
      */
     public static Path issue(

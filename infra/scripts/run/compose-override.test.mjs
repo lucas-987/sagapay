@@ -119,6 +119,7 @@ describe('the load override of the Compose file', () => {
       infra('seed/sample-manifest.json'),
     );
     assert.deepEqual(publishedPorts(local.keycloak), ['127.0.0.1:8180:8180']);
+    assert.equal(local['api-gateway'].environment.GATEWAY_EXEMPT_ADDRESSES, undefined);
     assert.equal(local.keycloak.volumes.find((volume) => volume.target === '/etc/sagapay/certs').source, infra('certs/keycloak'));
   });
 });

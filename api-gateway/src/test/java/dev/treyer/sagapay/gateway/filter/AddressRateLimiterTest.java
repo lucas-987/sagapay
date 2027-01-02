@@ -5,10 +5,17 @@ import org.junit.jupiter.api.Test;
 import java.net.InetAddress;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AddressRateLimiterTest {
 
@@ -90,6 +97,40 @@ class AddressRateLimiterTest {
         }
         assertThat(limiter.countTrackedAddresses()).isZero();
         assertThat(admit(limiter, SECOND, 2)).containsExactly(Duration.ZERO, Duration.ofMillis(100));
+    }
+
+    @Test
+    void anExemptAddressNamedByAHostNameIsRefused() {
+        assertThatThrownBy(() -> limiter(10, 1, 100, "load.example.org"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("ipAddress load.example.org doesn't look like an IP Address. Is it a host name?");
+    }
+
+    @Test
+    void requestsOfOneAddressArrivingTogetherAreAdmittedUpToTheBurstOnly() throws Exception {
+        int threads = 8;
+        int requestsPerThread = 5_000;
+        AddressRateLimiter limiter = limiter(10, requestsPerThread, 100);
+        CountDownLatch start = new CountDownLatch(1);
+        Callable<Long> sender = () -> {
+            start.await();
+            return admit(limiter, FIRST, requestsPerThread).stream()
+                    .filter(Duration::isZero)
+                    .count();
+        };
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(threads)) {
+            List<Future<Long>> admitted = IntStream.range(0, threads)
+                    .mapToObj(thread -> executor.submit(sender))
+                    .toList();
+            start.countDown();
+
+            long total = 0;
+            for (Future<Long> ofOneThread : admitted) {
+                total += ofOneThread.get(30, TimeUnit.SECONDS);
+            }
+            assertThat(total).isEqualTo(requestsPerThread);
+        }
     }
 
     @Test

@@ -18,7 +18,10 @@ class KeySetReadConfig {
     @Bean
     JwkSetUriReactiveJwtDecoderBuilderCustomizer keySetReadLimit(KeySetProperties keySet, LongSupplier nanoTimeSource) {
         WebClient limited = WebClient.builder()
-                .filter(new KeySetReadLimitFilter(Duration.ofMillis(keySet.minReadIntervalMs()), nanoTimeSource))
+                .filter(new KeySetReadLimitFilter(
+                        Duration.ofMillis(keySet.minReadIntervalMs()),
+                        Duration.ofMillis(keySet.readTimeoutMs()),
+                        nanoTimeSource))
                 .build();
         return decoder -> decoder.webClient(limited);
     }

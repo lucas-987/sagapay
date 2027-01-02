@@ -13,6 +13,8 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,7 +25,8 @@ class KeySetReadLimitFilterTest {
     private static final URI KEY_SET = URI.create("http://keycloak.test/certs");
 
     private final AtomicLong nanoTime = new AtomicLong(-5_000_000_000L);
-    private final KeySetReadLimitFilter filter = new KeySetReadLimitFilter(Duration.ofSeconds(10), nanoTime::get);
+    private final KeySetReadLimitFilter filter =
+            new KeySetReadLimitFilter(Duration.ofSeconds(10), Duration.ofMillis(100), nanoTime::get);
     private final List<URI> calls = new ArrayList<>();
 
     private record Read(int status, String etag, String body) {}
@@ -106,6 +109,21 @@ class KeySetReadLimitFilterTest {
         answer.tryEmitValue(ClientResponse.create(HttpStatus.OK).body("keys").build());
 
         assertThat(reads).containsExactly(new Read(200, null, "keys"), new Read(200, null, "keys"));
+        assertThat(calls).containsExactly(KEY_SET);
+    }
+
+    @Test
+    void aCallWithoutAnAnswerInTimeIsCancelledAndItsFailureGivenAgain() {
+        AtomicBoolean isCancelled = new AtomicBoolean();
+        ExchangeFunction silent = request -> Mono.<ClientResponse>never().doOnCancel(() -> isCancelled.set(true));
+
+        assertThatThrownBy(() -> read(KEY_SET, silent).block(Duration.ofSeconds(5)))
+                .hasCauseInstanceOf(TimeoutException.class);
+
+        assertThat(isCancelled).isTrue();
+        assertThatThrownBy(
+                        () -> read(KEY_SET, answering(HttpStatus.OK, "second")).block(Duration.ofSeconds(5)))
+                .hasCauseInstanceOf(TimeoutException.class);
         assertThat(calls).containsExactly(KEY_SET);
     }
 

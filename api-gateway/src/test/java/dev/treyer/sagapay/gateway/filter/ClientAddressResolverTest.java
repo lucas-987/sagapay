@@ -85,6 +85,7 @@ class ClientAddressResolverTest {
     @Test
     void aProxyNamedByAHostNameIsRefused() {
         assertThatThrownBy(() -> new ClientAddressResolver(List.of("proxy.example.org")))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("ipAddress proxy.example.org doesn't look like an IP Address. Is it a host name?");
     }
 }

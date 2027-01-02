@@ -75,12 +75,15 @@ class ComposeCredentialsTest {
     @SuppressWarnings("unchecked")
     void theLedgerMountsItsOwnCertificatesAndNoOtherServices() throws IOException {
         assertThat((List<Object>) serviceOf("ledger-accounts-service").get("volumes"))
-                .contains(Map.of(
-                        "type", "bind",
-                        "source", "${SAGAPAY_CERTS_DIR:-./certs}/ledger-accounts-service",
-                        "target", "/etc/sagapay/certs",
-                        "read_only", true,
-                        "bind", Map.of("create_host_path", false)));
+                .containsExactlyInAnyOrder(
+                        "${SAGAPAY_SEED_MANIFEST:-./seed/sample-manifest.json}:/seed/manifest.json:ro",
+                        "ledger-accounts-service-logs:/var/log/sagapay",
+                        Map.of(
+                                "type", "bind",
+                                "source", "${SAGAPAY_CERTS_DIR:-./certs}/ledger-accounts-service",
+                                "target", "/etc/sagapay/certs",
+                                "read_only", true,
+                                "bind", Map.of("create_host_path", false)));
     }
 
     @Test

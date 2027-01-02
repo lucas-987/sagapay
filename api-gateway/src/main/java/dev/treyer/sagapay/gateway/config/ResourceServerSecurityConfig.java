@@ -3,6 +3,7 @@ package dev.treyer.sagapay.gateway.config;
 import dev.treyer.sagapay.gateway.filter.AddressRateLimitWebFilter;
 import dev.treyer.sagapay.gateway.filter.AddressRateLimiter;
 import dev.treyer.sagapay.gateway.filter.ClientAddressResolver;
+import dev.treyer.sagapay.gateway.filter.RefusedAddressLog;
 import dev.treyer.sagapay.gateway.filter.UserLimitAvailability;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -13,6 +14,7 @@ import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.Duration;
 import java.util.function.LongSupplier;
 
 /**
@@ -45,6 +47,10 @@ public class ResourceServerSecurityConfig {
                         addressLimit.burst(),
                         addressLimit.maxTrackedAddresses(),
                         addressLimit.exemptAddresses(),
+                        nanoTimeSource),
+                new RefusedAddressLog(
+                        Duration.ofMillis(addressLimit.refusalLogIntervalMs()),
+                        addressLimit.maxTrackedAddresses(),
                         nanoTimeSource),
                 jsonMapper);
         return http.addFilterBefore(addressRateLimit, SecurityWebFiltersOrder.AUTHENTICATION)

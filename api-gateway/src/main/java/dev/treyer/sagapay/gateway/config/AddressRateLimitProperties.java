@@ -15,7 +15,8 @@ record AddressRateLimitProperties(
         int burst,
         int maxTrackedAddresses,
         List<String> trustedProxies,
-        List<String> exemptAddresses) {
+        List<String> exemptAddresses,
+        long refusalLogIntervalMs) {
 
     // A higher rate leaves less than the clock's resolution between two requests.
     private static final long MAX_REQUESTS_PER_SECOND = Duration.ofSeconds(1).toNanos();
@@ -27,11 +28,12 @@ record AddressRateLimitProperties(
         }
         requirePositive("gateway.address-limit.burst", burst);
         requirePositive("gateway.address-limit.max-tracked-addresses", maxTrackedAddresses);
+        requirePositive("gateway.address-limit.refusal-log-interval-ms", refusalLogIntervalMs);
         trustedProxies = trustedProxies == null ? List.of() : List.copyOf(trustedProxies);
         exemptAddresses = exemptAddresses == null ? List.of() : List.copyOf(exemptAddresses);
     }
 
-    private static void requirePositive(String property, int value) {
+    private static void requirePositive(String property, long value) {
         if (value <= 0) {
             throw new IllegalArgumentException(property + " must be positive");
         }

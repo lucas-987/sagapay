@@ -9,6 +9,8 @@ import org.springframework.web.server.WebFilterChain;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.net.InetAddress;
+
 /** Refuses the requests of an address that sends too many, before anything is done with them. */
 public final class AddressRateLimitWebFilter implements WebFilter {
 
@@ -17,12 +19,17 @@ public final class AddressRateLimitWebFilter implements WebFilter {
 
     private final ClientAddressResolver clientAddressResolver;
     private final AddressRateLimiter rateLimiter;
+    private final RefusedAddressLog refusedAddressLog;
     private final JsonMapper jsonMapper;
 
     public AddressRateLimitWebFilter(
-            ClientAddressResolver clientAddressResolver, AddressRateLimiter rateLimiter, JsonMapper jsonMapper) {
+            ClientAddressResolver clientAddressResolver,
+            AddressRateLimiter rateLimiter,
+            RefusedAddressLog refusedAddressLog,
+            JsonMapper jsonMapper) {
         this.clientAddressResolver = clientAddressResolver;
         this.rateLimiter = rateLimiter;
+        this.refusedAddressLog = refusedAddressLog;
         this.jsonMapper = jsonMapper;
     }
 
@@ -33,11 +40,12 @@ public final class AddressRateLimitWebFilter implements WebFilter {
                 exchange.getApplicationContext(), ACTUATOR_SERVER_NAMESPACE)) {
             return chain.filter(exchange);
         }
-        AddressRateLimiter.Admission admission =
-                rateLimiter.tryAdmit(clientAddressResolver.getClientAddress(exchange.getRequest()));
+        InetAddress clientAddress = clientAddressResolver.getClientAddress(exchange.getRequest());
+        AddressRateLimiter.Admission admission = rateLimiter.tryAdmit(clientAddress);
         if (admission.isAdmitted()) {
             return chain.filter(exchange);
         }
+        refusedAddressLog.recordRefusal(clientAddress);
         return ProblemResponses.writeRetryableProblem(
                 exchange,
                 jsonMapper,

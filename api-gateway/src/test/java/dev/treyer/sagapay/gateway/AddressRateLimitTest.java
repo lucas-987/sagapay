@@ -3,13 +3,18 @@ package dev.treyer.sagapay.gateway;
 import dev.treyer.sagapay.gateway.support.ManualNanoClock;
 import dev.treyer.sagapay.gateway.support.TestTokens;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -29,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * addresses of its own, since the context and its counters are shared by the class.
  */
 @AutoConfigureMetrics
+@ExtendWith(OutputCaptureExtension.class)
 @Import(ManualNanoClock.Configuration.class)
 @TestPropertySource(
         properties = {
@@ -116,6 +122,26 @@ class AddressRateLimitTest extends GatewayTestBase {
 
         assertThat(sendFrom("127.0.1.4", wallet(TestTokens.valid())).statusCode())
                 .isEqualTo(200);
+    }
+
+    @Test
+    void aRefusedAddressIsLoggedOnceHoweverManyRequestsAreRefused(CapturedOutput output) {
+        assertThat(statusesFrom("127.0.1.7", wallet(TestTokens.valid()), 6))
+                .containsExactly(200, 200, 200, 429, 429, 429);
+
+        List<JsonNode> refusals = output.getOut()
+                .lines()
+                .filter(line -> line.startsWith("{"))
+                .map(line -> JsonMapper.builder().build().readTree(line))
+                .filter(line -> line.path("client.address").asString("").equals("127.0.1.7"))
+                .toList();
+
+        assertThat(refusals).singleElement().satisfies(line -> {
+            assertThat(line.path("level").asString()).isEqualTo("WARN");
+            assertThat(line.path("message").asString()).isEqualTo("requests refused, address above its limit");
+            assertThat(line.path("logger_name").asString())
+                    .isEqualTo("dev.treyer.sagapay.gateway.filter.RefusedAddressLog");
+        });
     }
 
     @Test

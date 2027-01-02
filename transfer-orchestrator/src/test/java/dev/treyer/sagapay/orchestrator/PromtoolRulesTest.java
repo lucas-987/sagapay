@@ -47,7 +47,7 @@ class PromtoolRulesTest {
     @Test
     void theAlertRulesPassPromtoolCheckRules() throws IOException {
         assertThat(runPromtool("check", "rules", "alerts.yml"))
-                .isEqualTo("Checking alerts.yml\n  SUCCESS: 6 rules found\n\n");
+                .isEqualTo("Checking alerts.yml\n  SUCCESS: 7 rules found\n\n");
     }
 
     @Test
@@ -110,6 +110,14 @@ class PromtoolRulesTest {
                                 "GatewayUserLimitUnavailable",
                                 "expr",
                                 "increase(ratelimit_check_skipped_total[1m]) > 0",
+                                "for",
+                                ""),
+                        Map.of(
+                                "alert",
+                                "CertificateExpiringSoon",
+                                "expr",
+                                "ssl_chain_expiry_seconds{source=\"keystore\"} < 30 * 86400"
+                                        + " or ssl_chain_expiry_seconds{source=\"truststore\"} < 365 * 86400",
                                 "for",
                                 ""));
     }

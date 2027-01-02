@@ -224,6 +224,28 @@ const describeLockout = (title, createRealm) => {
       assert.deepEqual(locked, wrongPassword);
     });
 
+    it('holds the limit of five when many wrong passwords of one user are sent at once', async () => {
+      const answers = await Promise.all(Array.from({ length: 20 }, () => login(user, WRONG_PASSWORD)));
+
+      assert.deepEqual(
+        answers,
+        Array.from({ length: 20 }, () => REFUSED),
+      );
+      const failures = await getFailures(user);
+      assert.deepEqual([failures.numFailures, failures.disabled], [5, true]);
+      assert.deepEqual(await login(user, PASSWORD), REFUSED);
+    });
+
+    it('counts the wrong passwords typed on the login page', async () => {
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        assert.match((await signInOnLoginPage(user, WRONG_PASSWORD)).shown, /Invalid username or password\./);
+      }
+
+      const failures = await getFailures(user);
+      assert.deepEqual([failures.numFailures, failures.disabled], [5, true]);
+      assert.deepEqual(await login(user, PASSWORD), REFUSED);
+    });
+
     it('gives a token to each of many logins of one user sent at once', async () => {
       const answers = await Promise.all(Array.from({ length: 20 }, () => login(user, PASSWORD)));
 

@@ -25,10 +25,9 @@ record UserRateLimitProperties(Limit moneySending, Limit otherRequests, Duration
         if (limit.requestsPerSecond() <= 0) {
             throw new IllegalArgumentException(property + ".requests-per-second must be positive");
         }
-        // The rate limiter keeps its counters for twice the time of a full refill, in whole seconds,
-        // and stores none when that rounds down to zero: the limit would never apply.
-        if (2L * limit.burst() < limit.requestsPerSecond()) {
-            throw new IllegalArgumentException(property + ".burst must be at least half of requests-per-second");
+        // The rate limiter refuses such a burst too, without saying which setting is at fault.
+        if (limit.burst() < limit.requestsPerSecond()) {
+            throw new IllegalArgumentException(property + ".burst must be at least requests-per-second");
         }
     }
 }

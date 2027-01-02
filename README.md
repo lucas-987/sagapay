@@ -119,9 +119,9 @@ The gateway also counts the requests of each user, identified by the `sub` of th
 | Sending money (`POST /v1/transfers`) | 5 per second | 10 | `GATEWAY_USER_MONEY_SENDING_REQUESTS_PER_SECOND`, `GATEWAY_USER_MONEY_SENDING_BURST` |
 | Any other, the confirmation of a transfer included | 20 per second | 40 | `GATEWAY_USER_OTHER_REQUESTS_PER_SECOND`, `GATEWAY_USER_OTHER_REQUESTS_BURST` |
 
-The settings are read by the gateway's process, and a burst must be at least half of its rate. Above a limit, the answer is the `429` of the limit per address, with a `Retry-After` of one second. Opening the activity stream is one request, and an open stream is never cut.
+The settings are read by the gateway's process, and a burst must be at least its rate. Above a limit, the answer is the `429` of the limit per address, with a `Retry-After` of one second. Opening the activity stream is one request, and an open stream is never cut.
 
-When Redis is stopped or does not answer within 100 ms (`GATEWAY_USER_LIMIT_TIMEOUT`), the request is accepted: the limit per address still applies, `ratelimit_check_skipped_total` counts the request, the `GatewayUserLimitUnavailable` alert is raised, and the gateway logs once when Redis stops answering and once when it answers again. After a long outage the gateway can take up to 30 seconds to reconnect.
+When Redis is stopped or does not answer within 100 ms (`GATEWAY_USER_LIMIT_TIMEOUT`), the request is accepted: the limit per address still applies, `ratelimit_check_skipped_total` counts the request, the `GatewayUserLimitUnavailable` alert is raised, and the gateway logs once when Redis stops answering, with the cause, and once when it answers again. After a long outage the gateway can take up to 30 seconds to reconnect.
 
 ### Certificates
 

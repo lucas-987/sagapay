@@ -15,6 +15,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.Date;
+import java.util.UUID;
 
 /** Tokens signed with a key generated for the test JVM only: no private key is committed. */
 public final class TestTokens {
@@ -76,6 +77,8 @@ public final class TestTokens {
     private static String sign(KeyPair key, String keyId, String subject, String issuer, Instant expiresAt) {
         try {
             JWTClaimsSet claims = new JWTClaimsSet.Builder()
+                    // Two tokens of one user differ, even when signed within the same second.
+                    .jwtID(UUID.randomUUID().toString())
                     .subject(subject)
                     .issuer(issuer)
                     .issueTime(Date.from(expiresAt.minusSeconds(7200)))

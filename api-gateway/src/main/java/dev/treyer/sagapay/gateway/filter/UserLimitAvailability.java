@@ -2,6 +2,7 @@ package dev.treyer.sagapay.gateway.filter;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -10,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Tells an operator when requests pass without being counted: a counter of those requests, and one
- * line when Redis stops answering and one when it answers again.
+ * line, with its cause, when Redis stops answering and one when it answers again.
  */
 @Component
 public final class UserLimitAvailability {
@@ -26,7 +27,7 @@ public final class UserLimitAvailability {
         this.uncountedRequests = meterRegistry.counter(UNCOUNTED_REQUESTS_METER);
     }
 
-    void recordRequest(boolean isCounted) {
+    void recordRequest(boolean isCounted, @Nullable Throwable failure) {
         if (!isCounted) {
             uncountedRequests.increment();
         }
@@ -34,7 +35,7 @@ public final class UserLimitAvailability {
             if (isCounted) {
                 log.info("redis available again, the per-user limit applies");
             } else {
-                log.warn("redis unavailable, requests are accepted without a per-user limit");
+                log.atWarn().setCause(failure).log("redis unavailable, requests are accepted without a per-user limit");
             }
         }
     }

@@ -17,11 +17,11 @@ class UserRateLimitPropertiesTest {
     @ParameterizedTest(name = "{0} a second with a burst of {1}")
     @CsvSource({
         "0, 10, gateway.user-limit.money-sending.requests-per-second must be positive",
-        "5, 0, gateway.user-limit.money-sending.burst must be at least half of requests-per-second",
-        "5, 2, gateway.user-limit.money-sending.burst must be at least half of requests-per-second",
-        "1, 0, gateway.user-limit.money-sending.burst must be at least half of requests-per-second"
+        "5, 0, gateway.user-limit.money-sending.burst must be at least requests-per-second",
+        "5, 4, gateway.user-limit.money-sending.burst must be at least requests-per-second",
+        "1, 0, gateway.user-limit.money-sending.burst must be at least requests-per-second"
     })
-    void aLimitThatWouldNotBeCountedFailsTheStart(int requestsPerSecond, int burst, String message) {
+    void aLimitTheRateLimiterCannotApplyFailsTheStart(int requestsPerSecond, int burst, String message) {
         var valid = new UserRateLimitProperties.Limit(20, 40);
         var invalid = new UserRateLimitProperties.Limit(requestsPerSecond, burst);
 
@@ -41,8 +41,8 @@ class UserRateLimitPropertiesTest {
     }
 
     @Test
-    void theSmallestBurstAcceptedIsHalfTheRateRoundedUp() {
-        var smallest = new UserRateLimitProperties.Limit(5, 3);
+    void theSmallestBurstAcceptedIsTheRate() {
+        var smallest = new UserRateLimitProperties.Limit(5, 5);
 
         assertThat(new UserRateLimitProperties(smallest, smallest, TIMEOUT).moneySending())
                 .isEqualTo(smallest);

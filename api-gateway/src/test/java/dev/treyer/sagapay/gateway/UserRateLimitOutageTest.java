@@ -8,11 +8,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalManagementPort;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
@@ -53,6 +56,9 @@ class UserRateLimitOutageTest extends GatewayTestBase {
 
     @LocalManagementPort
     private int managementPort;
+
+    @Autowired
+    private ReactiveStringRedisTemplate redis;
 
     @DynamicPropertySource
     static void redisOfTheGateway(DynamicPropertyRegistry registry) {
@@ -138,6 +144,58 @@ class UserRateLimitOutageTest extends GatewayTestBase {
                 .map((JsonNode line) -> line.path("level").asString() + " "
                         + line.path("message").asString())
                 .toList();
+    }
+
+    private static List<String> causesLogged(CharSequence output) {
+        JsonMapper mapper = JsonMapper.builder().build();
+        return output.toString()
+                .lines()
+                .filter(line -> line.startsWith("{"))
+                .map(mapper::readTree)
+                .filter(line -> UNAVAILABLE.equals(line.path("message").asString()))
+                .map(line -> line.path("stack_trace").asString(""))
+                .toList();
+    }
+
+    @Test
+    void anErrorAnsweredByRedisAcceptsTheRequestAndIsLoggedWithItsCause(CapturedOutput output) {
+        int linesBefore = limitLogs(output).size();
+        int causesBefore = causesLogged(output).size();
+        double before = uncheckedRequests();
+        String subject = UUID.randomUUID().toString();
+        // The script reads a string there: Redis answers it with an error.
+        redis.opsForList()
+                .leftPush("request_rate_limiter.{money-sending." + subject + "}.tokens", "not a count")
+                .block();
+
+        assertThat(statuses(TestTokens.ofUser(subject), 1)).containsExactly(200);
+
+        assertThat(uncheckedRequests() - before).isEqualTo(1);
+        assertThat(limitLogs(output).subList(linesBefore, limitLogs(output).size()))
+                .containsExactly("WARN " + UNAVAILABLE);
+        assertThat(causesLogged(output)
+                        .subList(causesBefore, causesLogged(output).size()))
+                .singleElement()
+                .asString()
+                .contains("WRONGTYPE");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({
+        "STOPPED, Currently not connected. Commands are rejected.",
+        "SLOW, java.util.concurrent.TimeoutException"
+    })
+    void theLineOfAnOutageCarriesWhatFailed(Outage outage, String cause, CapturedOutput output) throws IOException {
+        int causesBefore = causesLogged(output).size();
+        cause(outage);
+
+        statuses(newUser(), 3);
+
+        assertThat(causesLogged(output)
+                        .subList(causesBefore, causesLogged(output).size()))
+                .singleElement()
+                .asString()
+                .contains(cause);
     }
 
     @ParameterizedTest

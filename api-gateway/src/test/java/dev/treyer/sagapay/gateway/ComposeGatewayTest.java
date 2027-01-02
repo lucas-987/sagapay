@@ -53,6 +53,8 @@ class ComposeGatewayTest {
         Map<String, Object> store = (Map<String, Object>) services().get("redis-gateway");
         assertThat(store.get("image")).isEqualTo("redis:7.4-alpine");
         assertThat(store.get("ports")).isEqualTo(List.of("127.0.0.1:6380:6379"));
+        // The counters live a few seconds: nothing of them is written to disk.
+        assertThat(store.get("command")).isEqualTo(List.of("redis-server", "--save", "", "--appendonly", "no"));
         assertThat(environmentOf("api-gateway"))
                 .containsEntry("SPRING_DATA_REDIS_HOST", "redis-gateway")
                 .containsEntry("SPRING_DATA_REDIS_PORT", 6379);

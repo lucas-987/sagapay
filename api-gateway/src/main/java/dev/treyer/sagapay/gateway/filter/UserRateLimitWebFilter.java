@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.gateway.filter;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.cloud.gateway.filter.ratelimit.RateLimiter;
 import org.springframework.cloud.gateway.filter.ratelimit.RedisRateLimiter;
 import org.springframework.http.HttpMethod;
@@ -17,6 +18,8 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Refuses the requests of a user who sends too many, once the token is verified. The counters are in
@@ -70,7 +73,6 @@ public final class UserRateLimitWebFilter implements WebFilter {
                         .matches(exchange)
                         .flatMap(match ->
                                 countRequest(match.isMatch() ? MONEY_SENDING_LIMIT : OTHER_REQUESTS_LIMIT, user)))
-                .doOnNext(this::recordAnswer)
                 .flatMap(answer -> answer.isAllowed()
                         ? chain.filter(exchange)
                         : ProblemResponses.writeRetryableProblem(
@@ -83,16 +85,24 @@ public final class UserRateLimitWebFilter implements WebFilter {
     }
 
     private Mono<RateLimiter.Response> countRequest(String limit, String user) {
+        AtomicReference<Throwable> failure = new AtomicReference<>();
         // The shared connection to Redis is opened by the thread that first needs it, under a lock:
         // while Redis hangs, requests would otherwise wait for one another on the event loop.
         return rateLimiter
                 .isAllowed(limit, user)
+                .contextWrite(context -> context.put(FailureReportingRedisTemplate.FAILURE_HOLDER, failure))
                 .subscribeOn(Schedulers.boundedElastic())
-                .timeout(timeout, Mono.just(UNCOUNTED_ANSWER));
+                .timeout(timeout)
+                .onErrorResume(TimeoutException.class, deadline -> {
+                    failure.set(deadline);
+                    return Mono.just(UNCOUNTED_ANSWER);
+                })
+                .doOnNext(answer -> recordAnswer(answer, failure.get()));
     }
 
-    private void recordAnswer(RateLimiter.Response answer) {
+    private void recordAnswer(RateLimiter.Response answer, @Nullable Throwable failure) {
         availability.recordRequest(
-                !UNKNOWN_REMAINING_REQUESTS.equals(answer.getHeaders().get(RedisRateLimiter.REMAINING_HEADER)));
+                !UNKNOWN_REMAINING_REQUESTS.equals(answer.getHeaders().get(RedisRateLimiter.REMAINING_HEADER)),
+                failure);
     }
 }

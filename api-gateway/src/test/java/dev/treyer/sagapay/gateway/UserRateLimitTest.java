@@ -3,6 +3,7 @@ package dev.treyer.sagapay.gateway;
 import dev.treyer.sagapay.gateway.support.TestIdentityProvider;
 import dev.treyer.sagapay.gateway.support.TestRedis;
 import dev.treyer.sagapay.gateway.support.TestTokens;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -37,14 +38,23 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 /**
  * The limit of each user on a real Redis, with the default limits. Redis counts in whole seconds of
  * its own clock: a test starts its requests as a second begins. Each test has users of its own.
  */
-@TestPropertySource(properties = "gateway.address-limit.exempt-addresses=127.0.0.0/8,::1")
+// A slow answer of a loaded machine must not let a request pass uncounted: the deadline is not what
+// these tests are about.
+@TestPropertySource(
+        properties = {
+            "gateway.address-limit.exempt-addresses=127.0.0.0/8,::1",
+            "gateway.user-limit.timeout=" + UserRateLimitTest.GENEROUS_TIMEOUT
+        })
 class UserRateLimitTest extends GatewayTestBase {
+
+    static final String GENEROUS_TIMEOUT = "5s";
 
     private static final HttpClient CLIENT = HttpClient.newHttpClient();
 
@@ -62,6 +72,9 @@ class UserRateLimitTest extends GatewayTestBase {
 
     @Autowired
     private ReactiveStringRedisTemplate redis;
+
+    @Autowired
+    private MeterRegistry meters;
 
     @DynamicPropertySource
     static void redisOfTheGateway(DynamicPropertyRegistry registry) {
@@ -171,6 +184,15 @@ class UserRateLimitTest extends GatewayTestBase {
     }
 
     @Test
+    void aRequestThatRedisCountsIsNotReportedAsUncounted() {
+        double before = meters.get("ratelimit.check.skipped").counter().count();
+
+        assertThat(statuses("POST", "/v1/transfers", newUser(), 20)).contains(200, 429);
+
+        assertThat(meters.get("ratelimit.check.skipped").counter().count()).isEqualTo(before);
+    }
+
+    @Test
     void anotherUserIsNotAffected() {
         String user = newUser();
         awaitTheNextRedisSecond();
@@ -183,18 +205,25 @@ class UserRateLimitTest extends GatewayTestBase {
     void theTokensOfOneUserShareItsCounters() {
         String subject = UUID.randomUUID().toString();
         awaitTheNextRedisSecond();
-        statuses("POST", "/v1/transfers", TestTokens.ofUser(subject), 10);
+        String first = TestTokens.ofUser(subject);
+        String second = TestTokens.ofUser(subject);
+        assertThat(second).isNotEqualTo(first);
+        statuses("POST", "/v1/transfers", first, 10);
 
-        assertThat(send(port, "POST", "/v1/transfers", TestTokens.ofUser(subject))
-                        .statusCode())
-                .isEqualTo(429);
+        assertThat(send(port, "POST", "/v1/transfers", second).statusCode()).isEqualTo(429);
     }
 
     @Test
     void verifiedTokensWithoutASubjectShareOneCounter() {
+        List<String> tokens = IntStream.range(0, 11)
+                .mapToObj(number -> TestTokens.withoutSubject())
+                .toList();
+        assertThat(tokens).doesNotHaveDuplicates();
         awaitTheNextRedisSecond();
 
-        assertThat(statuses("POST", "/v1/transfers", TestTokens.withoutSubject(), 11))
+        assertThat(tokens.stream()
+                        .map(token -> send(port, "POST", "/v1/transfers", token).statusCode())
+                        .toList())
                 .isEqualTo(accepted(10, 1));
     }
 
@@ -217,18 +246,74 @@ class UserRateLimitTest extends GatewayTestBase {
                 .hasSize(2);
     }
 
+    private static ConfigurableApplicationContext startInstance(String... settings) {
+        Stream<String> wiring = Stream.of(
+                "--server.port=0",
+                "--ORCHESTRATOR_URI=" + TRANSFERS.uri(),
+                "--spring.security.oauth2.resourceserver.jwt.issuer-uri=" + TestTokens.ISSUER,
+                "--spring.security.oauth2.resourceserver.jwt.jwk-set-uri=" + TestIdentityProvider.jwkSetUri(),
+                "--spring.data.redis.host=" + TestRedis.host(),
+                "--spring.data.redis.port=" + TestRedis.port(),
+                "--gateway.user-limit.timeout=" + GENEROUS_TIMEOUT);
+        return new SpringApplicationBuilder(ApiGatewayApplication.class, OwnEventLoops.class)
+                .run(Stream.concat(wiring, Stream.of(settings)).toArray(String[]::new));
+    }
+
+    private static int portOf(ConfigurableApplicationContext instance) {
+        return Integer.parseInt(instance.getEnvironment().getProperty("local.server.port"));
+    }
+
+    @Test
+    void aBurstEqualToTheRateIsTheLimitOfAnInstanceThatStartsWithIt() {
+        try (ConfigurableApplicationContext other = startInstance("--gateway.user-limit.money-sending.burst=5")) {
+            int otherPort = portOf(other);
+            send(otherPort, "POST", "/v1/transfers", newUser());
+            String user = newUser();
+            awaitTheNextRedisSecond();
+
+            assertThat(IntStream.range(0, 6)
+                            .mapToObj(number -> send(otherPort, "POST", "/v1/transfers", user)
+                                    .statusCode())
+                            .toList())
+                    .isEqualTo(accepted(5, 1));
+        }
+    }
+
+    @Test
+    void aBurstBelowTheRateFailsTheStartAndNamesTheSetting() {
+        assertThatThrownBy(() -> startInstance("--gateway.user-limit.money-sending.burst=4"))
+                .rootCause()
+                .hasMessage("gateway.user-limit.money-sending.burst must be at least requests-per-second");
+    }
+
+    @Test
+    void transfersSentAtOnceThroughTwoInstancesDoNotExceedTheBurst() {
+        try (ConfigurableApplicationContext other = startInstance()) {
+            int otherPort = portOf(other);
+            send(otherPort, "POST", "/v1/transfers", newUser());
+            String user = newUser();
+            awaitTheNextRedisSecond();
+
+            List<CompletableFuture<Integer>> calls = IntStream.range(0, 11)
+                    .mapToObj(number -> CLIENT.sendAsync(
+                                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:"
+                                                    + (number % 2 == 0 ? port : otherPort) + "/v1/transfers"))
+                                            .POST(HttpRequest.BodyPublishers.noBody())
+                                            .header("Authorization", "Bearer " + user)
+                                            .build(),
+                                    HttpResponse.BodyHandlers.discarding())
+                            .thenApply(HttpResponse::statusCode))
+                    .toList();
+
+            assertThat(calls.stream().map(CompletableFuture::join).toList())
+                    .containsExactlyInAnyOrderElementsOf(accepted(10, 1));
+        }
+    }
+
     @Test
     void twoInstancesOfTheGatewayShareTheCounters() {
-        try (ConfigurableApplicationContext other = new SpringApplicationBuilder(
-                        ApiGatewayApplication.class, OwnEventLoops.class)
-                .run(
-                        "--server.port=0",
-                        "--ORCHESTRATOR_URI=" + TRANSFERS.uri(),
-                        "--spring.security.oauth2.resourceserver.jwt.issuer-uri=" + TestTokens.ISSUER,
-                        "--spring.security.oauth2.resourceserver.jwt.jwk-set-uri=" + TestIdentityProvider.jwkSetUri(),
-                        "--spring.data.redis.host=" + TestRedis.host(),
-                        "--spring.data.redis.port=" + TestRedis.port())) {
-            int otherPort = Integer.parseInt(other.getEnvironment().getProperty("local.server.port"));
+        try (ConfigurableApplicationContext other = startInstance()) {
+            int otherPort = portOf(other);
             send(otherPort, "POST", "/v1/transfers", newUser());
             String user = newUser();
             awaitTheNextRedisSecond();

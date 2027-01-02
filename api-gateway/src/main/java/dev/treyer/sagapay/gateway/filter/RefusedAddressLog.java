@@ -34,20 +34,6 @@ public final class RefusedAddressLog {
     }
 
     void recordRefusal(InetAddress address) {
-        if (isDue(address)) {
-            log.warn(
-                    "requests refused, address above its limit",
-                    kv(LogFields.CLIENT_ADDRESS, address.getHostAddress()));
-        }
-    }
-
-    int countRememberedAddresses() {
-        synchronized (lineWrittenAtNanosByAddress) {
-            return lineWrittenAtNanosByAddress.size();
-        }
-    }
-
-    private boolean isDue(InetAddress address) {
         synchronized (lineWrittenAtNanosByAddress) {
             long now = nanoTime.getAsLong();
             var oldestFirst = lineWrittenAtNanosByAddress.values().iterator();
@@ -56,10 +42,16 @@ public final class RefusedAddressLog {
             }
             if (lineWrittenAtNanosByAddress.containsKey(address)
                     || lineWrittenAtNanosByAddress.size() >= maxAddresses) {
-                return false;
+                return;
             }
             lineWrittenAtNanosByAddress.put(address, now);
-            return true;
+        }
+        log.warn("requests refused, address above its limit", kv(LogFields.CLIENT_ADDRESS, address.getHostAddress()));
+    }
+
+    int countRememberedAddresses() {
+        synchronized (lineWrittenAtNanosByAddress) {
+            return lineWrittenAtNanosByAddress.size();
         }
     }
 }

@@ -13,7 +13,13 @@ import java.net.InetAddress;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -110,6 +116,32 @@ class RefusedAddressLogTest {
         assertThat(written())
                 .containsExactly(lineOf("203.0.113.1"), lineOf("203.0.113.2"), lineOf("2001:db8:0:0:0:0:0:3"));
         assertThat(log.countRememberedAddresses()).isEqualTo(2);
+    }
+
+    @Test
+    void refusalsArrivingTogetherWriteEachRememberedAddressOnce() throws Exception {
+        RefusedAddressLog log = refusedAddressLog(1_000);
+        List<InetAddress> addresses = IntStream.range(0, 2_000)
+                .mapToObj(number -> InetAddress.ofLiteral("10.0." + number / 256 + "." + number % 256))
+                .toList();
+        int threads = 8;
+        CyclicBarrier released = new CyclicBarrier(threads);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(threads)) {
+            List<Future<?>> floods = IntStream.range(0, threads)
+                    .<Future<?>>mapToObj(number -> executor.submit(() -> {
+                        released.await(10, TimeUnit.SECONDS);
+                        addresses.forEach(log::recordRefusal);
+                        return null;
+                    }))
+                    .toList();
+            for (Future<?> flood : floods) {
+                flood.get(30, TimeUnit.SECONDS);
+            }
+        }
+
+        assertThat(written()).hasSize(1_000).doesNotHaveDuplicates();
+        assertThat(log.countRememberedAddresses()).isEqualTo(1_000);
     }
 
     @Test

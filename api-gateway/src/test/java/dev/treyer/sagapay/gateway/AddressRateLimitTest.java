@@ -40,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         properties = {
             "gateway.address-limit.requests-per-second=1",
             "gateway.address-limit.burst=3",
+            "gateway.address-limit.refusal-log-interval-ms=5000",
             "gateway.address-limit.exempt-addresses=127.0.3.1"
         })
 class AddressRateLimitTest extends GatewayTestBase {
@@ -142,6 +143,21 @@ class AddressRateLimitTest extends GatewayTestBase {
             assertThat(line.path("logger_name").asString())
                     .isEqualTo("dev.treyer.sagapay.gateway.filter.RefusedAddressLog");
         });
+    }
+
+    @Test
+    void aRefusedAddressIsLoggedAgainOnceTheConfiguredIntervalHasPassed(CapturedOutput output) {
+        statusesFrom("127.0.1.8", wallet(TestTokens.valid()), 4);
+        clock.advance(Duration.ofSeconds(5));
+
+        assertThat(statusesFrom("127.0.1.8", wallet(TestTokens.valid()), 4)).containsExactly(200, 200, 200, 429);
+
+        assertThat(output.getOut()
+                        .lines()
+                        .filter(line -> line.startsWith("{"))
+                        .map(line -> JsonMapper.builder().build().readTree(line))
+                        .filter(line -> line.path("client.address").asString("").equals("127.0.1.8")))
+                .hasSize(2);
     }
 
     @Test

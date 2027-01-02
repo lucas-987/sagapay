@@ -56,7 +56,8 @@ class SilentKeySetTest {
     void aRequestThatNeedsTheKeySetFailsOnceTheReadHasTimedOut() throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/v1/wallet"))
                 .header("Authorization", "Bearer " + TestTokens.valid())
-                .timeout(Duration.ofSeconds(10))
+                // Shorter than the default read timeout: only the configured one answers in time.
+                .timeout(Duration.ofSeconds(4))
                 .build();
 
         try (HttpClient client = HttpClient.newHttpClient()) {

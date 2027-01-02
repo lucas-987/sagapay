@@ -604,9 +604,27 @@ class ComposeObservabilityTest {
     @ParameterizedTest(name = "grafana refuses to start with a secret file that is {0}")
     @ValueSource(strings = {"missing", "empty"})
     void grafanaRefusesToStartWithoutAnAdminPassword(String state, @TempDir Path secrets) throws Exception {
-        Map<String, Object> grafana = servicesOfCompose().get("grafana");
-        List<?> command = (List<?>) grafana.get("command");
+        Path secret = secrets.resolve("grafana_admin_password");
+        if (state.equals("empty")) {
+            Files.createFile(secret);
+        }
 
+        assertThat(runGrafanaStartCommand(secret))
+                .isEqualTo(new StartResult(1, "", "set GRAFANA_ADMIN_PASSWORD in .env\n"));
+    }
+
+    @Test
+    void grafanaStartsWithAnAdminPassword(@TempDir Path secrets) throws Exception {
+        Path secret = Files.writeString(secrets.resolve("grafana_admin_password"), "admin-password");
+
+        assertThat(runGrafanaStartCommand(secret)).isEqualTo(new StartResult(0, "grafana started\n", ""));
+    }
+
+    private record StartResult(int status, String output, String errors) {}
+
+    /** The shipped command, on a secret file of the test, with an echo in place of Grafana's start script. */
+    private static StartResult runGrafanaStartCommand(Path secret) throws IOException, InterruptedException {
+        Map<String, Object> grafana = servicesOfCompose().get("grafana");
         assertThat(grafana.get("environment"))
                 .isEqualTo(Map.of(
                         "GF_SECURITY_ADMIN_PASSWORD__FILE", "/run/secrets/grafana_admin_password",
@@ -614,18 +632,18 @@ class ComposeObservabilityTest {
                         "GF_AUTH_ANONYMOUS_ORG_ROLE", "Viewer",
                         "GF_ANALYTICS_REPORTING_ENABLED", "false"));
         assertThat(grafana.get("entrypoint")).isEqualTo(List.of("/bin/sh", "-c"));
-        assertThat(command).hasSize(1);
+        String command = """
+                [ -s /run/secrets/grafana_admin_password ] || { echo "set GRAFANA_ADMIN_PASSWORD in .env" >&2; exit 1; }
+                exec /run.sh
+                """;
+        assertThat(grafana.get("command")).isEqualTo(List.of(command));
 
-        Path secret = secrets.resolve("grafana_admin_password");
-        if (state.equals("empty")) {
-            Files.createFile(secret);
-        }
-        String script = ((String) command.getFirst()).replace("/run/secrets/grafana_admin_password", secret.toString());
+        String script = command.replace("/run/secrets/grafana_admin_password", secret.toString())
+                .replace("/run.sh", "echo grafana started");
         Process process = new ProcessBuilder("/bin/sh", "-c", script).start();
-        String refusal = new String(process.getErrorStream().readAllBytes());
-
-        assertThat(process.waitFor()).isEqualTo(1);
-        assertThat(refusal).isEqualTo("set GRAFANA_ADMIN_PASSWORD in .env\n");
+        String output = new String(process.getInputStream().readAllBytes());
+        String errors = new String(process.getErrorStream().readAllBytes());
+        return new StartResult(process.waitFor(), output, errors);
     }
 
     @Test

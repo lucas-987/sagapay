@@ -21,8 +21,10 @@ while IFS= read -r line || [ -n "$line" ]; do
   number=$((number + 1))
   line=${line%$'\r'}
   [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
+  # Checked first: export also accepts a name with no value, and reads a leading dash as an option.
   # The shell's own message would print the line, and the password in it.
-  export "$line" 2>/dev/null || { echo "keycloak.env: line $number is not NAME=value" >&2; exit 1; }
+  { [[ $line =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] && export "$line" 2>/dev/null; } ||
+    { echo "keycloak.env: line $number is not NAME=value" >&2; exit 1; }
 done < "$user_passwords_file"
 
 exec /opt/keycloak/bin/kc.sh "$@"

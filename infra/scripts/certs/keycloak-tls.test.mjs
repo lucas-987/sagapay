@@ -114,7 +114,7 @@ describe('the TLS address of Keycloak in Compose', () => {
   });
 
   it('asks for a client certificate of the local authority and of no other', () => {
-    const handshake = spawnSync('openssl', ['s_client', '-connect', `127.0.0.1:${tlsPort}`, '-servername', 'keycloak'], {
+    const handshake = spawnSync('openssl', ['s_client', '-connect', `127.0.0.1:${tlsPort}`, '-servername', 'keycloak', '-nameopt', 'RFC2253'], {
       input: '',
       encoding: 'utf8',
       timeout: 20_000,
@@ -123,7 +123,7 @@ describe('the TLS address of Keycloak in Compose', () => {
     const requested = /Acceptable client certificate CA names\n([\s\S]*?)\n(?:Client Certificate Types|Requested Signature)/.exec(
       handshake.stdout,
     );
-    assert.deepEqual(requested?.[1].split('\n'), ['CN = SagaPay local CA'], handshake.stdout);
+    assert.deepEqual(requested?.[1].split('\n'), ['CN=SagaPay local CA'], handshake.stdout);
   });
 
   it('accepts a client certificate of the local authority', async () => {

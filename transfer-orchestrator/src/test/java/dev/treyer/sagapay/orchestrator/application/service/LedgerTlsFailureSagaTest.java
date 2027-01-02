@@ -277,6 +277,9 @@ class LedgerTlsFailureSagaTest {
 
                 @Override
                 public void drop() {}
+
+                @Override
+                public void renewCertificate() {}
             };
         }
     }

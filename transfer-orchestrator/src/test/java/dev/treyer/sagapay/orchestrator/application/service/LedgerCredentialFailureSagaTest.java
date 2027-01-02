@@ -247,6 +247,9 @@ class LedgerCredentialFailureSagaTest {
 
             @Override
             public void drop() {}
+
+            @Override
+            public void renewCertificate() {}
         }
 
         /** An in-process ledger that records what reaches its handlers, and refuses as the test says. */

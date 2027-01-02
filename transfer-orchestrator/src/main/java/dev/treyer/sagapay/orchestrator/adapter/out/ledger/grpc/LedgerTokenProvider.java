@@ -13,5 +13,5 @@ public interface LedgerTokenProvider {
      * The orchestrator's certificate was renewed: forgets the token bound to the previous one, and
      * asks for the next one with the renewed certificate.
      */
-    default void renewCertificate() {}
+    void renewCertificate();
 }

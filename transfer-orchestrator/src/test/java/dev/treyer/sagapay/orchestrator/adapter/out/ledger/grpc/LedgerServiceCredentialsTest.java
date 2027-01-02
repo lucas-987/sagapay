@@ -248,6 +248,9 @@ class LedgerServiceCredentialsTest {
 
             @Override
             public void drop() {}
+
+            @Override
+            public void renewCertificate() {}
         };
 
         rpc.call.accept(adapterWith(slow, 500));
@@ -325,6 +328,9 @@ class LedgerServiceCredentialsTest {
             public void drop() {
                 dropped.incrementAndGet();
             }
+
+            @Override
+            public void renewCertificate() {}
         };
         answer = Status.UNAUTHENTICATED;
 

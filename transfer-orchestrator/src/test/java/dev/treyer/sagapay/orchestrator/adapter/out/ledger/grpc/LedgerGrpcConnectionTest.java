@@ -50,6 +50,31 @@ class LedgerGrpcConnectionTest {
     }
 
     @Test
+    void aCallStartedDuringARenewalWaitsAndGoesThroughTheNewChannel() throws Exception {
+        List<String> events = new ArrayList<>();
+        CountDownLatch renewing = new CountDownLatch(1);
+        CountDownLatch finish = new CountDownLatch(1);
+        when(renewed.authority()).thenReturn("ledger-accounts-service:9091");
+        Thread renewal = new Thread(() -> connection.renewCertificate(renewed, () -> {
+            renewing.countDown();
+            awaitQuietly(finish);
+            events.add("token renewed");
+        }));
+        renewal.start();
+        renewing.await();
+        Thread call = new Thread(
+                () -> connection.runWithSameCertificate(() -> events.add("call through " + connection.authority())));
+        call.start();
+        Awaitility.await().until(() -> call.getState() == Thread.State.WAITING);
+
+        finish.countDown();
+        call.join();
+        renewal.join();
+
+        assertThat(events).containsExactly("token renewed", "call through ledger-accounts-service:9091");
+    }
+
+    @Test
     void callsAfterARenewalGoThroughTheNewChannel() {
         MethodDescriptor<?, ?> method = getReserveFundsMethod();
         when(renewed.authority()).thenReturn("ledger-accounts-service:9091");

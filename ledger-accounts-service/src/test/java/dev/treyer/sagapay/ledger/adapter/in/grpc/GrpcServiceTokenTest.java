@@ -125,6 +125,14 @@ class GrpcServiceTokenTest {
                         "Bearer " + TestTokens.serviceToken().expired().build(),
                         Status.Code.UNAUTHENTICATED),
                 Arguments.of(
+                        "a token not yet valid",
+                        "Bearer " + TestTokens.serviceToken().notYetValid().build(),
+                        Status.Code.UNAUTHENTICATED),
+                Arguments.of(
+                        "a token of another type",
+                        "Bearer " + TestTokens.serviceToken().type("logout+jwt").build(),
+                        Status.Code.UNAUTHENTICATED),
+                Arguments.of(
                         "a token for another audience",
                         "Bearer "
                                 + TestTokens.serviceToken()

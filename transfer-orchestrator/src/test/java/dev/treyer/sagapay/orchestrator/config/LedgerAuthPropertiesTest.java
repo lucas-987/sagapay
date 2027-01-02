@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.context.PropertyPlaceholderAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -71,6 +72,47 @@ class LedgerAuthPropertiesTest {
                             30000,
                             2000,
                             "ledger-auth"));
+        }
+    }
+
+    @ParameterizedTest(name = "the token endpoint {0} stops the start")
+    @ValueSource(strings = {"http://keycloak:8180/token", "keycloak:8443/token", "//keycloak:8443/token"})
+    void aTokenEndpointWithoutTlsStopsTheStart(String tokenUri) {
+        SpringApplicationBuilder application = application();
+
+        assertThatThrownBy(() -> application.run(
+                        SHIPPED_ONLY,
+                        NO_ENV_FILE,
+                        "--ORCHESTRATOR_CLIENT_ID=orchestrator",
+                        "--OAUTH2_TOKEN_URI=" + tokenUri))
+                .rootCause()
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("ledger.auth.token-uri must be an https address");
+    }
+
+    @Test
+    void theSchemeOfTheTokenEndpointIsReadWhateverItsCase() {
+        try (ConfigurableApplicationContext context = application()
+                .run(
+                        SHIPPED_ONLY,
+                        NO_ENV_FILE,
+                        "--ORCHESTRATOR_CLIENT_ID=orchestrator",
+                        "--OAUTH2_TOKEN_URI=HTTPS://keycloak:8443/token")) {
+            assertThat(context.getBean(LedgerAuthProperties.class).tokenUri())
+                    .isEqualTo(URI.create("HTTPS://keycloak:8443/token"));
+        }
+    }
+
+    /** The token is bound to the certificate of the connection to the ledger, so one bundle serves both. */
+    @Test
+    void theTokenIsAskedWithTheCertificateOfTheLedgerChannel() {
+        try (ConfigurableApplicationContext context = application()
+                .run(
+                        SHIPPED_ONLY,
+                        NO_ENV_FILE,
+                        "--ORCHESTRATOR_CLIENT_ID=orchestrator",
+                        "--spring.grpc.client.channel.ledger.ssl.bundle=another-bundle")) {
+            assertThat(context.getBean(LedgerAuthProperties.class).sslBundle()).isEqualTo("another-bundle");
         }
     }
 

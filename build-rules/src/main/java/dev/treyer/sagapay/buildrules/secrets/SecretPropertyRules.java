@@ -47,7 +47,8 @@ public final class SecretPropertyRules {
     /**
      * The properties of the {@code application*.properties} files of the folder that break a rule:
      * a key whose last word names a secret has any value but one placeholder of an environment
-     * variable with no default, or a key sets the scraper's credential.
+     * variable with no default (the file location of a private key excepted), or a key sets the
+     * scraper's credential.
      */
     public static List<String> listBreaches(Path resources) {
         List<String> breaches = new ArrayList<>();

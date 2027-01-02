@@ -141,7 +141,7 @@ Keycloak reads the password of its administrator and those of the sample users (
 
 The registry and its database, Kafka Connect, the one-shot services of the outboxes and the PostgreSQL exporters read their secrets from the same folder. The configuration of a connector names the file of its password, so that Kafka stores no password.
 
-A service started from an IDE or with `./mvnw spring-boot:run` needs no file. It reads the same names from its environment, and the ledger, the orchestrator and the fraud service also read them from the repository's `.env` when their working directory is their own module. The scraper's password is the exception: set it as the `SCRAPER_PASSWORD` environment variable. To give the secrets as files instead, name their folder in `SECRETS_DIR` (default `/run/secrets`).
+Running the ledger or the orchestrator outside Compose is not supported: each needs its certificate, and the orchestrator reaches Keycloak over TLS and the ledger over gRPC inside the Compose network only. The gateway or the fraud service, started from an IDE or with `./mvnw spring-boot:run`, needs no secret file. It reads the same names from its environment, and the fraud service also reads them from the repository's `.env` when its working directory is its own module. The scraper's password is the exception: set it as the `SCRAPER_PASSWORD` environment variable. To give the secrets as files instead, name their folder in `SECRETS_DIR` (default `/run/secrets`).
 
 ### Settings
 

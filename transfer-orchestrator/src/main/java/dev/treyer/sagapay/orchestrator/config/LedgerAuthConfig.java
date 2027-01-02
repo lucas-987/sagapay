@@ -18,6 +18,11 @@ class LedgerAuthConfig {
             @Value("${ledger.auth.refresh-skew-ms}") long refreshSkewMs,
             @Value("${ledger.auth.request-timeout-ms}") long requestTimeoutMs,
             @Value("${ledger.auth.ssl-bundle}") String sslBundle) {
+        // The certificate is the only credential, and only a TLS connection presents it. Checked here
+        // rather than in the record, which HTTP-level tests give a plain endpoint.
+        if (!"https".equalsIgnoreCase(tokenUri.getScheme())) {
+            throw new IllegalArgumentException("ledger.auth.token-uri must be an https address");
+        }
         return new LedgerAuthProperties(clientId, tokenUri, refreshSkewMs, requestTimeoutMs, sslBundle);
     }
 }

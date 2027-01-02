@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.ledger.security;
 
 import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
@@ -80,6 +81,8 @@ public final class TestTokens {
         private String subject = "service-account-test";
         private Instant expiresAt = Instant.now().plusSeconds(300);
         private Object confirmation;
+        private JOSEObjectType type;
+        private Instant notBefore;
 
         public Builder signedByAnotherKey() {
             this.key = OTHER_KEY;
@@ -125,6 +128,18 @@ public final class TestTokens {
             return this;
         }
 
+        /** The {@code typ} header, which a token carries none of by default. */
+        public Builder type(String type) {
+            this.type = new JOSEObjectType(type);
+            return this;
+        }
+
+        public Builder notYetValid() {
+            this.notBefore = Instant.now().plusSeconds(3600);
+            this.expiresAt = notBefore.plusSeconds(300);
+            return this;
+        }
+
         public Builder expired() {
             this.expiresAt = Instant.now().minusSeconds(3600);
             return this;
@@ -138,6 +153,9 @@ public final class TestTokens {
                         .audience(audience)
                         .issueTime(Date.from(expiresAt.minusSeconds(7200)))
                         .expirationTime(Date.from(expiresAt));
+                if (notBefore != null) {
+                    claims.notBeforeTime(Date.from(notBefore));
+                }
                 if (scope != null) {
                     claims.claim("scope", scope);
                 }
@@ -145,7 +163,11 @@ public final class TestTokens {
                     claims.claim("cnf", confirmation);
                 }
                 SignedJWT jwt = new SignedJWT(
-                        new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(keyId).build(), claims.build());
+                        new JWSHeader.Builder(JWSAlgorithm.RS256)
+                                .keyID(keyId)
+                                .type(type)
+                                .build(),
+                        claims.build());
                 jwt.sign(new RSASSASigner((RSAPrivateKey) key.getPrivate()));
                 return jwt.serialize();
             } catch (JOSEException e) {

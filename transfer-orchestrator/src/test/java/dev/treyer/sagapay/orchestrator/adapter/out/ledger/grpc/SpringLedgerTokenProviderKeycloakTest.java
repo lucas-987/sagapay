@@ -196,6 +196,21 @@ class SpringLedgerTokenProviderKeycloakTest {
     }
 
     @Test
+    void anExpiredCertificateIsRefused() {
+        Path expired = TestCertificates.issue(
+                certificates,
+                certificates.resolve("expired"),
+                "transfer-orchestrator",
+                "clientAuth",
+                "DNS:transfer-orchestrator",
+                -1);
+
+        assertThatThrownBy(() -> fetchToken(expired))
+                .isInstanceOf(LedgerTokenUnavailableException.class)
+                .hasMessage("token endpoint unreachable");
+    }
+
+    @Test
     void aKeycloakWhoseAuthorityIsNotTheLocalOneIsNotTrusted(@TempDir Path directory) throws IOException {
         Files.copy(orchestrator().resolve("tls.crt"), directory.resolve("tls.crt"));
         Files.copy(orchestrator().resolve("tls.key"), directory.resolve("tls.key"));

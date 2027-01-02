@@ -50,7 +50,12 @@ class LedgerCertificateStartupTest {
         for (String file : List.of("tls.crt", "tls.key", "ca.crt")) {
             Files.copy(issued.resolve("transfer-orchestrator").resolve(file), directory.resolve(file));
         }
-        Files.readAllLines(directory.resolve("tls.key")).stream()
+        recordKeyLines(directory.resolve("tls.key"));
+    }
+
+    /** What must appear in no message, whichever key a test leaves in the directory. */
+    private void recordKeyLines(Path key) throws IOException {
+        Files.readAllLines(key).stream()
                 .filter(line -> !line.startsWith("-----"))
                 .forEach(keyLines::add);
     }
@@ -131,7 +136,7 @@ class LedgerCertificateStartupTest {
 
         Throwable failure = startupFailure();
 
-        assertThat(failure).isNotNull();
+        assertThat(messagesOf(failure)).last().asString().endsWith("newLimit > capacity: (185 > 48)");
         assertNoKeyIn(failure, output);
     }
 
@@ -142,6 +147,7 @@ class LedgerCertificateStartupTest {
                 issued.resolve("ledger-accounts-service/tls.key"),
                 directory.resolve("tls.key"),
                 StandardCopyOption.REPLACE_EXISTING);
+        recordKeyLines(directory.resolve("tls.key"));
 
         Throwable failure = startupFailure();
 

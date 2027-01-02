@@ -61,12 +61,14 @@ class ComposeCredentialsTest {
     @SuppressWarnings("unchecked")
     void theOrchestratorMountsItsOwnCertificatesAndNoOtherServices() throws IOException {
         assertThat((List<Object>) serviceOf("transfer-orchestrator").get("volumes"))
-                .contains(Map.of(
-                        "type", "bind",
-                        "source", "${SAGAPAY_CERTS_DIR:-./certs}/transfer-orchestrator",
-                        "target", "/etc/sagapay/certs",
-                        "read_only", true,
-                        "bind", Map.of("create_host_path", false)));
+                .containsExactlyInAnyOrder(
+                        "transfer-orchestrator-logs:/var/log/sagapay",
+                        Map.of(
+                                "type", "bind",
+                                "source", "${SAGAPAY_CERTS_DIR:-./certs}/transfer-orchestrator",
+                                "target", "/etc/sagapay/certs",
+                                "read_only", true,
+                                "bind", Map.of("create_host_path", false)));
     }
 
     @Test

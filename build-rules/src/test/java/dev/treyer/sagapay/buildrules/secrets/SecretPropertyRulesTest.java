@@ -3,6 +3,7 @@ package dev.treyer.sagapay.buildrules.secrets;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -91,6 +92,33 @@ class SecretPropertyRulesTest {
                 "ledger.auth.token-uri=${OAUTH2_TOKEN_URI:http://keycloak:8180/token}\nserver.port=8080\n");
 
         assertThat(SecretPropertyRules.listBreaches(resources)).isEmpty();
+    }
+
+    @Test
+    void theFileLocationOfAPrivateKeyPasses() throws IOException {
+        write(
+                "application.properties",
+                "spring.ssl.bundle.pem.client.keystore.private-key=file:${CERTS_DIR:/etc/certs}/tls.key\n");
+
+        assertThat(SecretPropertyRules.listBreaches(resources)).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}={1} is refused")
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                // Key material, not a location.
+                "spring.ssl.bundle.pem.client.keystore.private-key | -----BEGIN PRIVATE KEY-----",
+                "spring.ssl.bundle.pem.client.keystore.private-key | ${PRIVATE_KEY:fallback}",
+                // Only the key of a certificate is given as a file.
+                "spring.datasource.password | file:/etc/secrets/password"
+            })
+    void aSecretThatIsNotThePrivateKeyOfAFileIsRefused(String key, String value) throws IOException {
+        write("application.properties", key + "=" + value + "\n");
+
+        assertThat(SecretPropertyRules.listBreaches(resources))
+                .containsExactly("application.properties: " + key
+                        + " is a secret: its value must be ${ENVIRONMENT_VARIABLE} with no default");
     }
 
     @Test

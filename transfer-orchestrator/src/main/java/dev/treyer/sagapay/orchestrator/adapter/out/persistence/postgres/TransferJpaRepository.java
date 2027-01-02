@@ -8,25 +8,61 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface TransferJpaRepository extends JpaRepository<Transfer, UUID> {
 
+    // The rows are picked in a materialized query of their own: as a subquery of the update, a plan
+    // could run it again for each row and claim more than the limit.
+    String CLAIM_TRANSFERS_SQL_PREFIX = "with picked as materialized (select id from transfers where ";
+
+    String CLAIM_TRANSFERS_SQL_SUFFIX = "and updated_at < :cutoff "
+            + "and (resumption_claimed_until is null or resumption_claimed_until < now()) "
+            + "order by updated_at, id limit :limit for update skip locked), "
+            + "claimed as (update transfers set resumption_claimed_until = "
+            + "now() + :claimDurationMs * interval '1 millisecond' from picked "
+            + "where transfers.id = picked.id returning transfers.*) "
+            + "select * from claimed order by updated_at, id";
+
     Optional<Transfer> findBySenderIdAndIdempotencyKey(UUID senderId, UUID idempotencyKey);
 
-    /** {@code updatedAt} tells how long a transfer has been in its status: only
-     * transitions touch it. */
-    List<Transfer> findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAscIdAsc(
-            TransferStatus status, Instant cutoff, Pageable pageable);
+    /**
+     * Claims the oldest transfers that match and that no other instance holds, and returns them. The
+     * claim lasts by the database's clock, the one every instance shares; {@code SKIP LOCKED} lets two
+     * claims made at once take different rows instead of waiting for each other. The status is a
+     * literal because Postgres matches the partial index {@code idx_transfers_in_flight} only to a
+     * condition whose values it knows while planning. {@code updatedAt} tells how long a transfer has
+     * been in its status, so a claim leaves it alone.
+     */
+    @Transactional
+    @Query(
+            nativeQuery = true,
+            value = CLAIM_TRANSFERS_SQL_PREFIX + "status = 'INITIATED' " + CLAIM_TRANSFERS_SQL_SUFFIX)
+    List<Transfer> claimStuckInitiated(
+            @Param("cutoff") Instant cutoff, @Param("claimDurationMs") long claimDurationMs, @Param("limit") int limit);
 
-    @Query("select t from Transfer t where t.releasePending = true and t.updatedAt < :cutoff "
-            + "order by t.updatedAt, t.id")
-    List<Transfer> findFailedWithPendingRelease(@Param("cutoff") Instant cutoff, Pageable pageable);
+    @Transactional
+    @Query(nativeQuery = true, value = CLAIM_TRANSFERS_SQL_PREFIX + "status = 'CLEARED' " + CLAIM_TRANSFERS_SQL_SUFFIX)
+    List<Transfer> claimStuckCleared(
+            @Param("cutoff") Instant cutoff, @Param("claimDurationMs") long claimDurationMs, @Param("limit") int limit);
+
+    /** The condition is the predicate of the partial index {@code idx_transfers_release_pending}. */
+    @Transactional
+    @Query(nativeQuery = true, value = CLAIM_TRANSFERS_SQL_PREFIX + "release_pending " + CLAIM_TRANSFERS_SQL_SUFFIX)
+    List<Transfer> claimFailedWithPendingRelease(
+            @Param("cutoff") Instant cutoff, @Param("claimDurationMs") long claimDurationMs, @Param("limit") int limit);
+
+    @Transactional
+    @Modifying
+    @Query(nativeQuery = true, value = "update transfers set resumption_claimed_until = null where id in (:ids)")
+    void endResumptionClaims(@Param("ids") Collection<UUID> ids);
 
     /** The casts type the optional filters: a parameter used only in
      * {@code ? is null} gives Postgres no type. */

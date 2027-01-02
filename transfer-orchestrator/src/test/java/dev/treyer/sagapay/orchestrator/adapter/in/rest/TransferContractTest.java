@@ -78,7 +78,7 @@ class TransferContractTest {
                                         .filter(code -> code != AppErrorCode.METHOD_NOT_ALLOWED)
                                         .map(AppErrorCode::name),
                                 // Answered by the gateway on the service's behalf, so the service has no such code.
-                                Stream.of("SERVICE_UNAVAILABLE"))
+                                Stream.of("SERVICE_UNAVAILABLE", "TOO_MANY_REQUESTS"))
                         .collect(Collectors.toCollection(TreeSet::new)));
     }
 
@@ -127,6 +127,58 @@ class TransferContractTest {
                         - properties:
                             status: {const: 503}
                             code: {enum: [SERVICE_UNAVAILABLE]}
+                """));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName(
+            "Every operation declares the 429 the gateway answers to an address or a user that sends too many requests")
+    void everyOperationDeclaresTheGatewaysTooManyRequests() throws IOException {
+        Map<String, Object> declared = new TreeMap<>();
+        for (String document : List.of(TRANSFER_DOCUMENT, ACTIVITY_STREAM_DOCUMENT)) {
+            ((Map<String, Map<String, Object>>) contract(document).get("paths"))
+                    .forEach((path, item) -> item.forEach((method, operation) -> {
+                        if (!"parameters".equals(method)) {
+                            Map<String, Object> responses =
+                                    (Map<String, Object>) ((Map<String, Object>) operation).get("responses");
+                            declared.put(method + " " + path, responses.get("429"));
+                        }
+                    }));
+        }
+        Map<String, Object> tooMany = Map.of("$ref", "#/components/responses/TooManyRequests");
+
+        assertThat(declared)
+                .isEqualTo(Map.of(
+                        "post /v1/transfers", tooMany,
+                        "get /v1/transfers", tooMany,
+                        "get /v1/transfers/{id}", tooMany,
+                        "post /v1/transfers/{id}:confirm", tooMany,
+                        "get /v1/activity:stream", tooMany));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {TRANSFER_DOCUMENT, ACTIVITY_STREAM_DOCUMENT})
+    @SuppressWarnings("unchecked")
+    @DisplayName("The gateway's 429 is a problem document with its code and the delay before a retry")
+    void theGatewaysTooManyRequestsCarriesItsCodeAndRetryAfter(String document) throws IOException {
+        Map<String, Object> components = (Map<String, Object>) (contract(document)).get("components");
+        Map<String, Object> response = new HashMap<>(
+                (Map<String, Object>) ((Map<String, Object>) components.get("responses")).get("TooManyRequests"));
+        response.remove("description");
+
+        assertThat(response).isEqualTo(new Yaml().load("""
+                headers:
+                  Retry-After:
+                    schema: {type: integer}
+                content:
+                  application/problem+json:
+                    schema:
+                      allOf:
+                        - {$ref: '#/components/schemas/Problem'}
+                        - properties:
+                            status: {const: 429}
+                            code: {enum: [TOO_MANY_REQUESTS]}
                 """));
     }
 

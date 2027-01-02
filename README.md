@@ -91,20 +91,61 @@ Generated sources are under each module's `target/generated-sources/` (not versi
 
 ## Running the stack locally
 
-The Docker Compose stack runs the API gateway, the ledger, the transfer orchestrator and the fraud service with their databases, Kafka, Redis, Keycloak and the schema registry. The gateway on port 8080 is the entry a client uses: it checks the token and routes each call to the orchestrator or the ledger. The ledger and the orchestrator start with the `local` profile: the ledger seeds sample accounts (`marco` holds 150000.00 EUR). The orchestrator and the ledger refuse a call without a valid token, and the orchestrator's own calls to the ledger carry a token of its own, which the ledger's gRPC API admits. The ledger's REST API serves each token's owner their own wallet. The stack sends the client secret and the bearer tokens over plain HTTP and gRPC, with the realm's `sslRequired` at `none`: that is for a local stack only, anywhere else both need TLS.
+The Docker Compose stack runs the API gateway, the ledger, the transfer orchestrator and the fraud service with their databases, Kafka, two Redis (one of the gateway, one of the fraud service), Keycloak and the schema registry. The gateway on port 8080 is the entry a client uses: it checks the token and routes each call to the orchestrator or the ledger. The ledger and the orchestrator start with the `local` profile: the ledger seeds sample accounts (`marco` holds 150000.00 EUR). The orchestrator and the ledger refuse a call without a valid token, and the orchestrator's own calls to the ledger carry a token of its own, which the ledger's gRPC API admits. The ledger's REST API serves each token's owner their own wallet.
+
+The orchestrator logs in to Keycloak with its certificate, over TLS, and its token is bound to that certificate (RFC 8705); it has no client secret and does not start without its certificate and key. The orchestrator calls the ledger's gRPC port over mutual TLS with the same certificate: it refuses a ledger whose certificate is not of the local authority or does not name the host it calls, and the ledger refuses a client without a certificate of that authority. It also refuses, as unauthenticated, a call whose token is not bound to the certificate of its connection, so a token taken from the orchestrator is useless with another certificate. A TLS failure is an outage: the transfer waits and is resumed. The ledger does not start without its certificate and key; its REST port stays plain HTTP. The stack still sends the bearer tokens of the REST calls over plain HTTP, with the realm's `sslRequired` at `none`: that is for a local stack only, anywhere else they need TLS.
 
 ```bash
 cp .env.example .env     # then fill in every empty password
 cp infra/keycloak.env.example infra/keycloak.env    # and the sample users' passwords
+sh infra/scripts/certs/generate-certificates.sh    # the certificates of the stack, needs openssl
 docker compose --env-file .env -f infra/docker-compose.yml up --build
 ```
 
 The published ports (8080 to 8084, 8180, the databases, Redis and Kafka) are bound on `127.0.0.1` only: the stack sends its tokens over plain HTTP, so no other machine reaches it. They must be free on the host, so stop any other stack first.
 
+### Limit per address
+
+The gateway counts the requests of each client address before it verifies their token, in the memory of each instance: 50 requests per second, with a burst of 100 at once (`GATEWAY_ADDRESS_REQUESTS_PER_SECOND`, `GATEWAY_ADDRESS_BURST`, read by the gateway's process). Above it, the answer is `429` with a `TOO_MANY_REQUESTS` problem document and `Retry-After`. The client address is the peer of the connection, unless that peer is a proxy of `GATEWAY_TRUSTED_PROXIES`: `X-Forwarded-For` is then read from its end up to the first address that is not one of them. `GATEWAY_EXEMPT_ADDRESSES` are never refused. Both lists are comma-separated IP addresses or CIDR ranges, and both are empty by default. The management port is not limited. The gateway logs a refused address (`requests refused, address above its limit`, field `client.address`, level `WARN`) at most once a minute (`GATEWAY_ADDRESS_REFUSAL_LOG_INTERVAL_MS`, read by the gateway's process), and remembers no more addresses than it counts.
+
+A token that names a key the gateway does not hold makes it read Keycloak's key set again. It reads it at most once every 10 seconds (`GATEWAY_KEY_SET_MIN_READ_INTERVAL_MS`, read by the gateway's process), so a key Keycloak has just added, or a Keycloak that has just become reachable, can take that long to be seen. A read that has no answer after 5 seconds (`GATEWAY_KEY_SET_READ_TIMEOUT_MS`, read by the gateway's process) fails, as do the requests waiting for it.
+
+### Limit per user
+
+The gateway also counts the requests of each user, identified by the `sub` of the verified token, in a Redis of its own (`redis-gateway`, published on port 6380) that all its instances share:
+
+| Requests | Sustained rate | Burst | Settings |
+|---|---|---|---|
+| Sending money (`POST /v1/transfers`) | 5 per second | 10 | `GATEWAY_USER_MONEY_SENDING_REQUESTS_PER_SECOND`, `GATEWAY_USER_MONEY_SENDING_BURST` |
+| Any other, the confirmation of a transfer included | 20 per second | 40 | `GATEWAY_USER_OTHER_REQUESTS_PER_SECOND`, `GATEWAY_USER_OTHER_REQUESTS_BURST` |
+
+The settings are read by the gateway's process, and a burst must be at least its rate. Above a limit, the answer is the `429` of the limit per address, with a `Retry-After` of one second. Opening the activity stream is one request, and an open stream is never cut.
+
+When Redis is stopped or does not answer within 100 ms (`GATEWAY_USER_LIMIT_TIMEOUT`), the request is accepted: the limit per address still applies, `ratelimit_check_skipped_total` counts the request, the `GatewayUserLimitUnavailable` alert is raised, and the gateway logs once when Redis stops answering, with the cause, and once when it answers again. After a long outage the gateway can take up to 30 seconds to reconnect.
+
+### Certificates
+
+`sh infra/scripts/certs/generate-certificates.sh` creates a local certificate authority and, with P-384 keys, one certificate for each of Keycloak, the orchestrator and the ledger, named after its Compose service (`keycloak`, `transfer-orchestrator`, `ledger-accounts-service`), in `infra/certs/`. Git ignores the directory and the image builds leave it out. Only its owner can enter it, which keeps the keys private on the host, while a container reads the files of the one directory mounted into it. That needs a file system that applies POSIX permissions: on one that ignores them, such as a mounted NTFS drive, every user of the host can read the keys, the authority's included, so write them elsewhere. The authority is valid five years and a certificate one year. Running the script again changes nothing, except that it replaces a certificate with less than 30 days left, or one that no longer fits (missing, other name, other key type, not signed by the authority); an authority with less than a year left is replaced with every certificate. `--replace` replaces them all on demand. A last argument writes them to another directory, which `SAGAPAY_CERTS_DIR` then names by its absolute path, since Compose resolves a relative one from `infra/`. Give the script a directory of its own, outside the repository: it closes that directory to other users, and only `infra/certs/` is kept out of Git and of the images. A certificate renewed under the same authority needs no restart. The orchestrator and the ledger read their new files about ten seconds after they stop changing, and new connections use the new certificate; the orchestrator also asks for a new token and opens a new connection to the ledger. A renewal is taken whole: while the certificate, the key and the authority do not all load, or the key is not the certificate's, the previous ones stay in use and an error is logged. The health of a service and its `ssl.chain.expiry` metric report the certificate in use, and `/actuator/health` answers 503 once that certificate has expired. Keycloak reloads its own files hourly. After the authority changes, restart what reads it: `docker compose --env-file .env -f infra/docker-compose.yml restart keycloak transfer-orchestrator ledger-accounts-service`.
+
+Keycloak listens twice. Browsers and the commands below use `http://localhost:8180`, which stays the issuer of every token. Inside the Compose network it also serves TLS at `https://keycloak:8443`, which is not published on the host: it asks for a client certificate without requiring one, and accepts only a certificate of the local authority. The orchestrator logs in there with its own certificate: the realm admits the certificate whose subject is `CN=transfer-orchestrator`, and writes its fingerprint into the token (`cnf`, `x5t#S256`).
+
 Actuator has a port of its own on every service, never published to the host: gateway 9080, ledger 9081, orchestrator 9082, fraud service 9083. Only the stack's network reaches them, and the application ports serve no Actuator endpoint. `GET /actuator/health` answers `{"status":"UP"}` there with no credential, and the Compose health checks read it. `GET /actuator/prometheus` answers only to the scraper's credential (HTTP Basic, user `SCRAPER_USERNAME`, password `SCRAPER_PASSWORD`): `401` with no credential or with a user token. Health and Prometheus are the only endpoints exposed.
 
-Settings read from `.env` or the shell (a variable marked required makes every Compose command of the stack
-fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
+### Secrets
+
+Compose takes each secret from its variable in `.env` or the shell and mounts it as a file of `/run/secrets` in the containers that need it, so that `docker inspect` shows none in the environment of any container. The services read that folder as a [configuration tree](https://docs.spring.io/spring-boot/reference/features/external-config.html#features.external-config.files.configtree), one file per property: `LEDGER_DB_PASSWORD`, `ORCHESTRATOR_DB_PASSWORD`, `FRAUD_DB_PASSWORD`, `LEDGER_APP_PASSWORD`, `ORCHESTRATOR_APP_PASSWORD`, `FRAUD_APP_PASSWORD`, `SAGAPAY_FRAUD_VERIFICATION_CODE` and `scraper.password`. A line break that ends a file is not part of the value. A service with a secret missing or empty does not start, and names it: `missing or empty secrets: LEDGER_APP_PASSWORD`. `docker compose up` itself fails when a variable of a secret it has to mount is not set.
+
+Compose does not recreate a container when only the value of a secret changes, and one it created while a variable was unset has no file for it. After a change in `.env`, run `up -d --force-recreate` with the names of the services that mount the changed secret. Without names it recreates every container, `kafka` included, which keeps its data [inside its container](#recreating-the-kafka-data). A database keeps the passwords it was created with: changing one also takes `down --volumes`, which deletes the data.
+
+Keycloak reads the password of its administrator and those of the sample users (`<HANDLE>_PASSWORD`) from its environment only. Its container mounts them as files, `KEYCLOAK_ADMIN_PASSWORD` and `infra/keycloak.env`, and its startup script (`infra/scripts/keycloak/start-keycloak.sh`) sets them in the environment of the Keycloak process. `infra/keycloak.env` is mounted with its permissions on the host and Keycloak runs as a user of its own, so the file must be readable by all (`chmod 644`). Each of its lines is `NAME=value`, and the value is taken as it is written: quotes would be part of the password.
+
+The registry and its database, Kafka Connect, the one-shot services of the outboxes and the PostgreSQL exporters read their secrets from the same folder. The configuration of a connector names the file of its password, so that Kafka stores no password.
+
+Running the ledger or the orchestrator outside Compose is not supported: each needs its certificate, and the orchestrator reaches Keycloak over TLS and the ledger over gRPC inside the Compose network only. The gateway or the fraud service, started from an IDE or with `./mvnw spring-boot:run`, needs no secret file. It reads the same names from its environment, and the fraud service also reads them from the repository's `.env` when its working directory is its own module. The scraper's password is the exception: set it as the `SCRAPER_PASSWORD` environment variable. To give the secrets as files instead, name their folder in `SECRETS_DIR` (default `/run/secrets`).
+
+### Settings
+
+Read from `.env` or the shell:
 
 | Variable | Meaning | Default |
 |---|---|---|
@@ -114,14 +155,14 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 | `SCRAPER_USERNAME` | user name of the metrics scraper | `scraper` |
 | `KEYCLOAK_ADMIN_PASSWORD` | password of the Keycloak admin console (user `admin`, port 8180) | none, required |
 | `ORCHESTRATOR_CLIENT_ID` | client id the orchestrator presents to Keycloak to call the ledger (`transfer-orchestrator`) | none, required |
-| `ORCHESTRATOR_CLIENT_SECRET` | its secret: Keycloak imports it into the realm and the orchestrator presents it; neither starts without it | none, required |
 | `SAGAPAY_FRAUD_VERIFICATION_CODE` | code the sender submits to confirm a blocked transfer; the curl commands below read it from the shell | none, required |
 | `SAGA_CONFIRMATION_WINDOW_MS` | how long a blocked transfer waits for its confirmation, less if its reservation expires first | `120000` |
 | `FRAUD_CONNECTOR_PASSWORD` | password of the database role Debezium reads the fraud outbox with ([Outboxes](#outboxes)) | none, fill in |
 | `ORCHESTRATOR_CONNECTOR_PASSWORD` | the same for the outbox of the orchestrator | none, fill in |
 | `SAGA_SCREENING_TIMEOUT_MS` | how long the orchestrator waits for the fraud verdict | `10000` |
 | `SAGA_CONFIRMATION_RESERVATION_MARGIN_MS` | time kept between a confirmation deadline and the expiry of the reservation | `5000` |
-| `SAGA_RESUMPTION_BATCH_SIZE` | transfers a run of the resumption job takes per kind of work | `100` |
+| `SAGA_RESUMPTION_BATCH_SIZE` | most transfers the resumption job claims at once per kind of work, fewer when they could not all be resumed before the claim expires; a run takes batches until none is full | `100` |
+| `SAGA_RESUMPTION_MAX_PARALLEL_LEDGER_CALLS` | most ledger calls the resumption job of one orchestrator has in flight | `8` |
 | `LEDGER_RESERVATION_TTL_MS` | how long a reservation holds its money, at least 60000 | `300000` |
 | `FRAUD_RULES_VELOCITY_WINDOW_SECONDS` | length of the window the velocity rule counts over | `3600` |
 | `GRAFANA_ADMIN_PASSWORD` | password of the Grafana admin account, with `--profile observability` | none, fill in |
@@ -132,6 +173,7 @@ fail while it is unset, `down`, `ps` and `logs` included, so keep it in `.env`):
 | `SAGAPAY_SEED_MANIFEST` | manifest of the accounts the ledger seeds at startup, mounted read-only into it | `infra/seed/sample-manifest.json` |
 | `KEYCLOAK_REALM_DIR` | directory of the realm file Keycloak imports | `infra/keycloak` |
 | `KEYCLOAK_ENV_FILE` | env file that gives the realm's users their passwords | `infra/keycloak.env` |
+| `SAGAPAY_CERTS_DIR` | absolute path of the directory of the certificates made by `generate-certificates.sh` | `infra/certs` |
 | `MAVEN_MIRROR_URL` | optional Maven mirror used by the image builds | empty |
 
 ### Schema registry
@@ -202,7 +244,7 @@ connector=http://localhost:8083/connectors/orchestrator-outbox
 | no answer | Kafka Connect is down | `compose up -d kafka-connect` |
 | `404`, no such connector | the Kafka data was recreated | `compose run --rm --no-deps orchestrator-debezium-connector-init` |
 | `PAUSED` or `STOPPED` | an operator paused or stopped it | `rest -X PUT $connector/resume` |
-| a `FAILED` task, `password authentication failed` | the password of the database role and the one Kafka Connect reads differ | set `ORCHESTRATOR_CONNECTOR_PASSWORD` in `.env`, then `compose run --rm --no-deps orchestrator-outbox-init` and `compose up -d kafka-connect` |
+| a `FAILED` task, `password authentication failed` | the password of the database role and the one Kafka Connect reads differ | set `ORCHESTRATOR_CONNECTOR_PASSWORD` in `.env`, then `compose run --rm --no-deps orchestrator-outbox-init` and `compose up -d --force-recreate kafka-connect` |
 | a `FAILED` task, another error | the `trace` names it | repair it |
 
 **Restart it.** Once the cause is repaired, `rest -X POST "$connector/restart?includeTasks=true&onlyFailed=true"`. The status must show `RUNNING` for the connector and for its task, the log held by the slot must fall, and the alerts end. PostgreSQL releases the log only while the database is written to: on a database that gets no write, the log and the alert on its size stay until the next one, without growing.
@@ -252,6 +294,12 @@ Then check out the new version and set in `.env`:
 - `ORCHESTRATOR_CONNECTOR_PASSWORD` and `FRAUD_CONNECTOR_PASSWORD`;
 - `ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD` and `FRAUD_OUTBOX_MONITOR_PASSWORD`, if you run the `observability` profile.
 
+Create the [certificates](#certificates) too, which the new version mounts into its containers and does not start without. The script needs openssl:
+
+```bash
+sh infra/scripts/certs/generate-certificates.sh
+```
+
 Then run the commands from the root of the repository:
 
 ```bash
@@ -279,7 +327,7 @@ docker compose --env-file .env -f infra/docker-compose.yml up -d --force-recreat
 
 ### Observability
 
-`docker compose --profile observability up` adds Prometheus, the Kafka exporter, a PostgreSQL exporter for each of the two outbox databases, the OpenTelemetry Collector, Tempo, Loki and Grafana to the stack; a plain `docker compose up` leaves them out. Prometheus (`http://localhost:9090`) scrapes the four services on their management ports with the scraper credential, and Kafka Connect and the three exporters, every 15 seconds, and evaluates the alert rules of `infra/observability/prometheus/alerts.yml`: a shortened confirmation window, a circuit breaker of the gateway that stays open, a connector that is not running (`OutboxConnectorNotRunning`, which names it), a replication slot that retains more than 512 MiB of log (`ReplicationSlotLogRetained`, which names its database) and a database whose exporter is down or returns no replication slot (`ReplicationSlotNotReported`, which names it). A service that is down shows as `up == 0` in Prometheus. Grafana (`http://localhost:3000`) provisions its Prometheus data source and five views from `infra/observability/grafana`: services, saga, Kafka lag, ledger balance and outbox. The outbox view shows, for both connectors, their state and that of their task, the log their slot retains and how far behind they publish; that delay only changes when an event is published, so it can look normal while a connector is stopped. The views are readable without signing in; the admin account is `admin` with `GRAFANA_ADMIN_PASSWORD`. The rules and their tests are checked with `promtool` (`PromtoolRulesTest`). The services export spans to the Collector, which forwards them to Tempo; every service always writes its JSON logs to a rolling file in its own named volume (`LOG_FILE_MAX_SIZE`, default 10MB, and `LOG_FILE_MAX_FILES` rotated files, default 4, both settable in `.env`), which the Collector reads, with its offsets kept in a volume, and forwards to Loki. The standard output of every container is bounded too, by Docker's `json-file` driver at 5 files of 10 MB. Loki, Tempo and the Collector publish no port; Grafana's Tempo and Loki data sources link a trace to its logs and a log line to its trace.
+`docker compose --profile observability up` adds Prometheus, the Kafka exporter, a PostgreSQL exporter for each of the two outbox databases, the OpenTelemetry Collector, Tempo, Loki and Grafana to the stack; a plain `docker compose up` leaves them out. Prometheus (`http://localhost:9090`) scrapes the four services on their management ports with the scraper credential, and Kafka Connect and the three exporters, every 15 seconds, and evaluates the alert rules of `infra/observability/prometheus/alerts.yml`: a shortened confirmation window, a circuit breaker of the gateway that stays open, requests the gateway accepts without a per-user limit, a connector that is not running (`OutboxConnectorNotRunning`, which names it), a replication slot that retains more than 512 MiB of log (`ReplicationSlotLogRetained`, which names its database), a database whose exporter is down or returns no replication slot (`ReplicationSlotNotReported`, which names it) and a certificate of the orchestrator or the ledger with less than 30 days left, or the authority they trust with less than 365 (`CertificateExpiringSoon`, on `ssl_chain_expiry_seconds`, which names the service, the bundle and whether the certificate is presented or trusted). A service that is down shows as `up == 0` in Prometheus. Grafana (`http://localhost:3000`) provisions its Prometheus data source and five views from `infra/observability/grafana`: services, saga, Kafka lag, ledger balance and outbox. The outbox view shows, for both connectors, their state and that of their task, the log their slot retains and how far behind they publish; that delay only changes when an event is published, so it can look normal while a connector is stopped. The views are readable without signing in; the admin account is `admin` with `GRAFANA_ADMIN_PASSWORD`. The rules and their tests are checked with `promtool` (`PromtoolRulesTest`). The services export spans to the Collector, which forwards them to Tempo; every service always writes its JSON logs to a rolling file in its own named volume (`LOG_FILE_MAX_SIZE`, default 10MB, and `LOG_FILE_MAX_FILES` rotated files, default 4, both settable in `.env`), which the Collector reads, with its offsets kept in a volume, and forwards to Loki. The standard output of every container is bounded too, by Docker's `json-file` driver at 5 files of 10 MB. Loki, Tempo and the Collector publish no port; Grafana's Tempo and Loki data sources link a trace to its logs and a log line to its trace.
 
 ### Accounts and users: the manifest
 
@@ -296,8 +344,8 @@ node infra/scripts/seed/generate-realm.mjs --manifest infra/seed/sample-manifest
 
 `node infra/scripts/run/load-run.mjs [--profile functional|reference] [--seed 1] [--run-dir <directory>] [--keep]` runs a k6 workload against a stack of its own. It needs Docker, Node and the development dependencies (`npm ci`), and runs k6 from its image (`K6_IMAGE`, default `grafana/k6:2.4.0`) on the host network.
 
-1. It generates a manifest of synthetic identities, the realm that matches it, a password for each identity and the secrets of the stack into the run directory (`--run-dir`, by default a new directory under the system's temporary directory; a directory inside the repository is refused, so nothing of the run is ever tracked). Only its owner can enter the directory it creates, and the files that hold secrets (`keycloak.env`, `compose.env`) are readable by the owner alone. The directory is bind-mounted into containers: the Docker daemon must see the same path, which a daemon on another machine does not unless the path is shared.
-2. It starts a Compose project of its own (`sagapay-load-<run>`, `infra/docker-compose.yml` with `infra/docker-compose.load.yml`) that publishes only the gateway and Keycloak, on free ports of the loopback address: any other stack on the same Docker host keeps running beside it, untouched. The ledger seeds the run's manifest at startup. The override turns every fraud rule off so that no transfer waits for a confirmation.
+1. It generates a manifest of synthetic identities, the realm that matches it, a password for each identity, the secrets of the stack and its certificates into the run directory (`--run-dir`, by default a new directory under the system's temporary directory; a directory inside the repository is refused, so nothing of the run is ever tracked). Only its owner can enter the directory it creates, and `compose.env`, which holds secrets, is readable by the owner alone. `keycloak.env`, which holds the users' passwords, is readable by all, because Keycloak's container mounts it: the directory keeps the other users of the host out. The directory is bind-mounted into containers: the Docker daemon must see the same path, which a daemon on another machine does not unless the path is shared.
+2. It starts a Compose project of its own (`sagapay-load-<run>`, `infra/docker-compose.yml` with `infra/docker-compose.load.yml`) that publishes only the gateway and Keycloak, on free ports of the loopback address: any other stack on the same Docker host keeps running beside it, untouched. The ledger seeds the run's manifest at startup. All the load comes from one address, so the override exempts the private address ranges from the gateway's [limit per address](#limit-per-address). It also turns every fraud rule off so that no transfer waits for a confirmation.
 3. It prints the active settings (the run's settings and the fraud rules of the resolved Compose file).
 4. It snapshots the ledger's opening state into `snapshot.json` of the run directory: the balance of each account, the balances and the debit and credit postings of each currency.
 5. It runs `infra/load/workload.mjs`, which it has bundled with everything it imports into `workload.js` of the run directory, since k6 resolves no npm package. The k6 identities log in with the `sagapay-cli` client once before the workload and refresh their token a minute before it expires. Each transfer is chosen from the seed and its number alone, so two runs with the same seed send the same sequence: the sender is any identity, the recipient is the hot account for 20 % of the submissions and otherwise follows a Zipf distribution, and 5 % of the submissions repeat the previous one with the same sender, payload and `Idempotency-Key`. The summary is written to `summary.json`. The workload fails (exit code 99) unless every planned transfer was accepted, none was refused and no request was unauthorized; the script exits with the exit code of k6, and stops with an error naming the k6 command when k6 did not run to its end.
@@ -363,11 +411,11 @@ whichever address the token was fetched from, so a browser follows Keycloak's li
 to its hosts file. The services check that issuer and keep fetching keys and service tokens at
 `http://keycloak:8180`.
 
+After 5 failed logins, the realm locks a user's account for 30 minutes, never permanently. The locked account gets the answer of a wrong password, on the token endpoint and on the login page. A successful login, or 12 hours without a failure, starts the count again; a failure that follows the end of a lock within those 12 hours locks the account at once. Keycloak does not import the realm over one it already holds: a container created before the realm file changed needs `--force-recreate`.
+
 ## Running the frontend stack
 
-Set up `.env` and `infra/keycloak.env` as above. From the backend checkout, use Docker
-Compose 2.24.4 or later and point `SAGAPAY_FRONTEND_DIR` at an absolute path to the
-[frontend checkout](https://github.com/lucas-987/sagapay-frontend). For sibling checkouts:
+Set up `.env`, `infra/keycloak.env` and the certificates as above. From the backend checkout, use Docker Compose 2.24.4 or later and point `SAGAPAY_FRONTEND_DIR` at an absolute path to the [frontend checkout](https://github.com/lucas-987/sagapay-frontend). For sibling checkouts:
 
 ```bash
 export SAGAPAY_FRONTEND_DIR="$(realpath ../sagapay-frontend)"

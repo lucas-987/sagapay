@@ -57,7 +57,7 @@ class TransferSagaServiceSettlementMetricsTest {
             transferMetrics,
             new RecordingTransferTracing(),
             Clock.systemUTC(),
-            new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100),
+            new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100, 1, 30000, 500),
             "code");
 
     private Transfer transferIn(TransferStatus status) {

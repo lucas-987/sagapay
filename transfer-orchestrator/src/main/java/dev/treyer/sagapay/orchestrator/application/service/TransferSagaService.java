@@ -53,8 +53,15 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -83,7 +90,22 @@ public class TransferSagaService
     private record Deadline(
             Supplier<List<Transfer>> overdue, Predicate<Transfer> tryFail, TransferFailureReason failureReason) {}
 
-    private record StuckTransferResumption(Supplier<List<Transfer>> stuck, Consumer<Transfer> resume) {}
+    private record StuckTransferResumption(Supplier<List<Transfer>> claimBatch, Consumer<Transfer> resume) {}
+
+    /** What the threads of one resumption run share. */
+    private static final class ResumptionRun {
+        private final AtomicInteger resumedCount = new AtomicInteger();
+        private final AtomicReference<LedgerUnavailableException> outage = new AtomicReference<>();
+        private final Semaphore ledgerCallPermits;
+
+        private ResumptionRun(int maxParallelLedgerCalls) {
+            this.ledgerCallPermits = new Semaphore(maxParallelLedgerCalls);
+        }
+
+        private boolean isStopped() {
+            return outage.get() != null;
+        }
+    }
 
     private final TransferInitiationPort transferInitiation;
     private final TransferLookupPort transferLookup;
@@ -97,7 +119,9 @@ public class TransferSagaService
     private final Clock clock;
     private final long resumptionGracePeriodMs;
     private final int overdueBatchSize;
-    private final int resumptionBatchSize;
+    private final int resumptionClaimSize;
+    private final int maxParallelResumptionLedgerCalls;
+    private final long resumptionClaimDurationMs;
     private final byte[] verificationCode;
 
     public TransferSagaService(
@@ -128,7 +152,9 @@ public class TransferSagaService
         this.clock = clock;
         this.resumptionGracePeriodMs = settings.resumptionGracePeriodMs();
         this.overdueBatchSize = settings.overdueBatchSize();
-        this.resumptionBatchSize = settings.resumptionBatchSize();
+        this.resumptionClaimSize = settings.computeResumptionClaimSize();
+        this.maxParallelResumptionLedgerCalls = settings.maxParallelResumptionLedgerCalls();
+        this.resumptionClaimDurationMs = settings.resumptionClaimDurationMs();
         this.verificationCode = verificationCode.getBytes(StandardCharsets.UTF_8);
     }
 
@@ -333,34 +359,89 @@ public class TransferSagaService
 
     @Override
     public int resumeStuckTransfers() {
+        // Fixed for the whole run: the transfers that become stuck meanwhile wait for the next one,
+        // so that a run under load still ends.
         Instant cutoff = clock.instant().minusMillis(resumptionGracePeriodMs);
         List<StuckTransferResumption> resumptions = List.of(
                 new StuckTransferResumption(
-                        () -> transferBacklog.listStuckInitiatedTransfers(cutoff, resumptionBatchSize),
+                        () -> transferBacklog.markStuckInitiatedTransfersForResumption(
+                                cutoff, resumptionClaimDurationMs, resumptionClaimSize),
                         transfer -> reserveFunds(transfer.getId())),
                 new StuckTransferResumption(
-                        () -> transferBacklog.listStuckClearedTransfers(cutoff, resumptionBatchSize),
+                        () -> transferBacklog.markStuckClearedTransfersForResumption(
+                                cutoff, resumptionClaimDurationMs, resumptionClaimSize),
                         transfer -> postTransfer(transfer.getId())),
                 new StuckTransferResumption(
-                        () -> transferBacklog.listFailedTransfersWithPendingRelease(cutoff, resumptionBatchSize),
+                        () -> transferBacklog.markFailedTransfersWithPendingReleaseForResumption(
+                                cutoff, resumptionClaimDurationMs, resumptionClaimSize),
                         this::releaseReservation));
-        int resumed = 0;
-        try {
-            for (StuckTransferResumption resumption : resumptions) {
-                for (Transfer transfer : resumption.stuck().get()) {
-                    if (tryResumeLoggingFailure(transfer, resumption.resume())) {
-                        resumed++;
+        ResumptionRun run = new ResumptionRun(maxParallelResumptionLedgerCalls);
+        try (ExecutorService ledgerCallers = Executors.newVirtualThreadPerTaskExecutor()) {
+            boolean isBacklogLeft;
+            do {
+                isBacklogLeft = false;
+                for (StuckTransferResumption resumption : resumptions) {
+                    if (!run.isStopped()) {
+                        isBacklogLeft |= tryResumeBatch(resumption, ledgerCallers, run);
                     }
                 }
-            }
-        } catch (LedgerUnavailableException e) {
+            } while (isBacklogLeft && !run.isStopped());
+        }
+        if (run.isStopped()) {
             // The remaining transfers need the same ledger: retry them at the next run.
             log.warn(
                     "ledger unavailable, resumption run stopped early",
-                    kv(LogFields.RESUMED_TRANSFER_COUNT, resumed),
-                    e);
+                    kv(LogFields.RESUMED_TRANSFER_COUNT, run.resumedCount.get()),
+                    run.outage.get());
         }
-        return resumed;
+        return run.resumedCount.get();
+    }
+
+    /**
+     * Resumes one claimed batch and ends its claims, except those of the transfers that failed: they
+     * are retried once their claim expires, and stay out of the way of the others until then.
+     *
+     * @return whether more of this kind may be waiting: the batch was full and not all of it failed.
+     */
+    private boolean tryResumeBatch(
+            StuckTransferResumption resumption, ExecutorService ledgerCallers, ResumptionRun run) {
+        List<Transfer> batch = resumption.claimBatch().get();
+        if (batch.isEmpty()) {
+            return false;
+        }
+        Set<UUID> failed = ConcurrentHashMap.newKeySet();
+        CompletableFuture.allOf(batch.stream()
+                        .map(transfer -> {
+                            // Taken before the thread starts, to keep the order of the batch.
+                            run.ledgerCallPermits.acquireUninterruptibly();
+                            return CompletableFuture.runAsync(
+                                            () -> resumeUnlessStopped(transfer, resumption.resume(), run, failed),
+                                            ledgerCallers)
+                                    .whenComplete((done, failure) -> run.ledgerCallPermits.release());
+                        })
+                        .toArray(CompletableFuture[]::new))
+                .join();
+        transferBacklog.markResumptionsEnded(batch.stream()
+                .map(Transfer::getId)
+                .filter(id -> !failed.contains(id))
+                .toList());
+        return batch.size() == resumptionClaimSize && failed.size() < batch.size();
+    }
+
+    private void resumeUnlessStopped(
+            Transfer transfer, Consumer<Transfer> resume, ResumptionRun run, Set<UUID> failed) {
+        if (run.isStopped()) {
+            return;
+        }
+        try {
+            if (tryResumeLoggingFailure(transfer, resume)) {
+                run.resumedCount.incrementAndGet();
+            } else {
+                failed.add(transfer.getId());
+            }
+        } catch (LedgerUnavailableException e) {
+            run.outage.compareAndSet(null, e);
+        }
     }
 
     /**

@@ -133,7 +133,9 @@ class ComposeLocalStackTest {
                         "APICURIO_DATASOURCE_URL",
                         "jdbc:postgresql://postgres-apicurio:5432/" + database.get("POSTGRES_DB"))
                 .containsEntry("APICURIO_DATASOURCE_USERNAME", database.get("POSTGRES_USER"))
-                .containsEntry("APICURIO_DATASOURCE_PASSWORD", database.get("POSTGRES_PASSWORD"));
+                .containsEntry("APICURIO_DATASOURCE_PASSWORD_FILE", database.get("POSTGRES_PASSWORD_FILE"));
+        assertThat(services.get("apicurio").get("secrets"))
+                .isEqualTo(services.get("postgres-apicurio").get("secrets"));
     }
 
     @Test
@@ -246,17 +248,6 @@ class ComposeLocalStackTest {
         assertThat(ports)
                 .isNotEmpty()
                 .noneMatch(port -> Stream.of(port.split(":")).anyMatch(MANAGEMENT_PORTS::contains));
-    }
-
-    @Test
-    @SuppressWarnings("unchecked")
-    void everyServiceBuiltHereGetsTheScraperPasswordWithNoFallback() throws IOException {
-        Map<String, Map<String, Object>> built = builtServices();
-
-        assertThat(built.values())
-                .allSatisfy(service -> assertThat((Map<String, Object>) service.get("environment"))
-                        .containsEntry("SCRAPER_PASSWORD", "${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}")
-                        .containsEntry("SCRAPER_USERNAME", "${SCRAPER_USERNAME:-scraper}"));
     }
 
     private static Map<String, Map<String, Object>> builtServices() throws IOException {

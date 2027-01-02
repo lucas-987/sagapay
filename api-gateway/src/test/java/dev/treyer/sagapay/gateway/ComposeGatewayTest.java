@@ -1,6 +1,5 @@
 package dev.treyer.sagapay.gateway;
 
-import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 
@@ -47,17 +46,19 @@ class ComposeGatewayTest {
     }
 
     @Test
-    void theGatewayHasNoStoreOfItsOwn() throws IOException {
-        // Its log files are the only thing it keeps: no data store.
+    @SuppressWarnings("unchecked")
+    void theOnlyStoreOfTheGatewayIsARedisOfItsOwnForItsCounters() throws IOException {
+        // Its log files are the only thing it keeps itself.
         assertThat(gateway().get("volumes")).isEqualTo(List.of("api-gateway-logs:/var/log/sagapay"));
-        assertThat(services().keySet()).noneMatch(name -> name.contains("gateway") && !name.equals("api-gateway"));
-        assertThat(gateway().get("depends_on"))
-                .asInstanceOf(InstanceOfAssertFactories.MAP)
-                .containsOnlyKeys(
-                        "keycloak",
-                        "transfer-orchestrator",
-                        "ledger-accounts-service",
-                        "orchestrator-debezium-connector-init");
+        Map<String, Object> store = (Map<String, Object>) services().get("redis-gateway");
+        assertThat(store.get("image")).isEqualTo("redis:7.4-alpine");
+        assertThat(store.get("ports")).isEqualTo(List.of("127.0.0.1:6380:6379"));
+        // The counters live a few seconds: nothing of them is written to disk.
+        assertThat(store.get("command")).isEqualTo(List.of("redis-server", "--save", "", "--appendonly", "no"));
+        assertThat(environmentOf("api-gateway"))
+                .containsEntry("SPRING_DATA_REDIS_HOST", "redis-gateway")
+                .containsEntry("SPRING_DATA_REDIS_PORT", 6379);
+        assertThat(environmentOf("fraud-detection-service")).containsEntry("SPRING_DATA_REDIS_HOST", "redis");
     }
 
     @Test
@@ -80,12 +81,14 @@ class ComposeGatewayTest {
     }
 
     @Test
-    void theGatewayStartsOnceTheServicesItRoutesToAreHealthyAndTheOutboxSlotExists() throws IOException {
+    void theGatewayStartsOnceKeycloakItsRedisItsServicesAreHealthyAndTheOutboxSlotExists() throws IOException {
         Map<String, Object> healthy = Map.of("condition", "service_healthy");
 
         assertThat(gateway().get("depends_on"))
                 .isEqualTo(Map.of(
                         "keycloak",
+                        healthy,
+                        "redis-gateway",
                         healthy,
                         "transfer-orchestrator",
                         healthy,

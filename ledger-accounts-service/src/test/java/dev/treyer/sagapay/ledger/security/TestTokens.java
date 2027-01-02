@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.ledger.security;
 
 import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
@@ -20,6 +21,7 @@ import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Tokens signed with keys generated for the test JVM only: no private key is committed. A
@@ -53,12 +55,20 @@ public final class TestTokens {
     /** The credential of a gRPC client of the ledger: a valid service token. */
     public static ClientInterceptor serviceCredentials() {
         Metadata headers = new Metadata();
-        headers.put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), "Bearer " + token().build());
+        headers.put(
+                Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER),
+                "Bearer " + serviceToken().build());
         return MetadataUtils.newAttachHeadersInterceptor(headers);
     }
 
     public static Builder token() {
         return new Builder();
+    }
+
+    /** A token as the orchestrator obtains it: bound to its certificate. */
+    public static Builder serviceToken() {
+        return token().boundToCertificate(
+                        TestCertificates.thumbprint(TestCertificates.shared().resolve("transfer-orchestrator")));
     }
 
     public static final class Builder {
@@ -70,6 +80,9 @@ public final class TestTokens {
         private String keyId = KEY_ID;
         private String subject = "service-account-test";
         private Instant expiresAt = Instant.now().plusSeconds(300);
+        private Object confirmation;
+        private JOSEObjectType type;
+        private Instant notBefore;
 
         public Builder signedByAnotherKey() {
             this.key = OTHER_KEY;
@@ -104,6 +117,29 @@ public final class TestTokens {
             return this;
         }
 
+        /** The confirmation claim of a token bound to a client certificate (RFC 8705). */
+        public Builder boundToCertificate(String thumbprint) {
+            return confirmation(Map.of("x5t#S256", thumbprint));
+        }
+
+        /** The {@code cnf} claim as given, well formed or not. Null leaves the claim out. */
+        public Builder confirmation(Object confirmation) {
+            this.confirmation = confirmation;
+            return this;
+        }
+
+        /** The {@code typ} header, which a token carries none of by default. */
+        public Builder type(String type) {
+            this.type = new JOSEObjectType(type);
+            return this;
+        }
+
+        public Builder notYetValid() {
+            this.notBefore = Instant.now().plusSeconds(3600);
+            this.expiresAt = notBefore.plusSeconds(300);
+            return this;
+        }
+
         public Builder expired() {
             this.expiresAt = Instant.now().minusSeconds(3600);
             return this;
@@ -117,11 +153,21 @@ public final class TestTokens {
                         .audience(audience)
                         .issueTime(Date.from(expiresAt.minusSeconds(7200)))
                         .expirationTime(Date.from(expiresAt));
+                if (notBefore != null) {
+                    claims.notBeforeTime(Date.from(notBefore));
+                }
                 if (scope != null) {
                     claims.claim("scope", scope);
                 }
+                if (confirmation != null) {
+                    claims.claim("cnf", confirmation);
+                }
                 SignedJWT jwt = new SignedJWT(
-                        new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(keyId).build(), claims.build());
+                        new JWSHeader.Builder(JWSAlgorithm.RS256)
+                                .keyID(keyId)
+                                .type(type)
+                                .build(),
+                        claims.build());
                 jwt.sign(new RSASSASigner((RSAPrivateKey) key.getPrivate()));
                 return jwt.serialize();
             } catch (JOSEException e) {

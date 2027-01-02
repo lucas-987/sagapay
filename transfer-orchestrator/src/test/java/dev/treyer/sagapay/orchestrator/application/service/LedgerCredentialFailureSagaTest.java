@@ -11,6 +11,7 @@ import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
 import dev.treyer.sagapay.ledger.v1.ReserveFundsResponse;
 import dev.treyer.sagapay.orchestrator.TestcontainersConfiguration;
 import dev.treyer.sagapay.orchestrator.adapter.in.scheduler.TransferResumptionJob;
+import dev.treyer.sagapay.orchestrator.adapter.out.ledger.grpc.LedgerGrpcConnection;
 import dev.treyer.sagapay.orchestrator.adapter.out.ledger.grpc.LedgerTokenProvider;
 import dev.treyer.sagapay.orchestrator.adapter.out.ledger.grpc.LedgerTokenUnavailableException;
 import dev.treyer.sagapay.orchestrator.adapter.out.persistence.postgres.TransferJpaRepository;
@@ -246,6 +247,9 @@ class LedgerCredentialFailureSagaTest {
 
             @Override
             public void drop() {}
+
+            @Override
+            public void renewCertificate() {}
         }
 
         /** An in-process ledger that records what reaches its handlers, and refuses as the test says. */
@@ -349,11 +353,16 @@ class LedgerCredentialFailureSagaTest {
         }
 
         @Bean(destroyMethod = "shutdownNow")
-        @Primary
         ManagedChannel inProcessLedgerChannel(Server inProcessLedger) {
             return InProcessChannelBuilder.forName("credential-saga-ledger")
                     .directExecutor()
                     .build();
+        }
+
+        @Bean
+        @Primary
+        LedgerGrpcConnection inProcessLedgerConnection(ManagedChannel inProcessLedgerChannel) {
+            return new LedgerGrpcConnection(inProcessLedgerChannel);
         }
     }
 }

@@ -51,7 +51,13 @@ import static org.mockito.Mockito.when;
 @ExtendWith(OutputCaptureExtension.class)
 @Import({TestcontainersConfiguration.class, TransferResumptionTraceTest.Recording.class})
 // Only the explicit calls may run the job.
-@TestPropertySource(properties = {"saga.resumption.grace-period-ms=0", "saga.resumption.interval-ms=3600000"})
+// A run that stops early is read with one call at a time, which fixes how many start.
+@TestPropertySource(
+        properties = {
+            "saga.resumption.grace-period-ms=0",
+            "saga.resumption.interval-ms=3600000",
+            "saga.resumption.max-parallel-ledger-calls=1"
+        })
 class TransferResumptionTraceTest {
 
     private static final AttributeKey<String> TRANSFER_ID = AttributeKey.stringKey("transfer.id");

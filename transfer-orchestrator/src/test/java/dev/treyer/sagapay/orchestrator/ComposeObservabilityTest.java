@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.orchestrator;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -73,10 +74,7 @@ class ComposeObservabilityTest {
                                 INFRA.resolve("docker-compose.yml").toString()),
                         Stream.concat(Stream.of(composeArguments), Stream.of("config", "--services")))
                 .toList();
-        ProcessBuilder builder = new ProcessBuilder(command);
-        builder.environment().put("SCRAPER_PASSWORD", "any");
-        builder.environment().put("ORCHESTRATOR_CLIENT_SECRET", "any");
-        Process process = builder.start();
+        Process process = new ProcessBuilder(command).start();
         String services = new String(process.getInputStream().readAllBytes());
         assertThat(process.waitFor()).isZero();
         return new TreeSet<>(List.of(services.split("\\R")));
@@ -409,20 +407,20 @@ class ComposeObservabilityTest {
     void theMonitoringRoleIsCreatedByTheScriptOfTheStackWithTheOwnerOfTheDatabases() throws IOException {
         Map<String, Object> init = servicesOfCompose().get("outbox-monitor-init");
 
-        assertThat(environmentOf(init))
-                .isEqualTo(Map.of(
-                        "PGUSER", "${SAGAPAY_DB_USERNAME:-sagapay}",
-                        "ORCHESTRATOR_DB_PASSWORD", "${ORCHESTRATOR_DB_PASSWORD}",
-                        "FRAUD_DB_PASSWORD", "${FRAUD_DB_PASSWORD}",
-                        "ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD", "${ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD:-}",
-                        "FRAUD_OUTBOX_MONITOR_PASSWORD", "${FRAUD_OUTBOX_MONITOR_PASSWORD:-}"));
+        assertThat(environmentOf(init)).isEqualTo(Map.of("PGUSER", "${SAGAPAY_DB_USERNAME:-sagapay}"));
+        assertThat(init.get("secrets"))
+                .isEqualTo(List.of(
+                        "orchestrator_db_password",
+                        "fraud_db_password",
+                        "orchestrator_outbox_monitor_password",
+                        "fraud_outbox_monitor_password"));
         assertThat(init.get("command"))
                 .isEqualTo(List.of(
                         "sh",
                         "-c",
-                        "PGHOST=postgres-orchestrator PGDATABASE=orchestrator_svc PGPASSWORD=\"$$ORCHESTRATOR_DB_PASSWORD\""
+                        "PGHOST=postgres-orchestrator PGDATABASE=orchestrator_svc"
                                 + " sh /monitoring/create-outbox-monitor.sh orchestrator &&"
-                                + " PGHOST=postgres-fraud PGDATABASE=fraud_svc PGPASSWORD=\"$$FRAUD_DB_PASSWORD\""
+                                + " PGHOST=postgres-fraud PGDATABASE=fraud_svc"
                                 + " sh /monitoring/create-outbox-monitor.sh fraud"));
         assertThat(init.get("volumes")).isEqualTo(List.of("./observability/postgres-exporter:/monitoring:ro"));
     }
@@ -436,17 +434,18 @@ class ComposeObservabilityTest {
     @ParameterizedTest(name = "{0} reads {1} with the monitoring role once it exists, and publishes no port")
     @CsvSource({
         "postgres-orchestrator-exporter, postgres-orchestrator:5432/orchestrator_svc?sslmode=disable,"
-                + " orchestrator_outbox_monitor, ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD",
+                + " orchestrator_outbox_monitor, orchestrator_outbox_monitor_password",
         "postgres-fraud-exporter, postgres-fraud:5432/fraud_svc?sslmode=disable,"
-                + " fraud_outbox_monitor, FRAUD_OUTBOX_MONITOR_PASSWORD"
+                + " fraud_outbox_monitor, fraud_outbox_monitor_password"
     })
     void eachDatabaseHasAnExporterThatReadsItWithItsMonitoringRole(
-            String service, String database, String role, String password) throws IOException {
+            String service, String database, String role, String secret) throws IOException {
         Map<String, Object> exporter = servicesOfCompose().get(service);
 
         assertThat(exporter.get("command")).isEqualTo(List.of("--datasource.uri=" + database));
         assertThat(environmentOf(exporter))
-                .isEqualTo(Map.of("DATA_SOURCE_USER", role, "DATA_SOURCE_PASS", "${" + password + ":-}"));
+                .isEqualTo(Map.of("DATA_SOURCE_USER", role, "DATA_SOURCE_PASS_FILE", "/run/secrets/" + secret));
+        assertThat(exporter.get("secrets")).isEqualTo(List.of(secret));
         assertThat(exporter.get("depends_on"))
                 .isEqualTo(Map.of("outbox-monitor-init", Map.of("condition", "service_completed_successfully")));
         assertThat(exporter).doesNotContainKey("ports");
@@ -602,27 +601,49 @@ class ComposeObservabilityTest {
                 .toList();
     }
 
-    @Test
-    void grafanaRefusesToStartWithoutAnAdminPassword() throws Exception {
-        Map<String, Object> grafana = servicesOfCompose().get("grafana");
-        List<?> command = (List<?>) grafana.get("command");
+    @ParameterizedTest(name = "grafana refuses to start with a secret file that is {0}")
+    @ValueSource(strings = {"missing", "empty"})
+    void grafanaRefusesToStartWithoutAnAdminPassword(String state, @TempDir Path secrets) throws Exception {
+        Path secret = secrets.resolve("grafana_admin_password");
+        if (state.equals("empty")) {
+            Files.createFile(secret);
+        }
 
+        assertThat(runGrafanaStartCommand(secret))
+                .isEqualTo(new StartResult(1, "", "set GRAFANA_ADMIN_PASSWORD in .env\n"));
+    }
+
+    @Test
+    void grafanaStartsWithAnAdminPassword(@TempDir Path secrets) throws Exception {
+        Path secret = Files.writeString(secrets.resolve("grafana_admin_password"), "admin-password");
+
+        assertThat(runGrafanaStartCommand(secret)).isEqualTo(new StartResult(0, "grafana started\n", ""));
+    }
+
+    private record StartResult(int status, String output, String errors) {}
+
+    /** The shipped command, on a secret file of the test, with an echo in place of Grafana's start script. */
+    private static StartResult runGrafanaStartCommand(Path secret) throws IOException, InterruptedException {
+        Map<String, Object> grafana = servicesOfCompose().get("grafana");
         assertThat(grafana.get("environment"))
                 .isEqualTo(Map.of(
-                        "GRAFANA_ADMIN_PASSWORD", "${GRAFANA_ADMIN_PASSWORD:-}",
+                        "GF_SECURITY_ADMIN_PASSWORD__FILE", "/run/secrets/grafana_admin_password",
                         "GF_AUTH_ANONYMOUS_ENABLED", "true",
                         "GF_AUTH_ANONYMOUS_ORG_ROLE", "Viewer",
                         "GF_ANALYTICS_REPORTING_ENABLED", "false"));
         assertThat(grafana.get("entrypoint")).isEqualTo(List.of("/bin/sh", "-c"));
-        assertThat(command).hasSize(1);
+        String command = """
+                [ -s /run/secrets/grafana_admin_password ] || { echo "set GRAFANA_ADMIN_PASSWORD in .env" >&2; exit 1; }
+                exec /run.sh
+                """;
+        assertThat(grafana.get("command")).isEqualTo(List.of(command));
 
-        ProcessBuilder builder = new ProcessBuilder("/bin/sh", "-c", ((String) command.getFirst()).replace("$$", "$"));
-        builder.environment().put("GRAFANA_ADMIN_PASSWORD", "");
-        Process process = builder.start();
-        String refusal = new String(process.getErrorStream().readAllBytes());
-
-        assertThat(process.waitFor()).isEqualTo(1);
-        assertThat(refusal).isEqualTo("set GRAFANA_ADMIN_PASSWORD in .env\n");
+        String script = command.replace("/run/secrets/grafana_admin_password", secret.toString())
+                .replace("/run.sh", "echo grafana started");
+        Process process = new ProcessBuilder("/bin/sh", "-c", script).start();
+        String output = new String(process.getInputStream().readAllBytes());
+        String errors = new String(process.getErrorStream().readAllBytes());
+        return new StartResult(process.waitFor(), output, errors);
     }
 
     @Test

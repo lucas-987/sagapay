@@ -11,5 +11,6 @@ node_modules/
 .DS_Store
 
 # local secrets — never committed
+infra/certs/
 .env
 *.env

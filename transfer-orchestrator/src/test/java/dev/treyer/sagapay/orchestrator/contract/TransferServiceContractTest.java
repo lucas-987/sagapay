@@ -16,7 +16,7 @@ class TransferServiceContractTest {
 
     @Test
     void sendingATransferDeclaresNo409() {
-        assertThat(sendResponses().keySet()).containsExactly("202", "400", "401", "422", "503", "default");
+        assertThat(sendResponses().keySet()).containsExactly("202", "400", "401", "422", "429", "503", "default");
     }
 
     @Test

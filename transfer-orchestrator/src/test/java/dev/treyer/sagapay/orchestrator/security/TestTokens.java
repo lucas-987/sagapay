@@ -15,6 +15,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.Date;
+import java.util.Map;
 import java.util.UUID;
 
 /** Tokens signed with a key generated for the test JVM only: no private key is committed. */
@@ -48,7 +49,10 @@ public final class TestTokens {
         return new JWKSet(key).toString();
     }
 
-    /** What the orchestrator would fetch with its own credential to call the ledger's gRPC API. */
+    /**
+     * What the orchestrator would fetch with its own certificate to call the ledger's gRPC API: bound
+     * to that certificate, which the calls then have to present.
+     */
     public static String ledgerServiceToken() {
         return sign(
                 TEST_KEY, "service-account-orchestrator", ISSUER, Instant.now().plusSeconds(300), true);
@@ -90,7 +94,14 @@ public final class TestTokens {
                     .issueTime(Date.from(expiresAt.minusSeconds(7200)))
                     .expirationTime(Date.from(expiresAt));
             if (forTheLedgerGrpcApi) {
-                builder.audience(LEDGER_AUDIENCE).claim("scope", "openid " + LEDGER_SCOPE);
+                builder.audience(LEDGER_AUDIENCE)
+                        .claim("scope", "openid " + LEDGER_SCOPE)
+                        .claim(
+                                "cnf",
+                                Map.of(
+                                        "x5t#S256",
+                                        TestCertificates.thumbprint(
+                                                TestCertificates.shared().resolve("transfer-orchestrator"))));
             }
             SignedJWT jwt = new SignedJWT(
                     new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KEY_ID).build(), builder.build());

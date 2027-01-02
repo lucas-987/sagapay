@@ -76,6 +76,37 @@ tests:
         exp_alerts: []
 
   - interval: 15s
+    name: requests accepted without a per-user limit raise an alert that ends once Redis counts again
+    input_series:
+      - series: 'ratelimit_check_skipped_total{application="api-gateway"}'
+        values: "0+0x4 5 10 15+0x20"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: GatewayUserLimitUnavailable
+        exp_alerts: []
+      - eval_time: 1m30s
+        alertname: GatewayUserLimitUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              application: api-gateway
+            exp_annotations:
+              summary: "The gateway accepts requests without a per-user limit: its Redis does not answer in time"
+      - eval_time: 3m
+        alertname: GatewayUserLimitUnavailable
+        exp_alerts: []
+
+  - interval: 15s
+    name: a gateway that counts every request raises no alert
+    input_series:
+      - series: 'ratelimit_check_skipped_total{application="api-gateway"}'
+        values: "3+0x20"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: GatewayUserLimitUnavailable
+        exp_alerts: []
+
+  - interval: 15s
     name: two running connectors raise no alert
     input_series:
       - series: 'kafka_connect_connector_status{connector="orchestrator-outbox",status="running"}'
@@ -384,3 +415,59 @@ tests:
               database: orchestrator_svc
             exp_annotations:
               summary: "No replication slot of the database orchestrator_svc is reported: the log it retains is not watched"
+
+  - interval: 1m
+    name: a certificate raises an alert with less than 30 days left when a service presents it and less than 365 when it trusts it
+    input_series:
+      - series: 'ssl_chain_expiry_seconds{application="transfer-orchestrator",bundle="ledger-auth",chain="ssl",certificate="1a",source="keystore"}'
+        values: "2591999+0x5"
+      - series: 'ssl_chain_expiry_seconds{application="ledger-accounts-service",bundle="ledger-grpc",chain="ssl",certificate="2b",source="keystore"}'
+        values: "2592000+0x5"
+      - series: 'ssl_chain_expiry_seconds{application="ledger-accounts-service",bundle="ledger-grpc",chain="ssl",certificate="3c",source="keystore"}'
+        values: "-60+0x5"
+      - series: 'ssl_chain_expiry_seconds{application="transfer-orchestrator",bundle="ledger-auth",chain="ssl",certificate="4d",source="truststore"}'
+        values: "31535999+0x5"
+      - series: 'ssl_chain_expiry_seconds{application="ledger-accounts-service",bundle="ledger-grpc",chain="ssl",certificate="5e",source="truststore"}'
+        values: "31536000+0x5"
+      - series: 'ssl_chain_expiry_seconds{application="ledger-accounts-service",bundle="ledger-grpc-server",chain="ssl",certificate="6f",source="truststore"}'
+        values: "-60+0x5"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: CertificateExpiringSoon
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              application: transfer-orchestrator
+              bundle: ledger-auth
+              chain: ssl
+              certificate: 1a
+              source: keystore
+            exp_annotations:
+              summary: "A certificate of the keystore of transfer-orchestrator (bundle ledger-auth) is due for renewal or has expired"
+          - exp_labels:
+              severity: warning
+              application: ledger-accounts-service
+              bundle: ledger-grpc
+              chain: ssl
+              certificate: 3c
+              source: keystore
+            exp_annotations:
+              summary: "A certificate of the keystore of ledger-accounts-service (bundle ledger-grpc) is due for renewal or has expired"
+          - exp_labels:
+              severity: warning
+              application: transfer-orchestrator
+              bundle: ledger-auth
+              chain: ssl
+              certificate: 4d
+              source: truststore
+            exp_annotations:
+              summary: "A certificate of the truststore of transfer-orchestrator (bundle ledger-auth) is due for renewal or has expired"
+          - exp_labels:
+              severity: warning
+              application: ledger-accounts-service
+              bundle: ledger-grpc-server
+              chain: ssl
+              certificate: 6f
+              source: truststore
+            exp_annotations:
+              summary: "A certificate of the truststore of ledger-accounts-service (bundle ledger-grpc-server) is due for renewal or has expired"

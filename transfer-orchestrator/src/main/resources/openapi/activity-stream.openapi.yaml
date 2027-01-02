@@ -38,6 +38,7 @@ paths:
                   - $ref: '#/components/schemas/TransferBlockedEvent'
                   - $ref: '#/components/schemas/TransferFailedEvent'
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         default: { $ref: '#/components/responses/InternalError' }
 
 components:
@@ -53,6 +54,21 @@ components:
       headers:
         WWW-Authenticate:
           schema: { type: string }
+    TooManyRequests:
+      description: >-
+        the caller sends too many requests: retry after the number of seconds of Retry-After (code
+        TOO_MANY_REQUESTS)
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  status: { const: 429 }
+                  code: { enum: [TOO_MANY_REQUESTS] }
     InternalError:
       description: >-
         an unexpected failure (code INTERNAL_ERROR); the status is fixed at 500 so that no other

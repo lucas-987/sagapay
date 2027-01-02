@@ -16,7 +16,7 @@ writeFileSync(
   [
     'LEDGER_DB_PASSWORD=a', 'ORCHESTRATOR_DB_PASSWORD=a', 'FRAUD_DB_PASSWORD=a', 'APICURIO_DB_PASSWORD=a', 'LEDGER_APP_PASSWORD=a', 'ORCHESTRATOR_APP_PASSWORD=a', 'FRAUD_APP_PASSWORD=a',
     'SCRAPER_PASSWORD=a', 'KEYCLOAK_ADMIN_PASSWORD=a', 'ORCHESTRATOR_CLIENT_ID=transfer-orchestrator',
-    'ORCHESTRATOR_CLIENT_SECRET=a', 'SAGAPAY_FRAUD_VERIFICATION_CODE=a',
+    'SAGAPAY_FRAUD_VERIFICATION_CODE=a',
   ].join('\n'),
 );
 
@@ -36,6 +36,7 @@ const resolvedConfig = () =>
           SAGAPAY_SEED_MANIFEST: '/run/manifest.json',
           KEYCLOAK_REALM_DIR: '/run/realm',
           KEYCLOAK_ENV_FILE: join(RUN_DIRECTORY, 'keycloak.env'),
+          SAGAPAY_CERTS_DIR: '/run/certs',
           LOAD_GATEWAY_PORT: '18080',
           LOAD_KEYCLOAK_PORT: '18180',
         },
@@ -64,6 +65,10 @@ describe('the load override of the Compose file', () => {
     }
   });
 
+  it('exempts the addresses a load run can reach the gateway from, which the local stack does not', () => {
+    assert.equal(services['api-gateway'].environment.GATEWAY_EXEMPT_ADDRESSES, '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16');
+  });
+
   it('turns every fraud rule off and puts the flag threshold out of reach of a score', () => {
     const rules = Object.fromEntries(
       Object.entries(services['fraud-detection-service'].environment).filter(([name]) => name.startsWith('FRAUD_RULES_')),
@@ -88,11 +93,24 @@ describe('the load override of the Compose file', () => {
     );
   });
 
+  it('mounts the certificates of the run that are Keycloak’s, and no other service’s, read-only into Keycloak', () => {
+    const { source, read_only, bind } = services.keycloak.volumes.find((volume) => volume.target === '/etc/sagapay/certs');
+
+    assert.deepEqual([source, read_only, bind.create_host_path ?? false], ['/run/certs/keycloak', true, false]);
+  });
+
+  it('mounts the certificates of the run that are the ledger’s, and no other service’s, read-only into the ledger', () => {
+    const { source, read_only, bind } = services['ledger-accounts-service'].volumes.find((volume) => volume.target === '/etc/sagapay/certs');
+
+    assert.deepEqual([source, read_only, bind.create_host_path ?? false], ['/run/certs/ledger-accounts-service', true, false]);
+  });
+
   it('keeps the defaults of the local stack when the override is not applied: the sample manifest and the fixed Keycloak port', () => {
     const local = JSON.parse(
       execFileSync('docker', ['compose', '--env-file', COMPOSE_ENVIRONMENT, '-f', infra('docker-compose.yml'), 'config', '--format', 'json'], {
         encoding: 'utf8',
-        env: { ...process.env, KEYCLOAK_ENV_FILE: join(RUN_DIRECTORY, 'keycloak.env') },
+        // A certificates directory of the caller's would stand in for the default under test.
+        env: { ...process.env, SAGAPAY_CERTS_DIR: undefined, KEYCLOAK_ENV_FILE: join(RUN_DIRECTORY, 'keycloak.env') },
       }),
     ).services;
 
@@ -101,5 +119,7 @@ describe('the load override of the Compose file', () => {
       infra('seed/sample-manifest.json'),
     );
     assert.deepEqual(publishedPorts(local.keycloak), ['127.0.0.1:8180:8180']);
+    assert.equal(local['api-gateway'].environment.GATEWAY_EXEMPT_ADDRESSES, undefined);
+    assert.equal(local.keycloak.volumes.find((volume) => volume.target === '/etc/sagapay/certs').source, infra('certs/keycloak'));
   });
 });

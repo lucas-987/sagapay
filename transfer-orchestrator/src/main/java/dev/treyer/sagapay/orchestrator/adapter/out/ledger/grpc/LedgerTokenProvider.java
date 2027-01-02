@@ -8,4 +8,10 @@ public interface LedgerTokenProvider {
 
     /** Forgets the token the ledger refused, so that the next call asks for a new one. */
     void drop();
+
+    /**
+     * The orchestrator's certificate was renewed: forgets the token bound to the previous one, and
+     * asks for the next one with the renewed certificate.
+     */
+    void renewCertificate();
 }

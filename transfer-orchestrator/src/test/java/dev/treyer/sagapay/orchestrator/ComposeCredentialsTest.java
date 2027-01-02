@@ -32,9 +32,6 @@ class ComposeCredentialsTest {
 
     private static final String INTERNAL_JWKS = "http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs";
 
-    private static final String SECRET_REQUIRED =
-            "${ORCHESTRATOR_CLIENT_SECRET:?set ORCHESTRATOR_CLIENT_SECRET in .env}";
-
     @SuppressWarnings("unchecked")
     private static Map<String, Object> serviceOf(String service) throws IOException {
         try (Reader reader = Files.newBufferedReader(COMPOSE_FILE)) {
@@ -53,18 +50,40 @@ class ComposeCredentialsTest {
     }
 
     @Test
-    void theOrchestratorGetsItsClientIdAndSecretWithNoFallback() throws IOException {
-        Map<String, Object> environment = environmentOf("transfer-orchestrator");
-
-        assertThat(environment)
+    void theOrchestratorGetsItsClientIdWithNoFallbackAndTheTlsTokenAddress() throws IOException {
+        assertThat(environmentOf("transfer-orchestrator"))
                 .containsEntry("ORCHESTRATOR_CLIENT_ID", "${ORCHESTRATOR_CLIENT_ID}")
-                .containsEntry("ORCHESTRATOR_CLIENT_SECRET", SECRET_REQUIRED)
-                .containsEntry("OAUTH2_TOKEN_URI", "http://keycloak:8180/realms/sagapay/protocol/openid-connect/token");
+                .containsEntry(
+                        "OAUTH2_TOKEN_URI", "https://keycloak:8443/realms/sagapay/protocol/openid-connect/token");
     }
 
     @Test
-    void keycloakImportsTheSameSecretIntoTheRealm() throws IOException {
-        assertThat(environmentOf("keycloak")).containsEntry("ORCHESTRATOR_CLIENT_SECRET", SECRET_REQUIRED);
+    @SuppressWarnings("unchecked")
+    void theOrchestratorMountsItsOwnCertificatesAndNoOtherServices() throws IOException {
+        assertThat((List<Object>) serviceOf("transfer-orchestrator").get("volumes"))
+                .containsExactlyInAnyOrder(
+                        "transfer-orchestrator-logs:/var/log/sagapay",
+                        Map.of(
+                                "type", "bind",
+                                "source", "${SAGAPAY_CERTS_DIR:-./certs}/transfer-orchestrator",
+                                "target", "/etc/sagapay/certs",
+                                "read_only", true,
+                                "bind", Map.of("create_host_path", false)));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void theLedgerMountsItsOwnCertificatesAndNoOtherServices() throws IOException {
+        assertThat((List<Object>) serviceOf("ledger-accounts-service").get("volumes"))
+                .containsExactlyInAnyOrder(
+                        "${SAGAPAY_SEED_MANIFEST:-./seed/sample-manifest.json}:/seed/manifest.json:ro",
+                        "ledger-accounts-service-logs:/var/log/sagapay",
+                        Map.of(
+                                "type", "bind",
+                                "source", "${SAGAPAY_CERTS_DIR:-./certs}/ledger-accounts-service",
+                                "target", "/etc/sagapay/certs",
+                                "read_only", true,
+                                "bind", Map.of("create_host_path", false)));
     }
 
     @Test
@@ -105,8 +124,7 @@ class ComposeCredentialsTest {
     }
 
     @Test
-    void theEnvExampleDeclaresTheOrchestratorsClientIdAndAnEmptyClientSecret() throws IOException {
-        assertThat(Files.readAllLines(ENV_EXAMPLE_FILE))
-                .contains("ORCHESTRATOR_CLIENT_ID=transfer-orchestrator", "ORCHESTRATOR_CLIENT_SECRET=");
+    void theEnvExampleDeclaresTheOrchestratorsClientId() throws IOException {
+        assertThat(Files.readAllLines(ENV_EXAMPLE_FILE)).contains("ORCHESTRATOR_CLIENT_ID=transfer-orchestrator");
     }
 }

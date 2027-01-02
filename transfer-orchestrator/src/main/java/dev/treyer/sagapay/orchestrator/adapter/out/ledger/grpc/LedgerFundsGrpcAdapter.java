@@ -16,7 +16,6 @@ import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
-import io.grpc.Channel;
 import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
 import io.grpc.Status;
@@ -24,12 +23,15 @@ import io.grpc.StatusRuntimeException;
 import io.grpc.stub.MetadataUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 import static net.logstash.logback.argument.StructuredArguments.kv;
 
@@ -53,57 +55,65 @@ public class LedgerFundsGrpcAdapter implements LedgerFundsPort {
 
     private static final Logger log = LoggerFactory.getLogger(LedgerFundsGrpcAdapter.class);
     private static final Metadata.Key<String> AUTHORIZATION =
-            Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER);
+            Metadata.Key.of(HttpHeaders.AUTHORIZATION, Metadata.ASCII_STRING_MARSHALLER);
 
+    private final LedgerGrpcConnection ledgerConnection;
     private final LedgerServiceGrpc.LedgerServiceBlockingStub stub;
     private final long deadlineMs;
-    private final LedgerTokenProvider tokens;
-    private final LedgerRejectedCallTracer rejectedCalls;
+    private final LedgerTokenProvider tokenProvider;
+    private final LedgerRejectedCallTracer rejectedCallTracer;
 
     public LedgerFundsGrpcAdapter(
-            Channel ledgerChannel,
+            LedgerGrpcConnection ledgerConnection,
             LedgerProperties properties,
-            LedgerTokenProvider tokens,
-            LedgerRejectedCallTracer rejectedCalls) {
-        this.stub = LedgerServiceGrpc.newBlockingStub(ledgerChannel);
+            LedgerTokenProvider tokenProvider,
+            LedgerRejectedCallTracer rejectedCallTracer) {
+        this.ledgerConnection = ledgerConnection;
+        this.stub = LedgerServiceGrpc.newBlockingStub(ledgerConnection);
         this.deadlineMs = properties.grpc().deadlineMs();
-        this.tokens = tokens;
-        this.rejectedCalls = rejectedCalls;
+        this.tokenProvider = tokenProvider;
+        this.rejectedCallTracer = rejectedCallTracer;
     }
 
     /**
      * Always the service's own token, never the caller's: the ledger's API is for services. The
      * token is fetched before the deadline starts, which then covers the call alone.
      */
-    private LedgerServiceGrpc.LedgerServiceBlockingStub authenticated() {
+    private LedgerServiceGrpc.LedgerServiceBlockingStub newAuthenticatedStub() {
         String token;
         try {
-            token = tokens.token();
+            token = tokenProvider.token();
         } catch (LedgerTokenUnavailableException e) {
             throw new LedgerUnavailableException(e);
         }
         Metadata headers = new Metadata();
-        headers.put(AUTHORIZATION, "Bearer " + token);
+        headers.put(AUTHORIZATION, OAuth2AccessToken.TokenType.BEARER.getValue() + " " + token);
         return stub.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
                 .withDeadlineAfter(deadlineMs, TimeUnit.MILLISECONDS);
+    }
+
+    /** The token is fetched and sent on a connection made with the same certificate. */
+    private <R> R callLedger(Function<LedgerServiceGrpc.LedgerServiceBlockingStub, R> rpc) {
+        return ledgerConnection.runWithSameCertificate(() -> {
+            LedgerServiceGrpc.LedgerServiceBlockingStub call = newAuthenticatedStub();
+            try {
+                return rpc.apply(call);
+            } catch (StatusRuntimeException e) {
+                throw classify(e);
+            }
+        });
     }
 
     @Override
     @CircuitBreaker(name = "ledger", fallbackMethod = "reserveFundsFallback")
     public TransferReservationResult reserveFunds(
             String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
-        LedgerServiceGrpc.LedgerServiceBlockingStub call = authenticated();
-        ReserveFundsResponse response;
-        try {
-            response = call.reserveFunds(ReserveFundsRequest.newBuilder()
-                    .setTransferId(transferId)
-                    .setFromAccountId(fromAccountId.toString())
-                    .setToAccountId(toAccountId.toString())
-                    .setAmount(protoMoneyFromMoney(amount))
-                    .build());
-        } catch (StatusRuntimeException e) {
-            throw classify(e);
-        }
+        ReserveFundsResponse response = callLedger(call -> call.reserveFunds(ReserveFundsRequest.newBuilder()
+                .setTransferId(transferId)
+                .setFromAccountId(fromAccountId.toString())
+                .setToAccountId(toAccountId.toString())
+                .setAmount(protoMoneyFromMoney(amount))
+                .build()));
 
         return switch (response.getStatus()) {
             case STATUS_OK ->
@@ -134,17 +144,12 @@ public class LedgerFundsGrpcAdapter implements LedgerFundsPort {
     @Override
     @CircuitBreaker(name = "ledger", fallbackMethod = "postTransferFallback")
     public void postTransfer(String transferId, UUID fromAccountId, UUID toAccountId, Money amount) {
-        LedgerServiceGrpc.LedgerServiceBlockingStub call = authenticated();
-        try {
-            call.postTransfer(PostTransferRequest.newBuilder()
-                    .setTransferId(transferId)
-                    .setFromAccountId(fromAccountId.toString())
-                    .setToAccountId(toAccountId.toString())
-                    .setAmount(protoMoneyFromMoney(amount))
-                    .build());
-        } catch (StatusRuntimeException e) {
-            throw classify(e);
-        }
+        callLedger(call -> call.postTransfer(PostTransferRequest.newBuilder()
+                .setTransferId(transferId)
+                .setFromAccountId(fromAccountId.toString())
+                .setToAccountId(toAccountId.toString())
+                .setAmount(protoMoneyFromMoney(amount))
+                .build()));
     }
 
     @SuppressWarnings("unused")
@@ -156,15 +161,10 @@ public class LedgerFundsGrpcAdapter implements LedgerFundsPort {
     @Override
     @CircuitBreaker(name = "ledger", fallbackMethod = "releaseReservationFallback")
     public void releaseReservation(String transferId, UUID reservationId) {
-        LedgerServiceGrpc.LedgerServiceBlockingStub call = authenticated();
-        try {
-            call.releaseReservation(ReleaseReservationRequest.newBuilder()
-                    .setTransferId(transferId)
-                    .setReservationId(reservationId.toString())
-                    .build());
-        } catch (StatusRuntimeException e) {
-            throw classify(e);
-        }
+        callLedger(call -> call.releaseReservation(ReleaseReservationRequest.newBuilder()
+                .setTransferId(transferId)
+                .setReservationId(reservationId.toString())
+                .build()));
     }
 
     @SuppressWarnings("unused")
@@ -180,7 +180,7 @@ public class LedgerFundsGrpcAdapter implements LedgerFundsPort {
         }
         if (code == Status.Code.UNAUTHENTICATED) {
             // Another attempt with the same token would be refused the same way.
-            tokens.drop();
+            tokenProvider.drop();
         }
         if (code == Status.Code.UNAUTHENTICATED || code == Status.Code.PERMISSION_DENIED) {
             log.warn("ledger refused the service token", kv(LogFields.RPC_STATUS_CODE, code.name()));
@@ -190,7 +190,7 @@ public class LedgerFundsGrpcAdapter implements LedgerFundsPort {
 
     private RuntimeException fallbackExceptionFromThrowable(MethodDescriptor<?, ?> method, Throwable t) {
         if (t instanceof CallNotPermittedException rejection) {
-            rejectedCalls.traceRejectedCall(method, rejection);
+            rejectedCallTracer.traceRejectedCall(method, rejection);
         }
         if (t instanceof LedgerRejectedException || t instanceof LedgerUnavailableException) {
             return (RuntimeException) t;

@@ -5,7 +5,7 @@
   "database.port": "5432",
   "database.dbname": "orchestrator_svc",
   "database.user": "orchestrator_connector",
-  "database.password": "${env:ORCHESTRATOR_CONNECTOR_PASSWORD}",
+  "database.password": "${dir:/run/secrets:orchestrator_connector_password}",
   "topic.prefix": "orchestrator",
   "plugin.name": "pgoutput",
   "slot.name": "orchestrator_outbox",

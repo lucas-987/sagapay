@@ -12,7 +12,6 @@ import dev.treyer.sagapay.orchestrator.domain.TransferReservationResult;
 import dev.treyer.sagapay.orchestrator.domain.TransferSagaStep;
 import dev.treyer.sagapay.orchestrator.security.LedgerContainer;
 import io.grpc.ManagedChannel;
-import io.grpc.ManagedChannelBuilder;
 import io.grpc.Server;
 import io.grpc.Status;
 import io.grpc.inprocess.InProcessChannelBuilder;
@@ -57,11 +56,9 @@ class LedgerFundsGrpcAdapterTest {
 
     @BeforeAll
     static void setUp() {
-        channel = ManagedChannelBuilder.forAddress(LEDGER.getHost(), LEDGER.getMappedPort(9091))
-                .usePlaintext()
-                .build();
+        channel = LedgerContainer.channel(LEDGER);
         adapter = new LedgerFundsGrpcAdapter(
-                channel,
+                new LedgerGrpcConnection(channel),
                 new LedgerProperties(new LedgerProperties.Grpc(5000)),
                 FixedLedgerTokenProvider.acceptedByTheLedger(),
                 new LedgerRejectedCallTracer(Tracer.NOOP));
@@ -113,7 +110,7 @@ class LedgerFundsGrpcAdapterTest {
                 InProcessChannelBuilder.forName(serverName).directExecutor().build();
         try {
             LedgerFundsGrpcAdapter adapterOfAnOldLedger = new LedgerFundsGrpcAdapter(
-                    inProcess,
+                    new LedgerGrpcConnection(inProcess),
                     new LedgerProperties(new LedgerProperties.Grpc(5000)),
                     new FixedLedgerTokenProvider("service-token"),
                     new LedgerRejectedCallTracer(Tracer.NOOP));
@@ -153,7 +150,7 @@ class LedgerFundsGrpcAdapterTest {
                 InProcessChannelBuilder.forName(serverName).directExecutor().build();
         try {
             LedgerFundsGrpcAdapter adapterOfAnUnknownLedger = new LedgerFundsGrpcAdapter(
-                    inProcess,
+                    new LedgerGrpcConnection(inProcess),
                     new LedgerProperties(new LedgerProperties.Grpc(5000)),
                     new FixedLedgerTokenProvider("service-token"),
                     new LedgerRejectedCallTracer(Tracer.NOOP));
@@ -225,7 +222,7 @@ class LedgerFundsGrpcAdapterTest {
                 InProcessChannelBuilder.forName(serverName).directExecutor().build();
         try {
             LedgerFundsGrpcAdapter refusing = new LedgerFundsGrpcAdapter(
-                    inProcess,
+                    new LedgerGrpcConnection(inProcess),
                     new LedgerProperties(new LedgerProperties.Grpc(5000)),
                     new FixedLedgerTokenProvider("service-token"),
                     new LedgerRejectedCallTracer(Tracer.NOOP));

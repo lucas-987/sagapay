@@ -17,8 +17,8 @@ import org.springframework.context.annotation.Configuration;
 class TransferSagaConfig {
 
     @Bean
-    TransferSagaSettings transferSagaSettings(TransferSagaProperties properties) {
-        return properties.toSettings();
+    TransferSagaSettings transferSagaSettings(TransferSagaProperties properties, LedgerProperties ledger) {
+        return properties.computeSettings(ledger.grpc().deadlineMs());
     }
 
     @Bean

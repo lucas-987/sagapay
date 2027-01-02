@@ -5,6 +5,7 @@ import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.AccountJpaRepository;
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.security.KeySetServer;
+import dev.treyer.sagapay.ledger.security.TestGrpcCertificateConfiguration;
 import dev.treyer.sagapay.ledger.security.TestTokens;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
 import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
@@ -32,7 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest
 @AutoConfigureTestGrpcTransport
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, TestGrpcCertificateConfiguration.class})
 class GrpcServiceTokenIdentityProviderDownTest {
 
     private static final String RECIPIENT = UUID.randomUUID().toString();
@@ -69,7 +70,7 @@ class GrpcServiceTokenIdentityProviderDownTest {
         Metadata headers = new Metadata();
         headers.put(
                 Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER),
-                "Bearer " + TestTokens.token().build());
+                "Bearer " + TestTokens.serviceToken().build());
         return LedgerServiceGrpc.newBlockingStub(channelFactory.createChannel("test"))
                 .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers))
                 .reserveFunds(ReserveFundsRequest.newBuilder()

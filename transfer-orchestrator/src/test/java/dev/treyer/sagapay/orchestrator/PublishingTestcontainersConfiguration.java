@@ -8,6 +8,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.images.builder.ImageFromDockerfile;
+import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -85,7 +86,9 @@ public class PublishingTestcontainersConfiguration {
         // during an outage does not take its connector back: longer than a test waits.
         return worker.withEnv("CONNECT_SCHEDULED_REBALANCE_MAX_DELAY_MS", "1000")
                 .withEnv("BOOTSTRAP_SERVERS", "kafka:19092")
-                .withEnv("ORCHESTRATOR_CONNECTOR_PASSWORD", OutboxDeployment.CONNECTOR_PASSWORD);
+                .withCopyToContainer(
+                        Transferable.of(OutboxDeployment.CONNECTOR_PASSWORD),
+                        "/run/secrets/orchestrator_connector_password");
     }
 
     @Bean

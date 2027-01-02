@@ -5,6 +5,7 @@ import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import dev.treyer.sagapay.ledger.adapter.in.scheduler.ReservationExpiryJob;
 import dev.treyer.sagapay.ledger.application.port.in.AccountNotFoundException;
 import dev.treyer.sagapay.ledger.application.service.LedgerService;
+import dev.treyer.sagapay.ledger.security.TestGrpcCertificateConfiguration;
 import dev.treyer.sagapay.ledger.security.TestJwtConfiguration;
 import dev.treyer.sagapay.ledger.security.TestTokens;
 import dev.treyer.sagapay.ledger.v1.GetBalanceRequest;
@@ -51,7 +52,7 @@ import static org.mockito.Mockito.doThrow;
 @ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest
 @AutoConfigureTestGrpcTransport
-@Import({TestcontainersConfiguration.class, TestJwtConfiguration.class})
+@Import({TestcontainersConfiguration.class, TestJwtConfiguration.class, TestGrpcCertificateConfiguration.class})
 class LedgerGrpcUnexpectedFailureTest {
 
     private static final String INTERNAL_DETAIL = "connection pool exhausted";

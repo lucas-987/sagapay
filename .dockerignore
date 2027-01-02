@@ -5,3 +5,4 @@ node_modules/
 **/*.md
 *.iml
 .env
+infra/certs/

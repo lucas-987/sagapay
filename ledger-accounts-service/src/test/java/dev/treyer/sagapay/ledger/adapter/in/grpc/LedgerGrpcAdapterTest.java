@@ -4,6 +4,7 @@ import dev.treyer.sagapay.common.v1.Money;
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.AccountJpaRepository;
 import dev.treyer.sagapay.ledger.domain.Account;
+import dev.treyer.sagapay.ledger.security.TestGrpcCertificateConfiguration;
 import dev.treyer.sagapay.ledger.security.TestJwtConfiguration;
 import dev.treyer.sagapay.ledger.security.TestTokens;
 import dev.treyer.sagapay.ledger.v1.GetBalanceRequest;
@@ -39,7 +40,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 @SpringBootTest
 @AutoConfigureTestGrpcTransport
-@Import({TestcontainersConfiguration.class, TestJwtConfiguration.class})
+@Import({TestcontainersConfiguration.class, TestJwtConfiguration.class, TestGrpcCertificateConfiguration.class})
 class LedgerGrpcAdapterTest {
 
     private static final String RECIPIENT = UUID.randomUUID().toString();

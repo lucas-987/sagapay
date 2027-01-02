@@ -1,8 +1,12 @@
 package dev.treyer.sagapay.orchestrator.security;
 
 import com.sun.net.httpserver.HttpServer;
+import io.grpc.ChannelCredentials;
 import io.grpc.ClientInterceptor;
+import io.grpc.Grpc;
+import io.grpc.ManagedChannel;
 import io.grpc.Metadata;
+import io.grpc.TlsChannelCredentials;
 import io.grpc.stub.MetadataUtils;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.Testcontainers;
@@ -14,6 +18,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -57,18 +62,20 @@ public final class LedgerContainer {
                 .withCopyFileToContainer(
                         MountableFile.forHostPath(repoRoot().resolve("infra/seed/sample-manifest.json")),
                         SAMPLE_MANIFEST_IN_CONTAINER)
+                .withCopyFileToContainer(certificate("tls.crt"), "/etc/sagapay/certs/tls.crt")
+                .withCopyFileToContainer(certificate("tls.key"), "/etc/sagapay/certs/tls.key")
+                .withCopyFileToContainer(certificate("ca.crt"), "/etc/sagapay/certs/ca.crt")
                 .withEnv(Map.ofEntries(
                         // local seeds the accounts of the sample manifest.
                         Map.entry("SPRING_PROFILES_ACTIVE", "local"),
                         Map.entry("LEDGER_SEED_MANIFEST_PATH", SAMPLE_MANIFEST_IN_CONTAINER),
                         Map.entry("SPRING_DATASOURCE_URL", "jdbc:postgresql://ledger-postgres:5432/ledger_svc"),
                         Map.entry("SPRING_DATASOURCE_USERNAME", "ledger_app"),
-                        Map.entry("SPRING_DATASOURCE_PASSWORD", "ledger-app-test"),
+                        Map.entry("LEDGER_APP_PASSWORD", "ledger-app-test"),
                         Map.entry("SPRING_FLYWAY_URL", "jdbc:postgresql://ledger-postgres:5432/ledger_svc"),
                         Map.entry("SPRING_FLYWAY_USER", "sagapay"),
-                        Map.entry("SPRING_FLYWAY_PASSWORD", "sagapay-test"),
+                        Map.entry("LEDGER_DB_PASSWORD", "sagapay-test"),
                         Map.entry("SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPUSERNAME", "ledger_app"),
-                        Map.entry("SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPPASSWORD", "ledger-app-test"),
                         Map.entry("SCRAPER_PASSWORD", "ledger-scraper-test"),
                         Map.entry("OAUTH2_ISSUER_URI", TestTokens.ISSUER),
                         Map.entry(
@@ -76,6 +83,27 @@ public final class LedgerContainer {
                                 "http://host.testcontainers.internal:"
                                         + KEY_SET_SERVER.getAddress().getPort() + KEY_SET_PATH)))
                 .waitingFor(Wait.forHttp("/actuator/health").forPort(9081).withStartupTimeout(Duration.ofMinutes(5)));
+    }
+
+    /** A gRPC channel to the container, with the certificate of the orchestrator. */
+    public static ManagedChannel channel(GenericContainer<?> ledger) {
+        Path certificates = TestCertificates.shared().resolve("transfer-orchestrator");
+        try {
+            ChannelCredentials credentials = TlsChannelCredentials.newBuilder()
+                    .keyManager(
+                            certificates.resolve("tls.crt").toFile(),
+                            certificates.resolve("tls.key").toFile())
+                    .trustManager(certificates.resolve("ca.crt").toFile())
+                    .build();
+            return Grpc.newChannelBuilderForAddress(ledger.getHost(), ledger.getMappedPort(9091), credentials)
+                    .build();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static MountableFile certificate(String file) {
+        return MountableFile.forHostPath(TestCertificates.loopbackLedger().resolve(file), 0644);
     }
 
     /** The account of a seeded user, as a signed-in user reads it. */

@@ -5,7 +5,7 @@
   "database.port": "5432",
   "database.dbname": "fraud_svc",
   "database.user": "fraud_connector",
-  "database.password": "${env:FRAUD_CONNECTOR_PASSWORD}",
+  "database.password": "${dir:/run/secrets:fraud_connector_password}",
   "topic.prefix": "fraud",
   "plugin.name": "pgoutput",
   "slot.name": "fraud_outbox",

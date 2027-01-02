@@ -57,7 +57,7 @@ class TransferSagaTransitionWriterFlagTest {
             outgoingTransferEventPublishing,
             screeningResultIdempotency,
             Clock.fixed(NOW, ZoneOffset.UTC),
-            new TransferSagaSettings(5000, 10000, WINDOW_MS, MARGIN_MS, 100, 100));
+            new TransferSagaSettings(5000, 10000, WINDOW_MS, MARGIN_MS, 100, 100, 1, 30000, 500));
 
     private final UUID transferId = UUID.randomUUID();
     private final ScreeningResult flagged =
@@ -147,7 +147,7 @@ class TransferSagaTransitionWriterFlagTest {
                 outgoingTransferEventPublishing,
                 screeningResultIdempotency,
                 Clock.fixed(now, ZoneOffset.UTC),
-                new TransferSagaSettings(5000, 10000, WINDOW_MS, MARGIN_MS, 100, 100));
+                new TransferSagaSettings(5000, 10000, WINDOW_MS, MARGIN_MS, 100, 100, 1, 30000, 500));
     }
 
     private Instant savedBlockedDeadline() {

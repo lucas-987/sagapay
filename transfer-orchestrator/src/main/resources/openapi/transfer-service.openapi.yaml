@@ -54,6 +54,7 @@ paths:
                   - $ref: '#/components/schemas/Problem'
                   - properties:
                       code: { enum: [IDEMPOTENCY_KEY_REUSED] }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/InternalError' }
     get:
@@ -94,6 +95,7 @@ paths:
                   - properties:
                       code: { enum: [INVALID_CURSOR, MALFORMED_REQUEST] }
         '401': { $ref: '#/components/responses/Unauthenticated' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/InternalError' }
 
@@ -110,6 +112,7 @@ paths:
         '400': { $ref: '#/components/responses/MalformedTransferId' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '404': { $ref: '#/components/responses/TransferNotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/InternalError' }
 
@@ -173,6 +176,7 @@ paths:
                   - $ref: '#/components/schemas/Problem'
                   - properties:
                       code: { enum: [INVALID_VERIFICATION_CODE] }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
         default: { $ref: '#/components/responses/InternalError' }
 
@@ -211,6 +215,21 @@ components:
       headers:
         WWW-Authenticate:
           schema: { type: string }
+    TooManyRequests:
+      description: >-
+        the caller sends too many requests: retry after the number of seconds of Retry-After (code
+        TOO_MANY_REQUESTS)
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  status: { const: 429 }
+                  code: { enum: [TOO_MANY_REQUESTS] }
     ServiceUnavailable:
       description: >-
         the gateway's circuit breaker on this service is open: the gateway answers without calling

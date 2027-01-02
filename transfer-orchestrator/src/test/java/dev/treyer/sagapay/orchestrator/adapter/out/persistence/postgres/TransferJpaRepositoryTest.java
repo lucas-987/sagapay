@@ -12,7 +12,6 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
@@ -193,7 +192,7 @@ class TransferJpaRepositoryTest {
     }
 
     @Test
-    void findFailedWithPendingReleaseReturnsTheOldestFlaggedTransfersUpToTheLimit() {
+    void claimFailedWithPendingReleaseReturnsTheOldestFlaggedTransfersUpToTheLimit() {
         Instant now = Instant.now();
         Instant cutoff = now.minus(1, ChronoUnit.MINUTES);
         UUID older = pendingRelease(now.minus(2, ChronoUnit.HOURS));
@@ -202,7 +201,7 @@ class TransferJpaRepositoryTest {
         pendingRelease(now);
         transferWith(TransferStatus.FAILED, now.minus(3, ChronoUnit.HOURS));
 
-        List<Transfer> found = transfers.findFailedWithPendingRelease(cutoff, PageRequest.ofSize(2));
+        List<Transfer> found = transfers.claimFailedWithPendingRelease(cutoff, 60_000, 2);
 
         assertThat(found).extracting(Transfer::getId).containsExactly(older, newer);
     }
@@ -214,27 +213,39 @@ class TransferJpaRepositoryTest {
     }
 
     @Test
-    void findByStatusAndUpdatedAtBeforeTakesTheLongestWaitingFirstUpToTheLimit() {
+    void aClaimLastsItsDurationFromTheClockOfTheDatabase() {
+        UUID stuck = transferWith(TransferStatus.CLEARED, Instant.now().minus(1, ChronoUnit.HOURS));
+
+        transfers.claimStuckCleared(Instant.now(), 90_500, 1);
+
+        // now() is the start of the test's transaction, for the claim and for this query alike.
+        assertThat(jdbcTemplate.queryForObject(
+                        "select cast(resumption_claimed_until - now() as text) from transfers where id = ?",
+                        String.class,
+                        stuck))
+                .isEqualTo("00:01:30.5");
+    }
+
+    @Test
+    void claimStuckClearedTakesTheLongestWaitingFirstUpToTheLimit() {
         Instant now = Instant.now();
         UUID older = transferWith(TransferStatus.CLEARED, now.minus(3, ChronoUnit.HOURS));
         UUID newer = transferWith(TransferStatus.CLEARED, now.minus(2, ChronoUnit.HOURS));
         transferWith(TransferStatus.CLEARED, now.minus(1, ChronoUnit.HOURS));
         transferWith(TransferStatus.POSTED, now.minus(4, ChronoUnit.HOURS));
 
-        List<Transfer> found = transfers.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAscIdAsc(
-                TransferStatus.CLEARED, now.minus(1, ChronoUnit.MINUTES), PageRequest.ofSize(2));
+        List<Transfer> found = transfers.claimStuckCleared(now.minus(1, ChronoUnit.MINUTES), 60_000, 2);
 
         assertThat(found).extracting(Transfer::getId).containsExactly(older, newer);
     }
 
     @Test
-    void findByStatusAndUpdatedAtBeforeLeavesOutATransferUpdatedAfterTheCutoff() {
+    void claimStuckClearedLeavesOutATransferUpdatedAfterTheCutoff() {
         Instant now = Instant.now();
         UUID stuck = transferWith(TransferStatus.CLEARED, now.minus(1, ChronoUnit.HOURS));
         transferWith(TransferStatus.CLEARED, now);
 
-        List<Transfer> found = transfers.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAscIdAsc(
-                TransferStatus.CLEARED, now.minus(1, ChronoUnit.MINUTES), PageRequest.ofSize(2));
+        List<Transfer> found = transfers.claimStuckCleared(now.minus(1, ChronoUnit.MINUTES), 60_000, 2);
 
         assertThat(found).extracting(Transfer::getId).containsExactly(stuck);
     }

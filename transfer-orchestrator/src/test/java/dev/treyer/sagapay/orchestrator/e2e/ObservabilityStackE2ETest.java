@@ -4,6 +4,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.MediaType;
@@ -19,6 +20,7 @@ import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -49,6 +51,9 @@ class ObservabilityStackE2ETest {
     private static final int GATEWAY_PORT = 8080;
     private static final int KEYCLOAK_PORT = 8180;
 
+    @TempDir
+    private static Path certificates;
+
     private static ComposeContainer stack;
     private static RestClient prometheus;
     private static RestClient grafana;
@@ -61,6 +66,7 @@ class ObservabilityStackE2ETest {
                 .getParent()
                 .resolve("infra/docker-compose.yml")
                 .toFile();
+        E2ESupport.generateCertificates(certificates);
         stack = new ComposeContainer(compose)
                 .withBuild(true)
                 .withOptions("--profile=observability")
@@ -77,8 +83,8 @@ class ObservabilityStackE2ETest {
                         Map.entry("ORCHESTRATOR_CONNECTOR_PASSWORD", "compose-connector-password"),
                         Map.entry("KEYCLOAK_ADMIN_PASSWORD", "compose-keycloak-password"),
                         Map.entry("KEYCLOAK_ENV_FILE", sampleUserPasswords().toString()),
+                        Map.entry("SAGAPAY_CERTS_DIR", certificates.toString()),
                         Map.entry("ORCHESTRATOR_CLIENT_ID", "transfer-orchestrator"),
-                        Map.entry("ORCHESTRATOR_CLIENT_SECRET", "compose-client-secret"),
                         Map.entry("SCRAPER_PASSWORD", SCRAPER_PASSWORD),
                         Map.entry("GRAFANA_ADMIN_PASSWORD", GRAFANA_ADMIN_PASSWORD),
                         Map.entry("ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD", "compose-monitor-password"),
@@ -111,6 +117,8 @@ class ObservabilityStackE2ETest {
         try {
             Path file = Files.createTempFile("keycloak", ".env");
             file.toFile().deleteOnExit();
+            // Keycloak's container mounts the file with these permissions and runs as a user of its own.
+            Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
             return Files.writeString(
                     file,
                     "MARCO_PASSWORD=marco\nINES_PASSWORD=ines\nHUGO_PASSWORD=hugo\nJULIEN_PASSWORD=julien\nGINA_PASSWORD=gina\n");
@@ -221,9 +229,9 @@ class ObservabilityStackE2ETest {
     }
 
     @Test
-    @DisplayName("Prometheus loads the five alert rules")
+    @DisplayName("Prometheus loads the seven alert rules")
     @SuppressWarnings("unchecked")
-    void prometheusLoadsTheFiveAlertRules() {
+    void prometheusLoadsTheSevenAlertRules() {
         Map<String, Object> answer =
                 prometheus.get().uri("/api/v1/rules").retrieve().body(Map.class);
         List<Map<String, Object>> groups =
@@ -237,7 +245,9 @@ class ObservabilityStackE2ETest {
                         "GatewayCircuitBreakerOpen",
                         "OutboxConnectorNotRunning",
                         "ReplicationSlotLogRetained",
-                        "ReplicationSlotNotReported");
+                        "ReplicationSlotNotReported",
+                        "GatewayUserLimitUnavailable",
+                        "CertificateExpiringSoon");
     }
 
     @Test

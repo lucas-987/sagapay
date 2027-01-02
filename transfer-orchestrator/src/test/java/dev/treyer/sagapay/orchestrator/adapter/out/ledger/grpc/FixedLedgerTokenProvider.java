@@ -38,6 +38,9 @@ public final class FixedLedgerTokenProvider implements LedgerTokenProvider {
     @Override
     public void drop() {}
 
+    @Override
+    public void renewCertificate() {}
+
     /** The provider of the tests that call a real ledger container ({@code LedgerContainer}). */
     @TestConfiguration(proxyBeanMethods = false)
     public static class Configuration {

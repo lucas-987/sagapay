@@ -4,6 +4,7 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.testcontainers.containers.Container;
 import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.images.builder.Transferable;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
 import tools.jackson.databind.JsonNode;
@@ -51,15 +52,14 @@ public final class OutboxDeployment implements ApplicationRunner {
     }
 
     public Container.ExecResult runScript(String connectorPassword) throws IOException, InterruptedException {
+        postgres.copyFileToContainer(Transferable.of(postgres.getPassword()), "/run/secrets/orchestrator_db_password");
+        postgres.copyFileToContainer(
+                Transferable.of(connectorPassword), "/run/secrets/orchestrator_connector_password");
         return postgres.execInContainer(
                 "sh",
                 "-c",
-                "PGUSER=%s PGPASSWORD=%s PGDATABASE=%s ORCHESTRATOR_CONNECTOR_PASSWORD='%s' sh /debezium/create-outbox.sh orchestrator"
-                        .formatted(
-                                postgres.getUsername(),
-                                postgres.getPassword(),
-                                postgres.getDatabaseName(),
-                                connectorPassword));
+                "PGUSER=%s PGDATABASE=%s sh /debezium/create-outbox.sh orchestrator"
+                        .formatted(postgres.getUsername(), postgres.getDatabaseName()));
     }
 
     public void registerConnector() throws IOException, InterruptedException {

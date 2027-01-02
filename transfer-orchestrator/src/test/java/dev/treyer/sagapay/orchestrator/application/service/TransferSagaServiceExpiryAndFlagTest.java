@@ -39,6 +39,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -56,19 +57,24 @@ class TransferSagaServiceExpiryAndFlagTest {
     private final TransferSagaTransitionWriter writer = mock(TransferSagaTransitionWriter.class);
     private final TransferMetricsPort transferMetrics = mock(TransferMetricsPort.class);
     private final RecordingTransferTracing transferTracing = new RecordingTransferTracing();
-    private final TransferSagaService service = new TransferSagaService(
-            mock(TransferInitiationPort.class),
-            transferLookup,
-            transferBacklog,
-            mock(TransferSagaStepStorePort.class),
-            mock(OutgoingTransferEventPublishingPort.class),
-            ledgerFunds,
-            writer,
-            transferMetrics,
-            transferTracing,
-            Clock.systemUTC(),
-            new TransferSagaSettings(5000, 10000, 120000, 5000, 100, RESUMPTION_BATCH_SIZE),
-            "code");
+    private final TransferSagaService service =
+            newService(new TransferSagaSettings(5000, 10000, 120000, 5000, 100, RESUMPTION_BATCH_SIZE, 1, 30000, 500));
+
+    private TransferSagaService newService(TransferSagaSettings settings) {
+        return new TransferSagaService(
+                mock(TransferInitiationPort.class),
+                transferLookup,
+                transferBacklog,
+                mock(TransferSagaStepStorePort.class),
+                mock(OutgoingTransferEventPublishingPort.class),
+                ledgerFunds,
+                writer,
+                transferMetrics,
+                transferTracing,
+                Clock.systemUTC(),
+                settings,
+                "code");
+    }
 
     // Attached to the service's logger: without a Spring context the JSON format is not
     // configured, and which test starts one first is not something a unit test may rely on.
@@ -103,7 +109,8 @@ class TransferSagaServiceExpiryAndFlagTest {
     }
 
     private void stuckCleared(Transfer... stuck) {
-        when(transferBacklog.listStuckClearedTransfers(any(), anyInt())).thenReturn(List.of(stuck));
+        when(transferBacklog.markStuckClearedTransfersForResumption(any(), anyLong(), anyInt()))
+                .thenReturn(List.of(stuck));
     }
 
     @Test
@@ -140,7 +147,7 @@ class TransferSagaServiceExpiryAndFlagTest {
 
         assertThat(service.resumeStuckTransfers()).isEqualTo(1);
 
-        verify(transferBacklog, never()).listFailedTransfersWithPendingRelease(any(), anyInt());
+        verify(transferBacklog, never()).markFailedTransfersWithPendingReleaseForResumption(any(), anyLong(), anyInt());
         assertThat(transferTracing.events())
                 .containsExactly(
                         "opened RESUMPTION " + first,
@@ -154,9 +161,25 @@ class TransferSagaServiceExpiryAndFlagTest {
     void everyKindOfStuckWorkIsReadWithTheConfiguredBatchSize() {
         service.resumeStuckTransfers();
 
-        verify(transferBacklog).listStuckInitiatedTransfers(any(), eq(RESUMPTION_BATCH_SIZE));
-        verify(transferBacklog).listStuckClearedTransfers(any(), eq(RESUMPTION_BATCH_SIZE));
-        verify(transferBacklog).listFailedTransfersWithPendingRelease(any(), eq(RESUMPTION_BATCH_SIZE));
+        verify(transferBacklog).markStuckInitiatedTransfersForResumption(any(), eq(30000L), eq(RESUMPTION_BATCH_SIZE));
+        verify(transferBacklog).markStuckClearedTransfersForResumption(any(), eq(30000L), eq(RESUMPTION_BATCH_SIZE));
+        verify(transferBacklog)
+                .markFailedTransfersWithPendingReleaseForResumption(any(), eq(30000L), eq(RESUMPTION_BATCH_SIZE));
+    }
+
+    @Test
+    void aClaimSmallerThanTheBatchSizeLimitsEachClaimAndTheRunStillTakesTheWholeBacklog() {
+        Transfer first = cleared(UUID.randomUUID());
+        Transfer second = cleared(UUID.randomUUID());
+        Transfer third = cleared(UUID.randomUUID());
+        // A claim of three call deadlines, one of them spare, leaves time for two calls one after the other.
+        when(transferBacklog.markStuckClearedTransfersForResumption(any(), eq(1500L), eq(2)))
+                .thenReturn(List.of(first, second))
+                .thenReturn(List.of(third));
+        TransferSagaService shortClaim =
+                newService(new TransferSagaSettings(5000, 10000, 120000, 5000, 100, 100, 1, 1500, 500));
+
+        assertThat(shortClaim.resumeStuckTransfers()).isEqualTo(3);
     }
 
     private ScreeningResult flagged(UUID transferId) {

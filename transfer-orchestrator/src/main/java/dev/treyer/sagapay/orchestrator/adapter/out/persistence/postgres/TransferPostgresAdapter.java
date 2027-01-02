@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -64,20 +65,24 @@ class TransferPostgresAdapter
     }
 
     @Override
-    public List<Transfer> listStuckInitiatedTransfers(Instant cutoff, int limit) {
-        return repository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAscIdAsc(
-                TransferStatus.INITIATED, cutoff, PageRequest.ofSize(limit));
+    public List<Transfer> markStuckInitiatedTransfersForResumption(Instant cutoff, long claimDurationMs, int limit) {
+        return repository.claimStuckInitiated(cutoff, claimDurationMs, limit);
     }
 
     @Override
-    public List<Transfer> listStuckClearedTransfers(Instant cutoff, int limit) {
-        return repository.findByStatusAndUpdatedAtBeforeOrderByUpdatedAtAscIdAsc(
-                TransferStatus.CLEARED, cutoff, PageRequest.ofSize(limit));
+    public List<Transfer> markStuckClearedTransfersForResumption(Instant cutoff, long claimDurationMs, int limit) {
+        return repository.claimStuckCleared(cutoff, claimDurationMs, limit);
     }
 
     @Override
-    public List<Transfer> listFailedTransfersWithPendingRelease(Instant cutoff, int limit) {
-        return repository.findFailedWithPendingRelease(cutoff, PageRequest.ofSize(limit));
+    public List<Transfer> markFailedTransfersWithPendingReleaseForResumption(
+            Instant cutoff, long claimDurationMs, int limit) {
+        return repository.claimFailedWithPendingRelease(cutoff, claimDurationMs, limit);
+    }
+
+    @Override
+    public void markResumptionsEnded(Collection<UUID> transferIds) {
+        repository.endResumptionClaims(transferIds);
     }
 
     @Override

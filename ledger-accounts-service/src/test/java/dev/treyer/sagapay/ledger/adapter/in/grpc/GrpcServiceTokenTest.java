@@ -7,6 +7,7 @@ import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.ReservationJpa
 import dev.treyer.sagapay.ledger.domain.Account;
 import dev.treyer.sagapay.ledger.domain.ReservationStatus;
 import dev.treyer.sagapay.ledger.security.KeySetServer;
+import dev.treyer.sagapay.ledger.security.TestGrpcCertificateConfiguration;
 import dev.treyer.sagapay.ledger.security.TestTokens;
 import dev.treyer.sagapay.ledger.v1.LedgerServiceGrpc;
 import dev.treyer.sagapay.ledger.v1.ReserveFundsRequest;
@@ -41,7 +42,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 @SpringBootTest
 @AutoConfigureTestGrpcTransport
-@Import(TestcontainersConfiguration.class)
+@Import({TestcontainersConfiguration.class, TestGrpcCertificateConfiguration.class})
 class GrpcServiceTokenTest {
 
     private static final String RECIPIENT = UUID.randomUUID().toString();
@@ -109,42 +110,60 @@ class GrpcServiceTokenTest {
                 Arguments.of("a malformed token", "Bearer not-a-jwt", Status.Code.UNAUTHENTICATED),
                 Arguments.of(
                         "a token signed by another key",
-                        "Bearer " + TestTokens.token().signedByAnotherKey().build(),
+                        "Bearer "
+                                + TestTokens.serviceToken().signedByAnotherKey().build(),
                         Status.Code.UNAUTHENTICATED),
                 Arguments.of(
                         "a token from another issuer",
                         "Bearer "
-                                + TestTokens.token()
+                                + TestTokens.serviceToken()
                                         .issuer("https://other-issuer.test/realms/sagapay")
                                         .build(),
                         Status.Code.UNAUTHENTICATED),
                 Arguments.of(
                         "an expired token",
-                        "Bearer " + TestTokens.token().expired().build(),
+                        "Bearer " + TestTokens.serviceToken().expired().build(),
+                        Status.Code.UNAUTHENTICATED),
+                Arguments.of(
+                        "a token not yet valid",
+                        "Bearer " + TestTokens.serviceToken().notYetValid().build(),
+                        Status.Code.UNAUTHENTICATED),
+                Arguments.of(
+                        "a token of another type",
+                        "Bearer " + TestTokens.serviceToken().type("logout+jwt").build(),
                         Status.Code.UNAUTHENTICATED),
                 Arguments.of(
                         "a token for another audience",
-                        "Bearer " + TestTokens.token().audience("api-gateway").build(),
+                        "Bearer "
+                                + TestTokens.serviceToken()
+                                        .audience("api-gateway")
+                                        .build(),
                         Status.Code.PERMISSION_DENIED),
                 Arguments.of(
                         "a token with no audience",
-                        "Bearer " + TestTokens.token().audience().build(),
+                        "Bearer " + TestTokens.serviceToken().audience().build(),
                         Status.Code.PERMISSION_DENIED),
                 Arguments.of(
                         "a token without the scope",
-                        "Bearer " + TestTokens.token().scope("openid profile").build(),
+                        "Bearer "
+                                + TestTokens.serviceToken()
+                                        .scope("openid profile")
+                                        .build(),
                         Status.Code.PERMISSION_DENIED),
                 Arguments.of(
                         "a token with no scope claim",
-                        "Bearer " + TestTokens.token().scope(null).build(),
+                        "Bearer " + TestTokens.serviceToken().scope(null).build(),
                         Status.Code.PERMISSION_DENIED),
                 Arguments.of(
                         "a token with an empty scope",
-                        "Bearer " + TestTokens.token().scope("").build(),
+                        "Bearer " + TestTokens.serviceToken().scope("").build(),
                         Status.Code.PERMISSION_DENIED),
                 Arguments.of(
                         "a token whose scope only starts like the required one",
-                        "Bearer " + TestTokens.token().scope("ledger:writeall").build(),
+                        "Bearer "
+                                + TestTokens.serviceToken()
+                                        .scope("ledger:writeall")
+                                        .build(),
                         Status.Code.PERMISSION_DENIED));
     }
 
@@ -191,17 +210,17 @@ class GrpcServiceTokenTest {
         return Stream.of(
                 Arguments.of(
                         "a token with the audience and the scope",
-                        "Bearer " + TestTokens.token().build()),
+                        "Bearer " + TestTokens.serviceToken().build()),
                 Arguments.of(
                         "the audience among several and the scope among several",
                         "Bearer "
-                                + TestTokens.token()
+                                + TestTokens.serviceToken()
                                         .audience("account", "ledger-accounts-service")
                                         .scope("profile ledger:write email")
                                         .build()),
                 Arguments.of(
                         "the bearer scheme in lower case",
-                        "bearer " + TestTokens.token().build()));
+                        "bearer " + TestTokens.serviceToken().build()));
     }
 
     @ParameterizedTest(name = "{0} reaches the RPC")
@@ -222,14 +241,14 @@ class GrpcServiceTokenTest {
         reserve(
                 UUID.randomUUID().toString(),
                 accountId,
-                "Bearer " + TestTokens.token().build());
+                "Bearer " + TestTokens.serviceToken().build());
         int readsBefore = IDENTITY_PROVIDER.reads();
 
         for (int i = 0; i < 3; i++) {
             reserve(
                     UUID.randomUUID().toString(),
                     accountId,
-                    "Bearer " + TestTokens.token().build());
+                    "Bearer " + TestTokens.serviceToken().build());
         }
 
         assertThat(IDENTITY_PROVIDER.reads() - readsBefore).isZero();

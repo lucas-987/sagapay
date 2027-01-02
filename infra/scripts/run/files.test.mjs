@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -59,10 +60,10 @@ describe('prepareRunFiles', () => {
     const identities = parseManifest(readFileSync(join(runDirectory, 'manifest.json'), 'utf8'), 'manifest.json');
     const passwords = parsePasswordEnvironment(readFileSync(join(runDirectory, 'keycloak.env'), 'utf8'), identities);
 
-    // The thirteen passwords of the stack are drawn first, then one for each identity in manifest order.
+    // The twelve passwords of the stack are drawn first, then one for each identity in manifest order.
     assert.deepEqual(
       passwords,
-      Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`load-${String(index + 1).padStart(6, '0')}`, `password-${index + 14}`])),
+      Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`load-${String(index + 1).padStart(6, '0')}`, `password-${index + 13}`])),
     );
     for (const file of ['manifest.json', 'realm/sagapay-realm.json']) {
       assert.ok(Object.values(passwords).every((password) => !readFileSync(join(runDirectory, file), 'utf8').includes(password)));
@@ -87,8 +88,7 @@ describe('prepareRunFiles', () => {
         'SCRAPER_PASSWORD=password-10',
         'KEYCLOAK_ADMIN_PASSWORD=password-11',
         'ORCHESTRATOR_CLIENT_ID=transfer-orchestrator',
-        'ORCHESTRATOR_CLIENT_SECRET=password-12',
-        'SAGAPAY_FRAUD_VERIFICATION_CODE=password-13',
+        'SAGAPAY_FRAUD_VERIFICATION_CODE=password-12',
         '',
       ].join('\n'),
     );
@@ -99,7 +99,7 @@ describe('prepareRunFiles', () => {
 
     assert.deepEqual(
       readFileSync(join(runDirectory, 'compose.env'), 'utf8').split('\n').slice(-4),
-      ['GRAFANA_ADMIN_PASSWORD=password-14', 'ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD=password-15', 'FRAUD_OUTBOX_MONITOR_PASSWORD=password-16', ''],
+      ['GRAFANA_ADMIN_PASSWORD=password-13', 'ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD=password-14', 'FRAUD_OUTBOX_MONITOR_PASSWORD=password-15', ''],
     );
   });
 
@@ -109,21 +109,27 @@ describe('prepareRunFiles', () => {
     assert.doesNotMatch(readFileSync(join(runDirectory, 'compose.env'), 'utf8'), /GRAFANA|OUTBOX_MONITOR/);
   });
 
-  it('lets only the owner enter the run directory and read the files that hold secrets', () => {
+  it('lets only the owner enter the run directory, and Keycloak\'s user read the file it mounts', () => {
     const runDirectory = join(mkdtempSync(join(tmpdir(), 'run-')), 'new', 'run');
-    prepareRunFiles({
-      profileName: 'functional',
-      seed: 7,
-      runDirectory,
-      repositoryRoot: '/repository',
-      baseRealm: BASE_REALM,
-      ports: { gateway: 18080, keycloak: 18180 },
-      createPassword: () => 'secret',
-    });
+    // The strictest umask: what a container has to read does not depend on it.
+    const umask = process.umask(0o077);
+    try {
+      prepareRunFiles({
+        profileName: 'functional',
+        seed: 7,
+        runDirectory,
+        repositoryRoot: '/repository',
+        baseRealm: BASE_REALM,
+        ports: { gateway: 18080, keycloak: 18180 },
+        createPassword: () => 'secret',
+      });
+    } finally {
+      process.umask(umask);
+    }
 
     assert.deepEqual(
       [runDirectory, join(runDirectory, 'keycloak.env'), join(runDirectory, 'compose.env')].map((path) => statSync(path).mode & 0o777),
-      [0o700, 0o600, 0o600],
+      [0o700, 0o644, 0o600],
     );
   });
 
@@ -148,6 +154,16 @@ describe('prepareRunFiles', () => {
     });
   });
 
+  it('issues the certificates of the isolated stack in the run directory', () => {
+    const { runDirectory } = prepare();
+
+    const certificate = new X509Certificate(readFileSync(join(runDirectory, 'certs/keycloak/tls.crt')));
+    const authority = new X509Certificate(readFileSync(join(runDirectory, 'certs/ca/ca.crt')));
+
+    assert.equal(certificate.subjectAltName, 'DNS:keycloak');
+    assert.equal(certificate.verify(authority.publicKey), true);
+  });
+
   it('gives the project the name of the run directory and its files', () => {
     const { run, runDirectory } = prepare();
     const name = runDirectory.slice(runDirectory.lastIndexOf('/') + 1);
@@ -159,12 +175,13 @@ describe('prepareRunFiles', () => {
         manifest: join(runDirectory, 'manifest.json'),
         realmDirectory: join(runDirectory, 'realm'),
         keycloakEnvironment: join(runDirectory, 'keycloak.env'),
+        certificatesDirectory: join(runDirectory, 'certs'),
         composeEnvironment: join(runDirectory, 'compose.env'),
         settings: join(runDirectory, 'settings.json'),
         snapshot: join(runDirectory, 'snapshot.json'),
       },
     });
-    assert.deepEqual(readdirSync(runDirectory).sort(), ['compose.env', 'keycloak.env', 'manifest.json', 'realm', 'settings.json']);
+    assert.deepEqual(readdirSync(runDirectory).sort(), ['certs', 'compose.env', 'keycloak.env', 'manifest.json', 'realm', 'settings.json']);
   });
 
   it('refuses a run directory inside the repository, whose tracked files must stay clean', () => {

@@ -3,6 +3,7 @@ package dev.treyer.sagapay.ledger.adapter.in.grpc;
 import dev.treyer.sagapay.ledger.TestcontainersConfiguration;
 import dev.treyer.sagapay.ledger.adapter.out.persistence.postgres.AccountJpaRepository;
 import dev.treyer.sagapay.ledger.domain.Account;
+import dev.treyer.sagapay.ledger.security.TestGrpcCertificateConfiguration;
 import dev.treyer.sagapay.ledger.security.TestJwtConfiguration;
 import dev.treyer.sagapay.ledger.security.TestTokens;
 import dev.treyer.sagapay.ledger.v1.GetBalanceRequest;
@@ -42,7 +43,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest
 @AutoConfigureTestGrpcTransport
 @AutoConfigureTracing
-@Import({TestcontainersConfiguration.class, TestJwtConfiguration.class, LedgerGrpcServerSpanTest.Recording.class})
+@Import({
+    TestcontainersConfiguration.class,
+    TestJwtConfiguration.class,
+    LedgerGrpcServerSpanTest.Recording.class,
+    TestGrpcCertificateConfiguration.class
+})
 class LedgerGrpcRefusedCallTest {
 
     private static final String GET_BALANCE = "sagapay.ledger.v1.LedgerService/GetBalance";
@@ -82,8 +88,13 @@ class LedgerGrpcRefusedCallTest {
                 Arguments.of("no token", null),
                 Arguments.of("an empty token", "Bearer "),
                 Arguments.of("another scheme", "Basic dXNlcjpwYXNz"),
-                Arguments.of("an expired token", bearer(TestTokens.token().expired())),
-                Arguments.of("a forged token", bearer(TestTokens.token().signedByAnotherKey())));
+                Arguments.of(
+                        "an expired token", bearer(TestTokens.serviceToken().expired())),
+                Arguments.of("a forged token", bearer(TestTokens.serviceToken().signedByAnotherKey())),
+                Arguments.of("a token bound to no certificate", bearer(TestTokens.token())),
+                Arguments.of(
+                        "a token bound to another certificate",
+                        bearer(TestTokens.token().boundToCertificate("thumbprint-claim-value"))));
     }
 
     @ParameterizedTest(name = "a call with {0} is logged once as having no valid service token")
@@ -104,8 +115,10 @@ class LedgerGrpcRefusedCallTest {
 
     static Stream<Arguments> deniedCalls() {
         return Stream.of(
-                Arguments.of("for another audience", bearer(TestTokens.token().audience("audience-claim-value"))),
-                Arguments.of("without the scope", bearer(TestTokens.token().scope("scope-claim-value"))));
+                Arguments.of(
+                        "for another audience", bearer(TestTokens.serviceToken().audience("audience-claim-value"))),
+                Arguments.of(
+                        "without the scope", bearer(TestTokens.serviceToken().scope("scope-claim-value"))));
     }
 
     @ParameterizedTest(name = "a call with a token {0} is logged once as lacking the required access")
@@ -130,7 +143,7 @@ class LedgerGrpcRefusedCallTest {
                         new Account("test-" + UUID.randomUUID(), "Test User", "EUR", new BigDecimal("1.0000")))
                 .getId();
 
-        getBalance(account.toString(), bearer(TestTokens.token()));
+        getBalance(account.toString(), bearer(TestTokens.serviceToken()));
         // Ends this call's span before the next test forgets the earlier ones.
         GrpcCallRecords.theServerTraceId(spans, GET_BALANCE);
 
@@ -139,7 +152,7 @@ class LedgerGrpcRefusedCallTest {
 
     @Test
     void aCallTheBusinessRefusesWritesNoRefusalLine(CapturedOutput output) {
-        assertThatThrownBy(() -> getBalance(UUID.randomUUID().toString(), bearer(TestTokens.token())))
+        assertThatThrownBy(() -> getBalance(UUID.randomUUID().toString(), bearer(TestTokens.serviceToken())))
                 .isInstanceOfSatisfying(
                         StatusRuntimeException.class,
                         e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.NOT_FOUND));

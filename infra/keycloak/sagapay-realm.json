@@ -2,6 +2,13 @@
   "realm": "sagapay",
   "enabled": true,
   "sslRequired": "none",
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 1800,
+  "maxFailureWaitSeconds": 1800,
+  "maxDeltaTimeSeconds": 43200,
+  "quickLoginCheckMilliSeconds": 0,
   "users": [
     {
       "id": "00000000-0000-4000-a000-000000000007",
@@ -149,8 +156,7 @@
       "name": "Transfer orchestrator",
       "enabled": true,
       "publicClient": false,
-      "clientAuthenticatorType": "client-secret",
-      "secret": "${ORCHESTRATOR_CLIENT_SECRET}",
+      "clientAuthenticatorType": "client-x509",
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
@@ -160,7 +166,10 @@
       ],
       "optionalClientScopes": [],
       "attributes": {
-        "access.token.lifespan": "300"
+        "access.token.lifespan": "300",
+        "x509.subjectdn": "CN=transfer-orchestrator",
+        "x509.allow.regex.pattern.comparison": "false",
+        "tls.client.certificate.bound.access.tokens": "true"
       }
     }
   ],

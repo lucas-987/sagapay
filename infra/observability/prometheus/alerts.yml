@@ -1,4 +1,4 @@
-# The alerts of the failure modes: a confirmation window the screening cut short, a gateway breaker that stays open, a connector that no longer publishes its outbox, a replication slot that fills the disk of its database or is not reported.
+# The alerts of the failure modes: a certificate about to expire, a confirmation window the screening cut short, a gateway breaker that stays open, requests the gateway cannot count against their user, a connector that no longer publishes its outbox, a replication slot that fills the disk of its database or is not reported.
 groups:
   - name: sagapay
     rules:
@@ -46,3 +46,21 @@ groups:
           severity: warning
         annotations:
           summary: "No replication slot of the database {{ $labels.database }} is reported: the log it retains is not watched"
+
+      # The gateway accepts what it cannot count, so only this tells that the limit per user is off.
+      - alert: GatewayUserLimitUnavailable
+        expr: increase(ratelimit_check_skipped_total[1m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "The gateway accepts requests without a per-user limit: its Redis does not answer in time"
+
+      # Each threshold is the time left at which the certificate script replaces what it covers: the certificate a service presents, and the authority it trusts, which the script renews while it still outlives any certificate it could sign. The authority's expiry leaves the health of a service unchanged.
+      - alert: CertificateExpiringSoon
+        expr: >-
+          ssl_chain_expiry_seconds{source="keystore"} < 30 * 86400
+          or ssl_chain_expiry_seconds{source="truststore"} < 365 * 86400
+        labels:
+          severity: warning
+        annotations:
+          summary: "A certificate of the {{ $labels.source }} of {{ $labels.application }} (bundle {{ $labels.bundle }}) is due for renewal or has expired"

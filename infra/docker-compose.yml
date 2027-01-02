@@ -1,4 +1,4 @@
-# Every published port binds the loopback address: the stack carries its tokens and secrets over
+# Every published port binds the loopback address: the stack carries its tokens and passwords over
 # plain HTTP, so only the machine that runs it may reach it. The management ports (9080 to 9083)
 # carry Actuator and are never published: only the services' network reaches them.
 # Every container's standard output is bounded on disk: Docker's default driver keeps it all
@@ -23,8 +23,10 @@ services:
     image: postgres:17
     environment:
       POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      POSTGRES_PASSWORD: ${LEDGER_DB_PASSWORD}
+      POSTGRES_PASSWORD_FILE: /run/secrets/ledger_db_password
       POSTGRES_DB: ledger_svc
+    secrets:
+      - ledger_db_password
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -53,11 +55,26 @@ services:
       # SAGAPAY_SEED_MANIFEST.
       - ${SAGAPAY_SEED_MANIFEST:-./seed/sample-manifest.json}:/seed/manifest.json:ro
       - ledger-accounts-service-logs:/var/log/sagapay
+      # The certificate of its gRPC port, its key and the local authority its callers come from.
+      - type: bind
+        source: ${SAGAPAY_CERTS_DIR:-./certs}/ledger-accounts-service
+        target: /etc/sagapay/certs
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets:
+      - source: ledger_db_password
+        target: LEDGER_DB_PASSWORD
+      - source: ledger_app_password
+        target: LEDGER_APP_PASSWORD
+      - source: scraper_password
+        target: scraper.password
     environment:
       <<: *log-file-bounds
       # `local` seeds the accounts of the manifest. REST takes a token of the realm and serves its owner's
-      # wallet; gRPC admits only the orchestrator's token. Both are checked against the keys and
-      # issuer below. The gRPC port is not published: only the services of this network reach it.
+      # wallet; gRPC admits only the orchestrator's token, over mutual TLS with the certificate the token is bound to. Tokens are checked against
+      # the keys and issuer below. The gRPC port is not published: only the services of this network
+      # reach it.
       SPRING_PROFILES_ACTIVE: local
       LEDGER_SEED_MANIFEST_PATH: /seed/manifest.json
       # Spans go to the Collector, which only exists under the observability profile: without it
@@ -67,14 +84,10 @@ services:
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-ledger:5432/ledger_svc
       SPRING_DATASOURCE_USERNAME: ${LEDGER_APP_USERNAME:-ledger_app}
-      SPRING_DATASOURCE_PASSWORD: ${LEDGER_APP_PASSWORD}
       SPRING_FLYWAY_URL: jdbc:postgresql://postgres-ledger:5432/ledger_svc
       SPRING_FLYWAY_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      SPRING_FLYWAY_PASSWORD: ${LEDGER_DB_PASSWORD}
       SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPUSERNAME: ${LEDGER_APP_USERNAME:-ledger_app}
-      SPRING_FLYWAY_PLACEHOLDERS_LEDGERAPPPASSWORD: ${LEDGER_APP_PASSWORD}
       SCRAPER_USERNAME: ${SCRAPER_USERNAME:-scraper}
-      SCRAPER_PASSWORD: ${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}
     healthcheck:
       # Healthy once the application answers, not merely once its process runs: the gateway and
       # `up --wait` rely on it. The runtime image has no curl; BusyBox's wget reads the answer.
@@ -91,8 +104,10 @@ services:
     image: postgres:17
     environment:
       POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      POSTGRES_PASSWORD: ${ORCHESTRATOR_DB_PASSWORD}
+      POSTGRES_PASSWORD_FILE: /run/secrets/orchestrator_db_password
       POSTGRES_DB: orchestrator_svc
+    secrets:
+      - orchestrator_db_password
     # Debezium reads the outbox from the log. A slot whose connector stays stopped is dropped beyond the limit, so
     # that it cannot fill the disk of the database: the events it had not read are then not published.
     command: ["postgres", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=1GB"]
@@ -163,8 +178,10 @@ services:
     image: postgres:17
     environment:
       POSTGRES_USER: ${APICURIO_DB_USERNAME:-apicurio}
-      POSTGRES_PASSWORD: ${APICURIO_DB_PASSWORD}
+      POSTGRES_PASSWORD_FILE: /run/secrets/apicurio_db_password
       POSTGRES_DB: apicurio_svc
+    secrets:
+      - apicurio_db_password
     volumes:
       - pgdata-apicurio:/var/lib/postgresql/data
     healthcheck:
@@ -187,7 +204,9 @@ services:
       APICURIO_STORAGE_SQL_KIND: postgresql
       APICURIO_DATASOURCE_URL: jdbc:postgresql://postgres-apicurio:5432/apicurio_svc
       APICURIO_DATASOURCE_USERNAME: ${APICURIO_DB_USERNAME:-apicurio}
-      APICURIO_DATASOURCE_PASSWORD: ${APICURIO_DB_PASSWORD}
+      APICURIO_DATASOURCE_PASSWORD_FILE: /run/secrets/apicurio_db_password
+    secrets:
+      - apicurio_db_password
     ports:
       - "127.0.0.1:8084:8080"
     healthcheck:
@@ -236,14 +255,15 @@ services:
       CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 1
       CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 1
       CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 1
-      # A connector names the password of its database role: the worker reads it from its environment, so the
-      # connector configuration that Kafka stores does not hold it.
-      CONNECT_CONFIG_PROVIDERS: env
-      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      # A connector names the file of its database role's password: the worker reads it, so the connector
+      # configuration that Kafka stores does not hold it.
+      CONNECT_CONFIG_PROVIDERS: dir
+      CONNECT_CONFIG_PROVIDERS_DIR_CLASS: org.apache.kafka.common.config.provider.DirectoryConfigProvider
       # Serves the metrics on an internal port, for Prometheus.
       ENABLE_JMX_EXPORTER: "true"
-      FRAUD_CONNECTOR_PASSWORD: ${FRAUD_CONNECTOR_PASSWORD}
-      ORCHESTRATOR_CONNECTOR_PASSWORD: ${ORCHESTRATOR_CONNECTOR_PASSWORD}
+    secrets:
+      - fraud_connector_password
+      - orchestrator_connector_password
     healthcheck:
       test: ["CMD", "curl", "-sf", "-o", "/dev/null", "http://localhost:8083/connectors"]
       interval: 5s
@@ -263,8 +283,9 @@ services:
       PGHOST: postgres-fraud
       PGDATABASE: fraud_svc
       PGUSER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      PGPASSWORD: ${FRAUD_DB_PASSWORD}
-      FRAUD_CONNECTOR_PASSWORD: ${FRAUD_CONNECTOR_PASSWORD}
+    secrets:
+      - fraud_db_password
+      - fraud_connector_password
     command: ["sh", "/debezium/create-outbox.sh", "fraud"]
     volumes:
       - ./debezium:/debezium:ro
@@ -316,40 +337,52 @@ services:
       - "127.0.0.1:8082:8082"
     volumes:
       - transfer-orchestrator-logs:/var/log/sagapay
+      # The certificate it logs in to Keycloak and calls the ledger with, its key and the local
+      # authority, made like Keycloak's.
+      - type: bind
+        source: ${SAGAPAY_CERTS_DIR:-./certs}/transfer-orchestrator
+        target: /etc/sagapay/certs
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets:
+      - source: orchestrator_db_password
+        target: ORCHESTRATOR_DB_PASSWORD
+      - source: orchestrator_app_password
+        target: ORCHESTRATOR_APP_PASSWORD
+      - source: fraud_verification_code
+        target: SAGAPAY_FRAUD_VERIFICATION_CODE
+      - source: scraper_password
+        target: scraper.password
     environment:
       <<: *log-file-bounds
       SPRING_PROFILES_ACTIVE: local
       # Spans go to the Collector, which only exists under the observability profile: without it
       # the exporter reports a failed export and the service carries on.
       OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
-      # The issuer a token names is Keycloak's public address; keys and service tokens stay on the
-      # internal address, which every container resolves.
+      # The issuer a token names is Keycloak's public address; keys and service tokens are fetched at
+      # the internal addresses, which every container resolves.
       OAUTH2_ISSUER_URI: http://localhost:8180/realms/sagapay
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
-      # The orchestrator's own credential for the ledger; no fallback, it does not start without them.
-      # The secret and the bearer tokens travel over plain HTTP and gRPC here, which only a local
-      # stack allows: anywhere else both need TLS.
-      OAUTH2_TOKEN_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/token
+      # The orchestrator's own token for the ledger, which it gets over TLS with its certificate; no
+      # fallback for the client id, it does not start without it.
+      OAUTH2_TOKEN_URI: https://keycloak:8443/realms/sagapay/protocol/openid-connect/token
       ORCHESTRATOR_CLIENT_ID: ${ORCHESTRATOR_CLIENT_ID}
-      ORCHESTRATOR_CLIENT_SECRET: ${ORCHESTRATOR_CLIENT_SECRET:?set ORCHESTRATOR_CLIENT_SECRET in .env}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-orchestrator:5432/orchestrator_svc
       SPRING_DATASOURCE_USERNAME: ${ORCHESTRATOR_APP_USERNAME:-orchestrator_app}
-      SPRING_DATASOURCE_PASSWORD: ${ORCHESTRATOR_APP_PASSWORD}
       SPRING_FLYWAY_URL: jdbc:postgresql://postgres-orchestrator:5432/orchestrator_svc
       SPRING_FLYWAY_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      SPRING_FLYWAY_PASSWORD: ${ORCHESTRATOR_DB_PASSWORD}
       SPRING_FLYWAY_PLACEHOLDERS_ORCHESTRATORAPPUSERNAME: ${ORCHESTRATOR_APP_USERNAME:-orchestrator_app}
-      SPRING_FLYWAY_PLACEHOLDERS_ORCHESTRATORAPPPASSWORD: ${ORCHESTRATOR_APP_PASSWORD}
       SCHEMA_REGISTRY_URL: http://apicurio:8080/apis/registry/v3
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_GRPC_CLIENT_CHANNEL_LEDGER_TARGET: static://ledger-accounts-service:9091
       # The deadline also covers connecting: the first call on a cold channel needs more than the 500 ms default.
       LEDGER_GRPC_DEADLINE_MS: ${LEDGER_GRPC_DEADLINE_MS:-5000}
-      SAGAPAY_FRAUD_VERIFICATION_CODE: ${SAGAPAY_FRAUD_VERIFICATION_CODE}
       SAGA_CONFIRMATION_WINDOW_MS: ${SAGA_CONFIRMATION_WINDOW_MS:-120000}
       SAGA_SCREENING_TIMEOUT_MS: ${SAGA_SCREENING_TIMEOUT_MS:-10000}
+      SAGA_RESUMPTION_BATCH_SIZE: ${SAGA_RESUMPTION_BATCH_SIZE:-100}
+      SAGA_RESUMPTION_MAX_PARALLEL_LEDGER_CALLS: ${SAGA_RESUMPTION_MAX_PARALLEL_LEDGER_CALLS:-8}
       SCRAPER_USERNAME: ${SCRAPER_USERNAME:-scraper}
-      SCRAPER_PASSWORD: ${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9082/actuator/health"]
       interval: 5s
@@ -368,8 +401,9 @@ services:
       PGHOST: postgres-orchestrator
       PGDATABASE: orchestrator_svc
       PGUSER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      PGPASSWORD: ${ORCHESTRATOR_DB_PASSWORD}
-      ORCHESTRATOR_CONNECTOR_PASSWORD: ${ORCHESTRATOR_CONNECTOR_PASSWORD}
+    secrets:
+      - orchestrator_db_password
+      - orchestrator_connector_password
     command: ["sh", "/debezium/create-outbox.sh", "orchestrator"]
     volumes:
       - ./debezium:/debezium:ro
@@ -404,8 +438,10 @@ services:
     image: postgres:17
     environment:
       POSTGRES_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      POSTGRES_PASSWORD: ${FRAUD_DB_PASSWORD}
+      POSTGRES_PASSWORD_FILE: /run/secrets/fraud_db_password
       POSTGRES_DB: fraud_svc
+    secrets:
+      - fraud_db_password
     # Debezium reads the outbox from the log. A slot whose connector stays stopped is dropped beyond the limit, so
     # that it cannot fill the disk of the database: the events it had not read are then not published.
     command: ["postgres", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=1GB"]
@@ -452,6 +488,13 @@ services:
       - "127.0.0.1:8083:8083"
     volumes:
       - fraud-detection-service-logs:/var/log/sagapay
+    secrets:
+      - source: fraud_db_password
+        target: FRAUD_DB_PASSWORD
+      - source: fraud_app_password
+        target: FRAUD_APP_PASSWORD
+      - source: scraper_password
+        target: scraper.password
     environment:
       <<: *log-file-bounds
       # Spans go to the Collector, which only exists under the observability profile: without it
@@ -459,17 +502,13 @@ services:
       OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-fraud:5432/fraud_svc
       SPRING_DATASOURCE_USERNAME: ${FRAUD_APP_USERNAME:-fraud_app}
-      SPRING_DATASOURCE_PASSWORD: ${FRAUD_APP_PASSWORD}
       SPRING_FLYWAY_URL: jdbc:postgresql://postgres-fraud:5432/fraud_svc
       SPRING_FLYWAY_USER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      SPRING_FLYWAY_PASSWORD: ${FRAUD_DB_PASSWORD}
       SPRING_FLYWAY_PLACEHOLDERS_FRAUDAPPUSERNAME: ${FRAUD_APP_USERNAME:-fraud_app}
-      SPRING_FLYWAY_PLACEHOLDERS_FRAUDAPPPASSWORD: ${FRAUD_APP_PASSWORD}
       SPRING_DATA_REDIS_HOST: redis
       SCHEMA_REGISTRY_URL: http://apicurio:8080/apis/registry/v3
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SCRAPER_USERNAME: ${SCRAPER_USERNAME:-scraper}
-      SCRAPER_PASSWORD: ${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9083/actuator/health"]
       interval: 5s
@@ -477,8 +516,22 @@ services:
       retries: 10
       start_period: 20s
 
-  # The public entry. It keeps no state: no store of its own, only the identity provider's keys to
-  # validate tokens and the two services it routes to.
+  # The gateway's counters of requests per user, apart from the fraud service's Redis. Each lives a few
+  # seconds, so nothing is persisted.
+  redis-gateway:
+    logging: *container-logs
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # The public entry. It keeps no state of its own: the counters shared by its instances are in its
+  # Redis, and it reads the identity provider's keys to validate tokens.
   api-gateway:
     logging: *container-logs
     build:
@@ -488,6 +541,8 @@ services:
         MAVEN_MIRROR_URL: ${MAVEN_MIRROR_URL:-}
     depends_on:
       keycloak:
+        condition: service_healthy
+      redis-gateway:
         condition: service_healthy
       transfer-orchestrator:
         condition: service_healthy
@@ -501,6 +556,9 @@ services:
       - "127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"
     volumes:
       - api-gateway-logs:/var/log/sagapay
+    secrets:
+      - source: scraper_password
+        target: scraper.password
     environment:
       <<: *log-file-bounds
       # Spans go to the Collector, which only exists under the observability profile: without it
@@ -510,8 +568,9 @@ services:
       OAUTH2_JWK_SET_URI: http://keycloak:8180/realms/sagapay/protocol/openid-connect/certs
       ORCHESTRATOR_URI: http://transfer-orchestrator:8082
       LEDGER_URI: http://ledger-accounts-service:8081
+      SPRING_DATA_REDIS_HOST: redis-gateway
+      SPRING_DATA_REDIS_PORT: 6379
       SCRAPER_USERNAME: ${SCRAPER_USERNAME:-scraper}
-      SCRAPER_PASSWORD: ${SCRAPER_PASSWORD:?set SCRAPER_PASSWORD in .env}
     healthcheck:
       # The runtime image has no curl; BusyBox's wget reads the health answer.
       test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9080/actuator/health"]
@@ -520,29 +579,48 @@ services:
       retries: 10
       start_period: 20s
 
-  # The identity provider. Local only: start-dev, an embedded database and plain HTTP.
+  # The identity provider. Local only: start-dev and an embedded database. Browsers reach it over plain
+  # HTTP; the services also have a TLS address, keycloak:8443, which is not published.
   keycloak:
     logging: *container-logs
     image: quay.io/keycloak/keycloak:26.8.4
+    # The script gives Keycloak its passwords from the mounted secrets, then starts it.
+    entrypoint: ["/bin/bash", "/opt/sagapay/start-keycloak.sh"]
     command: ["start-dev", "--import-realm"]
-    # The users' passwords, which the realm file refers to by name. The path can be overridden so
-    # that a test or a load run brings its own file.
-    env_file:
-      - ${KEYCLOAK_ENV_FILE:-./keycloak.env}
+    secrets:
+      - keycloak_admin_password
+      - source: keycloak_user_passwords
+        target: keycloak.env
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
-      # Read by the realm import as the secret of the orchestrator's client.
-      ORCHESTRATOR_CLIENT_SECRET: ${ORCHESTRATOR_CLIENT_SECRET:?set ORCHESTRATOR_CLIENT_SECRET in .env}
       # One fixed public address, the one a browser reaches, so a token carries the same issuer
       # whether it was fetched from the host or from inside the network (keycloak:8180).
       KC_HOSTNAME: http://localhost:8180
       KC_HTTP_PORT: 8180
+      KC_HTTPS_PORT: 8443
+      KC_HTTPS_CERTIFICATE_FILE: /etc/sagapay/certs/tls.crt
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /etc/sagapay/certs/tls.key
+      # A client certificate is checked against the local authority and no other, and is not required:
+      # a browser has none.
+      KC_HTTPS_TRUST_STORE_FILE: /etc/sagapay/certs/ca.crt
+      KC_HTTPS_TRUST_STORE_TYPE: PEM
+      KC_HTTPS_CLIENT_AUTH: request
+      # The management port would follow the main one to TLS; the health check speaks HTTP.
+      KC_HTTP_MANAGEMENT_SCHEME: http
       KC_HEALTH_ENABLED: "true"
     volumes:
       # The realm directory: the generated realm of the sample manifest by default, a run's own
       # through KEYCLOAK_REALM_DIR.
       - ${KEYCLOAK_REALM_DIR:-./keycloak}:/opt/keycloak/data/import:ro
+      - ./scripts/keycloak/start-keycloak.sh:/opt/sagapay/start-keycloak.sh:ro
+      # Made by infra/scripts/certs/generate-certificates.sh. Docker would create a missing directory
+      # itself, owned by root and empty: the start fails instead.
+      - type: bind
+        source: ${SAGAPAY_CERTS_DIR:-./certs}/keycloak
+        target: /etc/sagapay/certs
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "127.0.0.1:8180:8180"
     healthcheck:
@@ -568,7 +646,6 @@ services:
     image: prom/prometheus:v3.5.0
     # A Prometheus configuration reads no environment variable: its `basic_auth` reads the
     # scraper's name and password from files, made by Compose from the variables the services read.
-    # The password is a secret, so it stays out of the container's environment.
     configs:
       - source: scraper_username
         target: /etc/prometheus/scraper_username
@@ -608,18 +685,18 @@ services:
         condition: service_healthy
     environment:
       PGUSER: ${SAGAPAY_DB_USERNAME:-sagapay}
-      ORCHESTRATOR_DB_PASSWORD: ${ORCHESTRATOR_DB_PASSWORD}
-      FRAUD_DB_PASSWORD: ${FRAUD_DB_PASSWORD}
-      ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD: ${ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD:-}
-      FRAUD_OUTBOX_MONITOR_PASSWORD: ${FRAUD_OUTBOX_MONITOR_PASSWORD:-}
-    # $$ leaves the container's own variables to the container, not to Compose.
+    secrets:
+      - orchestrator_db_password
+      - fraud_db_password
+      - orchestrator_outbox_monitor_password
+      - fraud_outbox_monitor_password
     command:
       - sh
       - -c
       - >-
-        PGHOST=postgres-orchestrator PGDATABASE=orchestrator_svc PGPASSWORD="$$ORCHESTRATOR_DB_PASSWORD"
+        PGHOST=postgres-orchestrator PGDATABASE=orchestrator_svc
         sh /monitoring/create-outbox-monitor.sh orchestrator &&
-        PGHOST=postgres-fraud PGDATABASE=fraud_svc PGPASSWORD="$$FRAUD_DB_PASSWORD"
+        PGHOST=postgres-fraud PGDATABASE=fraud_svc
         sh /monitoring/create-outbox-monitor.sh fraud
     volumes:
       - ./observability/postgres-exporter:/monitoring:ro
@@ -635,7 +712,9 @@ services:
         condition: service_completed_successfully
     environment:
       DATA_SOURCE_USER: orchestrator_outbox_monitor
-      DATA_SOURCE_PASS: ${ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD:-}
+      DATA_SOURCE_PASS_FILE: /run/secrets/orchestrator_outbox_monitor_password
+    secrets:
+      - orchestrator_outbox_monitor_password
 
   postgres-fraud-exporter:
     logging: *container-logs
@@ -647,7 +726,9 @@ services:
         condition: service_completed_successfully
     environment:
       DATA_SOURCE_USER: fraud_outbox_monitor
-      DATA_SOURCE_PASS: ${FRAUD_OUTBOX_MONITOR_PASSWORD:-}
+      DATA_SOURCE_PASS_FILE: /run/secrets/fraud_outbox_monitor_password
+    secrets:
+      - fraud_outbox_monitor_password
 
   # Services send spans here (OTLP over HTTP) and the Collector reads the log files through
   # read-only mounts of their volumes. It runs as root: the volume of its offsets starts owned by
@@ -703,7 +784,7 @@ services:
       start_period: 15s
 
   # Its data sources and views come from files: nothing to set up by hand. Anyone who reaches the
-  # loopback port reads the views; the admin password comes from the environment.
+  # loopback port reads the views; the admin password comes from a secret file.
   grafana:
     logging: *container-logs
     profiles: [observability]
@@ -714,9 +795,10 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        [ -n "$$GRAFANA_ADMIN_PASSWORD" ] || { echo "set GRAFANA_ADMIN_PASSWORD in .env" >&2; exit 1; }
-        export GF_SECURITY_ADMIN_PASSWORD="$$GRAFANA_ADMIN_PASSWORD"
+        [ -s /run/secrets/grafana_admin_password ] || { echo "set GRAFANA_ADMIN_PASSWORD in .env" >&2; exit 1; }
         exec /run.sh
+    secrets:
+      - grafana_admin_password
     depends_on:
       prometheus:
         condition: service_healthy
@@ -725,7 +807,7 @@ services:
       loki:
         condition: service_healthy
     environment:
-      GRAFANA_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_ANALYTICS_REPORTING_ENABLED: "false"
@@ -741,15 +823,49 @@ services:
       retries: 10
       start_period: 10s
 
-# The scraper's credential as files, for Prometheus. A secret's value has no fallback: SCRAPER_PASSWORD is
-# already required by every service above, so the stack does not start without it.
+# The scraper's name as a file, for Prometheus.
 configs:
   scraper_username:
     content: ${SCRAPER_USERNAME:-scraper}
 
+# Every secret reaches its container as a file of /run/secrets, never as an environment variable.
+# Compose makes the files from the variables of .env; a secret has no fallback, and a service refuses
+# to start on a missing or empty one. The sample users' passwords are a file of their own, mounted as
+# it is: the container's user has to be able to read it. Its path can be overridden so that a test or
+# a load run brings its own.
 secrets:
+  keycloak_admin_password:
+    environment: KEYCLOAK_ADMIN_PASSWORD
+  keycloak_user_passwords:
+    file: ${KEYCLOAK_ENV_FILE:-./keycloak.env}
+  ledger_db_password:
+    environment: LEDGER_DB_PASSWORD
+  orchestrator_db_password:
+    environment: ORCHESTRATOR_DB_PASSWORD
+  fraud_db_password:
+    environment: FRAUD_DB_PASSWORD
+  ledger_app_password:
+    environment: LEDGER_APP_PASSWORD
+  orchestrator_app_password:
+    environment: ORCHESTRATOR_APP_PASSWORD
+  fraud_app_password:
+    environment: FRAUD_APP_PASSWORD
+  fraud_verification_code:
+    environment: SAGAPAY_FRAUD_VERIFICATION_CODE
   scraper_password:
     environment: SCRAPER_PASSWORD
+  grafana_admin_password:
+    environment: GRAFANA_ADMIN_PASSWORD
+  apicurio_db_password:
+    environment: APICURIO_DB_PASSWORD
+  fraud_connector_password:
+    environment: FRAUD_CONNECTOR_PASSWORD
+  orchestrator_connector_password:
+    environment: ORCHESTRATOR_CONNECTOR_PASSWORD
+  orchestrator_outbox_monitor_password:
+    environment: ORCHESTRATOR_OUTBOX_MONITOR_PASSWORD
+  fraud_outbox_monitor_password:
+    environment: FRAUD_OUTBOX_MONITOR_PASSWORD
 
 volumes:
   pgdata:

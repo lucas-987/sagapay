@@ -35,8 +35,11 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.MountableFile;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.net.http.HttpClient;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
@@ -65,7 +68,10 @@ class GrpcServiceTokenKeycloakTest {
     private static final Path REALM_FILE =
             Paths.get(System.getProperty("user.dir")).getParent().resolve("infra/keycloak/sagapay-realm.json");
 
-    private static final Path CERTIFICATES = issueCertificates();
+    // The certificates of the run, so that the token Keycloak binds to the orchestrator's one is
+    // presented with it. Keycloak's own is issued apart: other classes read the shared directory.
+    private static final Path CERTIFICATES = TestCertificates.shared();
+    private static final Path SERVER_CERTIFICATE = issueServerCertificate();
 
     private static final GenericContainer<?> KEYCLOAK = new GenericContainer<>("quay.io/keycloak/keycloak:26.8.4")
             .withCommand("start-dev", "--import-realm")
@@ -85,9 +91,9 @@ class GrpcServiceTokenKeycloakTest {
             .withCopyFileToContainer(
                     MountableFile.forHostPath(REALM_FILE), "/opt/keycloak/data/import/sagapay-realm.json")
             .withCopyFileToContainer(
-                    MountableFile.forHostPath(CERTIFICATES.resolve("server/tls.crt"), 0644), "/certs/tls.crt")
+                    MountableFile.forHostPath(SERVER_CERTIFICATE.resolve("tls.crt"), 0644), "/certs/tls.crt")
             .withCopyFileToContainer(
-                    MountableFile.forHostPath(CERTIFICATES.resolve("server/tls.key"), 0644), "/certs/tls.key")
+                    MountableFile.forHostPath(SERVER_CERTIFICATE.resolve("tls.key"), 0644), "/certs/tls.key")
             .withCopyFileToContainer(
                     MountableFile.forHostPath(CERTIFICATES.resolve("ca/ca.crt"), 0644), "/certs/ca.crt")
             .withExposedPorts(8080, 8443)
@@ -97,14 +103,14 @@ class GrpcServiceTokenKeycloakTest {
         KEYCLOAK.start();
     }
 
-    /**
-     * The certificates of the run, so that the token Keycloak binds to the orchestrator's one is
-     * presented with it.
-     */
-    private static Path issueCertificates() {
-        Path directory = TestCertificates.shared();
-        TestCertificates.issueLoopbackServer(directory, directory.resolve("server"));
-        return directory;
+    private static Path issueServerCertificate() {
+        try {
+            Path directory = Files.createTempDirectory("keycloak-server-certs");
+            TestCertificates.issueLoopbackServer(CERTIFICATES, directory);
+            return directory;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private static String realmUrl() {
@@ -203,7 +209,9 @@ class GrpcServiceTokenKeycloakTest {
         assertThatThrownBy(() -> reserve(userToken()))
                 .isInstanceOfSatisfying(
                         StatusRuntimeException.class,
-                        e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.UNAUTHENTICATED));
+                        e -> assertThat(e.getStatus())
+                                .extracting(Status::getCode, Status::getDescription)
+                                .containsExactly(Status.Code.UNAUTHENTICATED, "Authentication failed"));
     }
 
     @Test

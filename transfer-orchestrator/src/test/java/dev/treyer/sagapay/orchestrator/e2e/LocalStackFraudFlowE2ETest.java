@@ -445,7 +445,9 @@ class LocalStackFraudFlowE2ETest {
                                     .build()))
                     .isInstanceOfSatisfying(
                             StatusRuntimeException.class,
-                            e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.UNAUTHENTICATED));
+                            e -> assertThat(e.getStatus())
+                                    .extracting(Status::getCode, Status::getDescription)
+                                    .containsExactly(Status.Code.UNAUTHENTICATED, "Authentication failed"));
 
             assertThat(walletOf(victimToken)).isEqualTo(walletBefore);
         } finally {

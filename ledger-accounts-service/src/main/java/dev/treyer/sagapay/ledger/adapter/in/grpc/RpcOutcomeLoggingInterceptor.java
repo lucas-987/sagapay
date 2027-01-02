@@ -81,7 +81,7 @@ class RpcOutcomeLoggingInterceptor implements ServerInterceptor {
             fields.add(kv(
                     ErrorAttributes.ERROR_TYPE.getKey(), tokenFailure.getError().getErrorCode()));
         } else if (status.getCause() instanceof BadCredentialsException) {
-            // A missing or empty token is refused before anything reads it as a bearer token.
+            // An empty token is refused before anything reads it as a bearer token.
             fields.add(kv(ErrorAttributes.ERROR_TYPE.getKey(), BearerTokenErrorCodes.INVALID_TOKEN));
         }
         log.warn(message, fields.toArray());

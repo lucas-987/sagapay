@@ -59,8 +59,8 @@ class GrpcUnverifiedCertificateTest {
                                     .setAccountId(UUID.randomUUID().toString())
                                     .build()))
                     .asInstanceOf(type(StatusRuntimeException.class))
-                    .extracting(e -> e.getStatus().getCode())
-                    .isEqualTo(Status.Code.UNAUTHENTICATED);
+                    .extracting(e -> e.getStatus().getCode(), e -> e.getStatus().getDescription())
+                    .containsExactly(Status.Code.UNAUTHENTICATED, "Authentication failed");
         } finally {
             channel.shutdownNow();
         }

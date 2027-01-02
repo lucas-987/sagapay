@@ -65,7 +65,8 @@ class GrpcAuthConfig {
                 return new AuthorizationDecision(true);
             }
             // An invalid token rather than a denied access, so that the answer is UNAUTHENTICATED: a
-            // caller that cannot prove the token is its own is not authenticated by it.
+            // caller that cannot prove the token is its own is not authenticated by it. A call with no
+            // token at all is refused here too.
             throw new InvalidBearerTokenException("The token is not bound to the certificate of the connection.");
         };
         AuthorizationManager<Object> scope =

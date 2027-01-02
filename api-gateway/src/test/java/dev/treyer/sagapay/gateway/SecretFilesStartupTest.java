@@ -1,6 +1,7 @@
 package dev.treyer.sagapay.gateway;
 
 import dev.treyer.sagapay.gateway.config.ScraperProperties;
+import dev.treyer.sagapay.gateway.support.OwnEventLoops;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -84,7 +85,7 @@ class SecretFilesStartupTest {
     }
 
     private ConfigurableApplicationContext start() {
-        return new SpringApplicationBuilder(ApiGatewayApplication.class)
+        return new SpringApplicationBuilder(ApiGatewayApplication.class, OwnEventLoops.class)
                 .web(WebApplicationType.REACTIVE)
                 .environment(environmentWithoutTheProcessEnvironment())
                 .listeners(withoutTheEnvFile())

@@ -1,5 +1,6 @@
 package dev.treyer.sagapay.gateway;
 
+import dev.treyer.sagapay.gateway.support.OwnEventLoops;
 import dev.treyer.sagapay.gateway.support.TestIdentityProvider;
 import dev.treyer.sagapay.gateway.support.TestRedis;
 import dev.treyer.sagapay.gateway.support.TestTokens;
@@ -10,11 +11,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.builder.SpringApplicationBuilder;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.context.annotation.Bean;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
-import org.springframework.http.client.ReactorResourceFactory;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
@@ -57,18 +55,6 @@ class UserRateLimitTest extends GatewayTestBase {
     static final String GENEROUS_TIMEOUT = "5s";
 
     private static final HttpClient CLIENT = HttpClient.newHttpClient();
-
-    /** Closing an instance would otherwise stop the event loops that the whole JVM shares. */
-    @TestConfiguration(proxyBeanMethods = false)
-    static class OwnEventLoops {
-
-        @Bean
-        ReactorResourceFactory reactorResourceFactory() {
-            ReactorResourceFactory resources = new ReactorResourceFactory();
-            resources.setUseGlobalResources(false);
-            return resources;
-        }
-    }
 
     @Autowired
     private ReactiveStringRedisTemplate redis;

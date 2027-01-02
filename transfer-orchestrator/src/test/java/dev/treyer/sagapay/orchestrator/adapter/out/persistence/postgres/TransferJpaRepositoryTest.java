@@ -213,6 +213,20 @@ class TransferJpaRepositoryTest {
     }
 
     @Test
+    void aClaimLastsItsDurationFromTheClockOfTheDatabase() {
+        UUID stuck = transferWith(TransferStatus.CLEARED, Instant.now().minus(1, ChronoUnit.HOURS));
+
+        transfers.claimStuckCleared(Instant.now(), 90_500, 1);
+
+        // now() is the start of the test's transaction, for the claim and for this query alike.
+        assertThat(jdbcTemplate.queryForObject(
+                        "select cast(resumption_claimed_until - now() as text) from transfers where id = ?",
+                        String.class,
+                        stuck))
+                .isEqualTo("00:01:30.5");
+    }
+
+    @Test
     void claimStuckClearedTakesTheLongestWaitingFirstUpToTheLimit() {
         Instant now = Instant.now();
         UUID older = transferWith(TransferStatus.CLEARED, now.minus(3, ChronoUnit.HOURS));

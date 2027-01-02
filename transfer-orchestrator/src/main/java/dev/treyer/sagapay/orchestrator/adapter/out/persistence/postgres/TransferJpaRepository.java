@@ -19,12 +19,16 @@ import java.util.UUID;
 
 public interface TransferJpaRepository extends JpaRepository<Transfer, UUID> {
 
-    String CLAIM_TRANSFERS_SQL_PREFIX = "with claimed as (update transfers set resumption_claimed_until = "
-            + "now() + :claimDurationMs * interval '1 millisecond' where id in (select id from transfers where ";
+    // The rows are picked in a materialized query of their own: as a subquery of the update, a plan
+    // could run it again for each row and claim more than the limit.
+    String CLAIM_TRANSFERS_SQL_PREFIX = "with picked as materialized (select id from transfers where ";
 
     String CLAIM_TRANSFERS_SQL_SUFFIX = "and updated_at < :cutoff "
             + "and (resumption_claimed_until is null or resumption_claimed_until < now()) "
-            + "order by updated_at, id limit :limit for update skip locked) returning *) "
+            + "order by updated_at, id limit :limit for update skip locked), "
+            + "claimed as (update transfers set resumption_claimed_until = "
+            + "now() + :claimDurationMs * interval '1 millisecond' from picked "
+            + "where transfers.id = picked.id returning transfers.*) "
             + "select * from claimed order by updated_at, id";
 
     Optional<Transfer> findBySenderIdAndIdempotencyKey(UUID senderId, UUID idempotencyKey);

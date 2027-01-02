@@ -20,22 +20,31 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -66,6 +75,9 @@ class TransferResumptionBacklogTest {
     @Autowired
     private RecordingLedger ledger;
 
+    @Autowired
+    private TransactionTemplate transaction;
+
     @BeforeEach
     void cleanSlate() {
         jdbcTemplate.update("delete from saga_steps");
@@ -88,11 +100,65 @@ class TransferResumptionBacklogTest {
     void theCallsInFlightReachTheLimitAndNeverExceedIt() {
         insertStuckTransfers(TransferStatus.INITIATED, 8);
         ledger.holdCallsInGroupsOf(2);
+        ledger.awaitCallBeyond(2);
 
         int resumed = resumption.resumeStuckTransfers();
 
         assertThat(resumed).isEqualTo(8);
         assertThat(ledger.highestCallsInFlight()).isEqualTo(2);
+    }
+
+    @Test
+    void oneRunTakesABatchOfEachKindInTurn() {
+        Map<String, TransferStatus> kinds = new HashMap<>();
+        for (TransferStatus kind : List.of(TransferStatus.INITIATED, TransferStatus.CLEARED, TransferStatus.FAILED)) {
+            insertStuckTransfers(kind, 6).forEach(id -> kinds.put(id, kind));
+        }
+        jdbcTemplate.update("update transfers set release_pending = (status = 'FAILED')");
+
+        int resumed = resumption.resumeStuckTransfers();
+
+        assertThat(resumed).isEqualTo(18);
+        assertThat(ledger.calls().stream().map(kinds::get))
+                .containsExactlyElementsOf(Stream.of(
+                                Collections.nCopies(4, TransferStatus.INITIATED),
+                                Collections.nCopies(4, TransferStatus.CLEARED),
+                                Collections.nCopies(4, TransferStatus.FAILED),
+                                Collections.nCopies(2, TransferStatus.INITIATED),
+                                Collections.nCopies(2, TransferStatus.CLEARED),
+                                Collections.nCopies(2, TransferStatus.FAILED))
+                        .flatMap(List::stream)
+                        .toList());
+    }
+
+    @Test
+    void aTransferThatBecomesStuckDuringARunWaitsForTheNextOne() {
+        List<String> stuckBefore = insertStuckTransfers(TransferStatus.INITIATED, 4);
+        List<String> stuckDuring = new CopyOnWriteArrayList<>();
+        ledger.runOnFirstCall(() -> stuckDuring.addAll(insertStuckTransfers(TransferStatus.INITIATED, 1)));
+
+        assertThat(resumption.resumeStuckTransfers()).isEqualTo(4);
+        assertThat(ledger.calls()).containsExactlyInAnyOrderElementsOf(stuckBefore);
+
+        ledger.reset();
+        assertThat(resumption.resumeStuckTransfers()).isEqualTo(1);
+        assertThat(ledger.calls()).containsExactlyElementsOf(stuckDuring);
+    }
+
+    @Test
+    void aTransferLockedByAnotherTransactionIsPassedOverWithoutWaiting() {
+        String locked = insertStuckTransfers(TransferStatus.INITIATED, 1).getFirst();
+        List<String> free = insertStuckTransfers(TransferStatus.INITIATED, 2);
+
+        transaction.executeWithoutResult(status -> {
+            jdbcTemplate.queryForList("select id from transfers where id = ?::uuid for update", locked);
+
+            assertThat(CompletableFuture.supplyAsync(resumption::resumeStuckTransfers))
+                    .succeedsWithin(Duration.ofSeconds(10))
+                    .isEqualTo(2);
+        });
+
+        assertThat(ledger.calls()).containsExactlyInAnyOrderElementsOf(free);
     }
 
     @Test
@@ -228,6 +294,9 @@ class TransferResumptionBacklogTest {
         private final AtomicInteger started = new AtomicInteger();
         private final Set<String> failing = ConcurrentHashMap.newKeySet();
         private volatile CyclicBarrier group;
+        private volatile CountDownLatch surplusCall;
+        private volatile int limit;
+        private final AtomicReference<Runnable> onFirstCall = new AtomicReference<>();
         private volatile int callsBeforeStop;
 
         void reset() {
@@ -236,12 +305,24 @@ class TransferResumptionBacklogTest {
             started.set(0);
             failing.clear();
             group = null;
+            surplusCall = null;
+            onFirstCall.set(null);
             callsBeforeStop = Integer.MAX_VALUE;
         }
 
         /** A call returns only once that many are in flight, so that they cannot run one by one. */
         void holdCallsInGroupsOf(int size) {
             group = new CyclicBarrier(size);
+        }
+
+        /** Holds the calls in flight a while, so that one more than the limit has time to join them. */
+        void awaitCallBeyond(int inFlightLimit) {
+            limit = inFlightLimit;
+            surplusCall = new CountDownLatch(1);
+        }
+
+        void runOnFirstCall(Runnable action) {
+            onFirstCall.set(action);
         }
 
         void stopAfterCalls(int count) {
@@ -262,10 +343,22 @@ class TransferResumptionBacklogTest {
 
         private void call(String transferId) {
             calls.add(transferId);
-            highestInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+            int current = inFlight.incrementAndGet();
+            highestInFlight.accumulateAndGet(current, Math::max);
             try {
+                Runnable action = onFirstCall.getAndSet(null);
+                if (action != null) {
+                    action.run();
+                }
+                if (surplusCall != null && current > limit) {
+                    surplusCall.countDown();
+                }
                 if (group != null) {
                     group.await(10, TimeUnit.SECONDS);
+                }
+                // Once no surplus call has come, the later calls are not held again.
+                if (surplusCall != null && !surplusCall.await(1, TimeUnit.SECONDS)) {
+                    surplusCall.countDown();
                 }
                 if (started.incrementAndGet() > callsBeforeStop) {
                     throw new LedgerUnavailableException(new IllegalStateException("ledger stopped"));

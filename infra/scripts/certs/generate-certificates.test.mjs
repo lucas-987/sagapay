@@ -34,6 +34,12 @@ const generateLines = (...args) => {
   return result.stdout.trim().split('\n');
 };
 const readCertificate = (path) => new X509Certificate(readFileSync(path));
+// What a certificate may sign and be used to sign. Node's keyUsage only holds the extended usages.
+const readConstraints = (path) =>
+  execFileSync('openssl', ['x509', '-in', path, '-noout', '-ext', 'basicConstraints,keyUsage'], { encoding: 'utf8' })
+    .trim()
+    .split('\n')
+    .map((line) => line.trim());
 
 const listFiles = (directory) =>
   readdirSync(directory, { recursive: true, withFileTypes: true })
@@ -102,6 +108,26 @@ describe('the certificates of a first run', () => {
     assert.ok(Math.abs(Date.parse(authority.validFrom) - startedAt) < 60_000, authority.validFrom);
   });
 
+  it('lets the authority sign certificates and revocation lists only, and no further authority', () => {
+    assert.deepEqual(readConstraints(join(pristine, 'ca/ca.crt')), [
+      'X509v3 Basic Constraints: critical',
+      'CA:TRUE, pathlen:0',
+      'X509v3 Key Usage: critical',
+      'Certificate Sign, CRL Sign',
+    ]);
+  });
+
+  for (const service of Object.keys(SERVICES)) {
+    it(`lets the key of ${service} sign its handshakes and no certificate`, () => {
+      assert.deepEqual(readConstraints(join(pristine, service, 'tls.crt')), [
+        'X509v3 Basic Constraints: critical',
+        'CA:FALSE',
+        'X509v3 Key Usage: critical',
+        'Digital Signature',
+      ]);
+    });
+  }
+
   for (const [service, { usage }] of Object.entries(SERVICES)) {
     it(`issues ${service} a P-384 certificate of the authority, for its Compose name, for one year`, () => {
       const authority = readCertificate(join(pristine, 'ca/ca.crt'));
@@ -163,6 +189,7 @@ describe('a later run', () => {
       generateLines(other);
       forge(directory, 'keycloak', { authority: join(other, 'ca') });
     },
+    'has been lost': (directory) => rmSync(join(directory, 'keycloak/tls.crt')),
     'has lost its key': (directory) => rmSync(join(directory, 'keycloak/tls.key')),
     'does not match its key': (directory) => cpSync(join(directory, 'transfer-orchestrator/tls.key'), join(directory, 'keycloak/tls.key')),
   };
@@ -194,14 +221,30 @@ describe('a later run', () => {
     assert.deepEqual(snapshot(directory), snapshot(pristine));
   });
 
+  const signAuthorityAgain = (directory, days) =>
+    openssl(
+      'req', '-x509', '-new', '-key', join(directory, 'ca/ca.key'), '-subj', '/CN=SagaPay local CA', '-days', String(days),
+      '-out', join(directory, 'ca/ca.crt'),
+    );
+
+  it('keeps an authority that still outlives the life of a certificate', () => {
+    const directory = copyOfPristine();
+    signAuthorityAgain(directory, 366);
+    const earlier = snapshot(directory);
+
+    assert.deepEqual(generateLines(directory), ALL_KEPT);
+    assert.deepEqual(
+      listChanged(earlier, snapshot(directory)),
+      ['keycloak/ca.crt', 'ledger-accounts-service/ca.crt', 'transfer-orchestrator/ca.crt'],
+    );
+  });
+
   const authorityFaults = {
     // A certificate must not outlive its authority.
-    'an authority that expires within the life of a certificate': (directory) =>
-      openssl(
-        'req', '-x509', '-new', '-key', join(directory, 'ca/ca.key'), '-subj', '/CN=SagaPay local CA', '-days', '364',
-        '-out', join(directory, 'ca/ca.crt'),
-      ),
+    'an authority that expires within the life of a certificate': (directory) => signAuthorityAgain(directory, 364),
     'a lost authority key': (directory) => rmSync(join(directory, 'ca/ca.key')),
+    'an authority key that does not match its certificate': (directory) =>
+      cpSync(join(directory, 'keycloak/tls.key'), join(directory, 'ca/ca.key')),
   };
   for (const [fault, inject] of Object.entries(authorityFaults)) {
     it(`replaces everything after ${fault}`, () => {
@@ -215,8 +258,9 @@ describe('a later run', () => {
 });
 
 describe('the command line', () => {
-  for (const args of [['--force'], ['one', 'two']]) {
-    it(`refuses ${args.join(' ')} with its usage, and creates nothing`, () => {
+  const refusedArguments = { '--force': ['--force'], 'one two': ['one', 'two'], 'an empty directory name': [''] };
+  for (const [name, args] of Object.entries(refusedArguments)) {
+    it(`refuses ${name} with its usage, and creates nothing`, () => {
       const directory = mkdtempSync(join(scratch, 'refused-'));
       const result = spawnSync('sh', [SCRIPT, ...args], { cwd: directory, encoding: 'utf8' });
 

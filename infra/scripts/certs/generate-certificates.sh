@@ -8,6 +8,7 @@ AUTHORITY_DAYS=1825
 CERTIFICATE_DAYS=365
 RENEWAL_DAYS=30
 SECONDS_PER_DAY=86400
+KEY_CURVE=P-384
 
 replace=false
 if [ "${1:-}" = --replace ]; then
@@ -34,14 +35,14 @@ staging=$(mktemp -d "$directory/.staging.XXXXXX")
 trap 'rm -rf "$staging"' EXIT
 
 create_key() {
-  openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out "$1"
+  openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:"$KEY_CURVE" -out "$1"
 }
 
 # usage: is_usable certificate key days_left
 is_usable() {
   [ -f "$1" ] && [ -f "$2" ] &&
     openssl x509 -in "$1" -noout -checkend $(($3 * SECONDS_PER_DAY)) >/dev/null &&
-    openssl x509 -in "$1" -noout -text | grep -q 'NIST CURVE: P-384' &&
+    openssl x509 -in "$1" -noout -text | grep -q "NIST CURVE: $KEY_CURVE" &&
     [ "$(openssl x509 -in "$1" -noout -pubkey)" = "$(openssl pkey -in "$2" -pubout)" ]
 }
 

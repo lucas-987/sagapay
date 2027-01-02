@@ -109,7 +109,8 @@ describe('the load override of the Compose file', () => {
     const local = JSON.parse(
       execFileSync('docker', ['compose', '--env-file', COMPOSE_ENVIRONMENT, '-f', infra('docker-compose.yml'), 'config', '--format', 'json'], {
         encoding: 'utf8',
-        env: { ...process.env, KEYCLOAK_ENV_FILE: join(RUN_DIRECTORY, 'keycloak.env') },
+        // A certificates directory of the caller's would stand in for the default under test.
+        env: { ...process.env, SAGAPAY_CERTS_DIR: undefined, KEYCLOAK_ENV_FILE: join(RUN_DIRECTORY, 'keycloak.env') },
       }),
     ).services;
 

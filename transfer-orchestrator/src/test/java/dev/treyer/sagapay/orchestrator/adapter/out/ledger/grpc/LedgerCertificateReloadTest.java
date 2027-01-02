@@ -23,6 +23,7 @@ import io.grpc.ServerCallHandler;
 import io.grpc.ServerInterceptor;
 import io.grpc.TlsServerCredentials;
 import io.grpc.stub.StreamObserver;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -34,6 +35,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.health.actuate.endpoint.HealthEndpoint;
+import org.springframework.boot.health.contributor.Status;
 import org.springframework.boot.ssl.SslBundle;
 import org.springframework.boot.ssl.pem.PemSslStoreBundle;
 import org.springframework.boot.ssl.pem.PemSslStoreDetails;
@@ -59,6 +62,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateEncodingException;
 import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -80,7 +84,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The orchestrator uses the certificate that is in its files, without a restart, and keeps the
- * previous one while the files do not make a certificate and its key. The identity provider and the
+ * previous one while the certificate, the key and the authority do not all load, which health and the
+ * expiry metric report too. The identity provider and the
  * ledger are fakes over mutual TLS: the first names in each token the certificate that obtained
  * it, the second records it with the certificate of the connection.
  */
@@ -127,6 +132,12 @@ class LedgerCertificateReloadTest {
 
     @Autowired
     private CircuitBreakerRegistry breakers;
+
+    @Autowired
+    private HealthEndpoint health;
+
+    @Autowired
+    private MeterRegistry meters;
 
     private Path previous;
 
@@ -288,6 +299,24 @@ class LedgerCertificateReloadTest {
         Files.move(staged, mounted.resolve(file), StandardCopyOption.ATOMIC_MOVE);
     }
 
+    private Status certificateHealth() {
+        return health.healthForPath("ssl").getStatus();
+    }
+
+    /** The serial numbers the expiry metric gives for the orchestrator's own certificate. */
+    private List<String> reportedCertificates() {
+        return meters.get("ssl.chain.expiry").tag("bundle", "ledger-auth").tag("source", "keystore").gauges().stream()
+                .map(gauge -> gauge.getId().getTag("certificate"))
+                .toList();
+    }
+
+    private static String serialOf(Path certificates) throws Exception {
+        try (var content = Files.newInputStream(certificates.resolve("tls.crt"))) {
+            var certificate = CertificateFactory.getInstance("X.509").generateCertificate(content);
+            return ((X509Certificate) certificate).getSerialNumber().toString(16);
+        }
+    }
+
     private Call reserve() {
         funds.reserveFunds(
                 UUID.randomUUID().toString(), UUID.randomUUID(), UUID.randomUUID(), Money.newInstance("1.00", "EUR"));
@@ -348,6 +377,8 @@ class LedgerCertificateReloadTest {
 
         assertThat(before.certificate()).isEqualTo(thumbprintOf(previous));
         assertThat(reserve().certificate()).isEqualTo(renewedThumbprint);
+        assertThat(certificateHealth()).isEqualTo(Status.UP);
+        assertThat(reportedCertificates()).containsExactly(serialOf(renewed));
         // Every call, whenever it was made, carried a token obtained with its own certificate.
         assertThat(CALLS).allSatisfy(call -> assertThat(call.token()).startsWith(call.certificate() + ":"));
     }
@@ -362,8 +393,15 @@ class LedgerCertificateReloadTest {
             case CERTIFICATE_PARTLY_WRITTEN -> write("tls.crt", firstHalf(renewed.resolve("tls.crt")));
             case KEY_PARTLY_WRITTEN -> write("tls.key", firstHalf(renewed.resolve("tls.key")));
             case CERTIFICATE_EMPTY -> write("tls.crt", new byte[0]);
-            case AUTHORITY_PARTLY_WRITTEN -> write("ca.crt", firstHalf(renewed.resolve("ca.crt")));
-            case AUTHORITY_EMPTY -> write("ca.crt", new byte[0]);
+            // The certificate and the key are renewed and valid: the authority alone holds them back.
+            case AUTHORITY_PARTLY_WRITTEN -> {
+                write("ca.crt", firstHalf(renewed.resolve("ca.crt")));
+                install(renewed, "tls.key", "tls.crt");
+            }
+            case AUTHORITY_EMPTY -> {
+                write("ca.crt", new byte[0]);
+                install(renewed, "tls.key", "tls.crt");
+            }
             case KEY_OF_ANOTHER_CERTIFICATE -> install(renewed, "tls.key");
         }
     }
@@ -399,6 +437,8 @@ class LedgerCertificateReloadTest {
                 .untilAsserted(() -> assertThat(errorMessages(output)).containsOnly("Unexpected SSL reload error"));
         // The same connection and the same token.
         assertThat(reserve()).isEqualTo(before);
+        assertThat(certificateHealth()).isEqualTo(Status.UP);
+        assertThat(reportedCertificates()).containsExactly(serialOf(previous));
         // A connection opened now shows the previous certificate too.
         restartLedger();
         Awaitility.await().atMost(WAIT).ignoreExceptions().untilAsserted(() -> {

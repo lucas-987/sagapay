@@ -1,11 +1,13 @@
 package dev.treyer.sagapay.orchestrator.config;
 
+import dev.treyer.sagapay.common.ssl.ValidatedSslBundleConfig;
 import dev.treyer.sagapay.orchestrator.adapter.out.ledger.grpc.LedgerGrpcConnection;
 import dev.treyer.sagapay.orchestrator.adapter.out.ledger.grpc.LedgerTokenProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ssl.SslBundles;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.grpc.client.GrpcChannelFactory;
 
 /**
@@ -14,6 +16,7 @@ import org.springframework.grpc.client.GrpcChannelFactory;
  * and a new token with it.
  */
 @Configuration
+@Import(ValidatedSslBundleConfig.class)
 class LedgerGrpcChannelConfig {
 
     private static final String CHANNEL_NAME = "ledger";

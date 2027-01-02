@@ -229,9 +229,9 @@ class ObservabilityStackE2ETest {
     }
 
     @Test
-    @DisplayName("Prometheus loads the six alert rules")
+    @DisplayName("Prometheus loads the seven alert rules")
     @SuppressWarnings("unchecked")
-    void prometheusLoadsTheSixAlertRules() {
+    void prometheusLoadsTheSevenAlertRules() {
         Map<String, Object> answer =
                 prometheus.get().uri("/api/v1/rules").retrieve().body(Map.class);
         List<Map<String, Object>> groups =
@@ -246,7 +246,8 @@ class ObservabilityStackE2ETest {
                         "OutboxConnectorNotRunning",
                         "ReplicationSlotLogRetained",
                         "ReplicationSlotNotReported",
-                        "GatewayUserLimitUnavailable");
+                        "GatewayUserLimitUnavailable",
+                        "CertificateExpiringSoon");
     }
 
     @Test
